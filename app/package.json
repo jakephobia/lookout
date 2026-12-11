@@ -20,6 +20,8 @@
     "audit:prod": "npm audit --omit=dev --audit-level=high",
     "size:check": "node scripts/size-check.mjs",
     "tokens:check": "node scripts/sync-tokens.mjs --check",
+    "guard": "node scripts/guard-untouchable.mjs",
+    "policy-check": "node scripts/policy-check.mjs",
     "prepare": "cd .. && husky"
   },
   "dependencies": {
