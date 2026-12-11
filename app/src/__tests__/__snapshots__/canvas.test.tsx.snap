@@ -1,0 +1,3 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`CanvasLayer > produces a stable render snapshot 1`] = `"<div data-testid="canvas-dropzone" data-drag-over="false" class="lookout-canvas-dropzone" style="position: relative; display: inline-block;"><div data-testid="konva-stage"><div data-testid="konva-layer"><div data-testid="konva-text"></div><div data-testid="konva-rect"></div><div data-testid="konva-transformer"></div></div></div></div>"`;

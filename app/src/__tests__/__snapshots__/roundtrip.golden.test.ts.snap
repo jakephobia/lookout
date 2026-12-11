@@ -1,0 +1,88 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`6.5 roundtrip persistenza byte-identical > saveProject -> loadProject e byte-identical per Project v2 deterministico 1`] = `
+"{
+  "id": "golden-roundtrip-project",
+  "name": "Golden roundtrip",
+  "version": 2,
+  "dirty": false,
+  "data": {
+    "elements": [
+      {
+        "id": "el-text-1",
+        "type": "TEXT",
+        "x": 20,
+        "y": 30,
+        "width": 200,
+        "height": 40,
+        "rotation": 0,
+        "zIndex": 0,
+        "opacity": 1,
+        "locked": false,
+        "visible": true,
+        "content": "Ciao golden",
+        "fontFamily": "Arial",
+        "fontSize": 16,
+        "fontWeight": "normal",
+        "color": "#1e293b",
+        "lineHeight": 1.2,
+        "letterSpacing": 0,
+        "textAlign": "left",
+        "fill": "transparent",
+        "stroke": "#cbd5e1",
+        "strokeWidth": 0,
+        "borderStyle": "none",
+        "src": "",
+        "scaleX": 1,
+        "scaleY": 1,
+        "text": "Ciao golden",
+        "imageSrc": null,
+        "cornerRadius": 0,
+        "label": "Ciao golden"
+      },
+      {
+        "id": "el-shape-1",
+        "type": "SHAPE",
+        "x": 20,
+        "y": 110,
+        "width": 160,
+        "height": 120,
+        "rotation": 0,
+        "zIndex": 1,
+        "opacity": 1,
+        "locked": false,
+        "visible": true,
+        "content": "",
+        "fontFamily": "Arial",
+        "fontSize": 16,
+        "fontWeight": "normal",
+        "color": "#1e293b",
+        "textAlign": "left",
+        "fill": "#ffffff",
+        "stroke": "#cbd5e1",
+        "strokeWidth": 1,
+        "borderStyle": "solid",
+        "shapeType": "rect",
+        "src": "",
+        "scaleX": 1,
+        "scaleY": 1,
+        "text": "",
+        "imageSrc": null,
+        "cornerRadius": 8,
+        "label": ""
+      }
+    ],
+    "page": {
+      "width": 600,
+      "height": 900,
+      "backgroundColor": "#ffffff",
+      "gridSize": 10,
+      "safeOutlook": false
+    },
+    "assets": [],
+    "presets": []
+  },
+  "createdAt": "2026-12-04T00:00:00.000Z",
+  "updatedAt": "2026-12-04T00:00:00.000Z"
+}"
+`;

@@ -1,0 +1,167 @@
+/* LOOKOUT — Design Tokens (Fase 3)
+ * Token derivati da DOCS/design-system.md.
+ * [SORGENTE] = da lookout_*.md ; [DECISIONE] = scelta UI/UX.
+ *
+ * POLICY TEMA (SLOP-TOKEN-004) [DECISIONE]: applicazione single-theme LIGHT.
+ * Non è previsto un tema dark in V1; i token colore sono validi solo su
+ * surface chiara. Se in futuro si aggiunge un tema dark, introdurre un
+ * blocco `.dark { --surface-0: …; --surface-1: …; --surface-elevated: …; }`
+ * con gli stessi token semantici ridefiniti.
+ */
+/* Dark theme companion (SLOP-TOKEN-004 FIX)
+ * Selettore `:root.dark` (specificità 0,2,0) per vincere su `:root`
+ * indipendentemente dall'ordine di dichiarazione. Si attiva solo se
+ * l'elemento <html> riceve la classe `dark`; il default resta LIGHT. */
+:root.dark {
+  --color-primary-900: #E2E8F0;
+  --color-primary-700: #CBD5E1;
+  --color-primary-500: #94A3B8;
+  --color-primary-400: #64748B;
+  --color-primary-200: #475569;
+  --color-primary-300: #334155;
+  --color-primary-100: #1E293B;
+  --color-primary-50:  #111827;
+  --color-accent-100:  #1E3A5F;
+  --color-accent-600:  #3B82F6;
+  --color-accent-500:  #60A5FA;
+  --color-secondary-500: #0EA5E9;
+  --color-secondary-100: #164E63;
+  --color-neutral-0:     #0F172A;
+  --color-neutral-900:   #F8FAFC;
+  --state-hover:         #1E293B;
+  --state-focus:         #3B82F6;
+  --state-disabled:      #475569;
+  --state-error:         #F87171;
+  --state-warning:       #D97706;
+  --state-safe-green:    #4ADE80;
+  --safe-green-bg:       #052E16;
+  --safe-green-text:     #BBF7D0;
+  --safe-yellow-bg:      #422006;
+  --safe-yellow-text:    #FDE68A;
+  --safe-red-bg:         #450A0A;
+  --safe-red-text:       #FECACA;
+}
+:root {
+  /* Colori primari [DECISIONE] */
+  --color-primary-900: #0F172A;
+  --color-primary-700: #1E293B;
+  --color-primary-500: #334155;
+  --color-primary-400: #64748B;
+  --color-primary-200: #CBD5E1;
+  --color-primary-300: #94A3B8;
+  --color-primary-100: #E2E8F0;
+  --color-primary-50:  #F8FAFC;
+  --color-accent-100:  #DBEAFE;
+  --color-accent-600:  #2563EB;
+  --color-accent-500:  #3B82F6;
+
+  /* Colori secondari [DECISIONE] */
+  --color-secondary-500: #0EA5E9;
+  --color-secondary-100: #E0F2FE;
+  --color-neutral-0:     #FFFFFF;
+  --color-neutral-900:   #111827;
+
+  /* Guide allineamento — Viola Canva [SORGENTE] */
+  --guide-alignment: #A855F7;
+  --guide-center:    #C084FC;
+  --guide-distance:  #9333EA;
+
+  /* Stati Safe Outlook [SORGENTE] */
+  --safe-green:       #22C55E;
+  --state-safe-green: #22C55E;
+  --safe-green-bg:    #DCFCE7;
+  --safe-green-text:  #14532D;
+  --safe-yellow:      #EAB308;
+  --safe-yellow-bg:   #FEF9C3;
+  --safe-yellow-text: #78350F;
+  --safe-red:         #EF4444;
+  --safe-red-bg:      #FEE2E2;
+  --safe-red-text:    #7F1D1D;
+
+  /* Stati funzionali [DECISIONE] */
+  --state-hover:    #F1F5F9;
+  --state-focus:    #2563EB;
+  --state-disabled: #94A3B8;
+  --state-error:    #DC2626;
+  --state-warning:  #D97706;
+
+  /* Tipografia — whitelist email [SORGENTE] */
+  --font-email-1: Arial, Helvetica, sans-serif;
+  --font-email-2: Calibri, Carlito, sans-serif;
+  --font-email-3: Verdana, Geneva, sans-serif;
+  --font-email-4: Tahoma, Verdana, sans-serif;
+  --font-email-5: Georgia, 'Times New Roman', serif;
+  --font-email-6: 'Trebuchet MS', Tahoma, sans-serif;
+  --font-email-7: 'Times New Roman', Times, serif;
+
+  /* Tipografia UI [DECISIONE] */
+  --font-ui:   Inter, 'Segoe UI', system-ui, -apple-system, sans-serif;
+  --font-mono: 'JetBrains Mono', 'Cascadia Code', Consolas, monospace;
+
+  /* Scala tipografica UI [DECISIONE] */
+  --text-xs:   11px;
+  --text-sm:   12px;
+  --text-base: 14px;
+  --text-md:   16px;
+  --text-lg:   20px;
+  --text-xl:   28px;
+
+  /* Spacing [DECISIONE] */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-8: 32px;
+  --space-10: 40px;
+  --space-12: 48px;
+  --space-16: 64px;
+
+  /* Border radius [SORGENTE] */
+  --radius-none: 0px;
+  --radius-sm:   2px;
+  --radius-md:   4px;
+  --radius-lg:   8px;
+  --radius-xl:   12px;
+  --radius-pill: 9999px;
+
+  /* Bordi [SORGENTE] */
+  --border-style-none: none;
+  --border-style-solid: solid;
+  --border-style-dashed: dashed;
+  --border-style-dotted: dotted;
+  --border-width-0: 0px;
+  --border-width-1: 1px;
+  --border-width-2: 2px;
+  --border-width-4: 4px;
+  --border-width-8: 8px;
+  --border-width-max: 20px;
+
+  /* Ombre [SORGENTE] */
+  --shadow-sm: 0 1px 2px 0 rgba(15,23,42,.12);
+  --shadow-md: 0 4px 8px 0 rgba(15,23,42,.16);
+  --shadow-lg: 0 12px 24px 0 rgba(15,23,42,.20);
+
+  /* Canvas [SORGENTE] */
+  --canvas-600: 600px;
+  --canvas-650: 650px;
+  --canvas-700: 700px;
+  --canvas-750: 750px;
+  --canvas-800: 800px;
+
+  /* Snap grid [SORGENTE] */
+  --snap-none: none;
+  --snap-5: 5px;
+  --snap-10: 10px;
+  --snap-20: 20px;
+
+  /* Zoom [SORGENTE] */
+  --zoom-25: 25%;
+  --zoom-50: 50%;
+  --zoom-75: 75%;
+  --zoom-100: 100%;
+  --zoom-125: 125%;
+  --zoom-150: 150%;
+  --zoom-200: 200%;
+}

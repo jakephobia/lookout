@@ -1,0 +1,18 @@
+dist/
+build/
+*.local
+.env
+.DS_Store
+coverage/
+playwright-report/
+test-results/
+*.log
+node_modules/
+.kilo/
+.kilocode/
+.serena/
+.vite/
+screenshot-*.png
+
+# Tooling locale (non committare)
+.husky/

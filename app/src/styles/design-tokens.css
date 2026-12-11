@@ -1,0 +1,168 @@
+/* LOOKOUT — Design Token (Fase 1.1)
+ * Specchio dei token definiti in DOCS/design-tokens.css (Fase 3, tema LIGHT single-theme)
+ * più i token di Fase 1.1 (shell, panel, z-index, transizioni, alfa, font-weight, display).
+ * Tutti i token sono dichiarati su :root, dentro @layer tokens.
+ * Nessun selettore classe o tag al di fuori di :root.
+ */
+@layer tokens {
+  :root {
+    /* Colori primari [DECISIONE] */
+    --color-primary-900: #0f172a;
+    --color-primary-700: #1e293b;
+    --color-primary-500: #334155;
+    --color-primary-400: #64748b;
+    --color-primary-200: #cbd5e1;
+    --color-primary-300: #94a3b8;
+    --color-primary-100: #e2e8f0;
+    --color-primary-50: #f8fafc;
+    --color-accent-100: #dbeafe;
+    --color-accent-600: #2563eb;
+    --color-accent-500: #3b82f6;
+
+    /* Colori secondari [DECISIONE] */
+    --color-secondary-500: #0ea5e9;
+    --color-secondary-100: #e0f2fe;
+    --color-neutral-0: #ffffff;
+    --color-neutral-900: #111827;
+
+    /* Guide allineamento — Viola Canva [SORGENTE] */
+    --guide-alignment: #a855f7;
+    --guide-center: #c084fc;
+    --guide-distance: #9333ea;
+
+    /* Stati Safe Outlook [SORGENTE] */
+    --safe-green: #22c55e;
+    --state-safe-green: #22c55e;
+    --safe-green-bg: #dcfce7;
+    --safe-green-text: #14532d;
+    --safe-yellow: #eab308;
+    --safe-yellow-bg: #fef9c3;
+    --safe-yellow-text: #78350f;
+    --safe-red: #ef4444;
+    --safe-red-bg: #fee2e2;
+    --safe-red-text: #7f1d1d;
+
+    /* Stati funzionali [DECISIONE] */
+    --state-hover: #f1f5f9;
+    --state-focus: #2563eb;
+    --state-disabled: #94a3b8;
+    --state-error: #dc2626;
+    --state-warning: #d97706;
+
+    /* Tipografia — whitelist email [SORGENTE] */
+    --font-email-1: Arial, Helvetica, sans-serif;
+    --font-email-2: Calibri, Carlito, sans-serif;
+    --font-email-3: Verdana, Geneva, sans-serif;
+    --font-email-4: Tahoma, Verdana, sans-serif;
+    --font-email-5: Georgia, 'Times New Roman', serif;
+    --font-email-6: 'Trebuchet MS', Tahoma, sans-serif;
+    --font-email-7: 'Times New Roman', Times, serif;
+
+    /* Tipografia UI [DECISIONE] */
+    --font-ui: Inter, 'Segoe UI', system-ui, -apple-system, sans-serif;
+    --font-mono: 'JetBrains Mono', 'Cascadia Code', Consolas, monospace;
+
+    /* Scala tipografica UI [DECISIONE] */
+    --text-xs: 11px;
+    --text-sm: 12px;
+    --text-base: 14px;
+    --text-md: 16px;
+    --text-lg: 20px;
+    --text-xl: 28px;
+
+    /* Spacing [DECISIONE] */
+    --space-1: 4px;
+    --space-2: 8px;
+    --space-3: 12px;
+    --space-4: 16px;
+    --space-5: 20px;
+    --space-6: 24px;
+    --space-8: 32px;
+    --space-10: 40px;
+    --space-12: 48px;
+    --space-16: 64px;
+
+    /* Border radius [SORGENTE] */
+    --radius-none: 0px;
+    --radius-sm: 2px;
+    --radius-md: 4px;
+    --radius-lg: 8px;
+    --radius-xl: 12px;
+    --radius-pill: 9999px;
+
+    /* Bordi [SORGENTE] */
+    --border-style-none: none;
+    --border-style-solid: solid;
+    --border-style-dashed: dashed;
+    --border-style-dotted: dotted;
+    --border-width-0: 0px;
+    --border-width-1: 1px;
+    --border-width-2: 2px;
+    --border-width-4: 4px;
+    --border-width-8: 8px;
+    --border-width-max: 20px;
+
+    /* Ombre [SORGENTE] */
+    --shadow-sm: 0 1px 2px 0 rgba(15, 23, 42, 0.12);
+    --shadow-md: 0 4px 8px 0 rgba(15, 23, 42, 0.16);
+    --shadow-lg: 0 12px 24px 0 rgba(15, 23, 42, 0.2);
+
+    /* Canvas [SORGENTE] */
+    --canvas-600: 600px;
+    --canvas-650: 650px;
+    --canvas-700: 700px;
+    --canvas-750: 750px;
+    --canvas-800: 800px;
+
+    /* Snap grid [SORGENTE] */
+    --snap-none: none;
+    --snap-5: 5px;
+    --snap-10: 10px;
+    --snap-20: 20px;
+
+    /* Zoom [SORGENTE] */
+    --zoom-25: 25%;
+    --zoom-50: 50%;
+    --zoom-75: 75%;
+    --zoom-100: 100%;
+    --zoom-125: 125%;
+    --zoom-150: 150%;
+    --zoom-200: 200%;
+
+    /* --- Fase 1.1: nuovi token --- */
+
+    /* Shell e layout [DECISIONE] */
+    --shell-width: 900px;
+    --shell-height: 85vh;
+    --panel-width-340: 340px;
+    --panel-width-280: 280px;
+    --panel-width-560: 560px;
+
+    /* Pesi font [DECISIONE] */
+    --font-weight-semibold: 600;
+    --font-weight-bold: 700;
+
+    /* Transizioni [DECISIONE] */
+    --transition-bg: background-color 120ms ease;
+    --transition-border: border-color 120ms ease;
+    --transition-color: color 120ms ease;
+
+    /* Testo display [DECISIONE] */
+    --text-display: 3.5em;
+
+    /* Z-index [DECISIONE] */
+    --z-10: 10;
+    --z-20: 20;
+    --z-30: 30;
+    --z-40: 40;
+    --z-41: 41;
+
+    /* Colori alfa [DECISIONE] */
+    --color-white-alpha-85: rgba(255, 255, 255, 0.85);
+    --color-black-alpha-06: rgba(0, 0, 0, 0.06);
+
+    /* Overlay e scrollbar [DECISIONE] */
+    --color-backdrop: rgba(15, 23, 42, 0.32);
+    --color-scrollbar-thumb: #d1d5db;
+  }
+}

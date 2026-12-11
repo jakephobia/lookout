@@ -1,0 +1,44 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`6.6 state contract > forma serializzabile deterministica dopo setProject 1`] = `
+{
+  "currentProject": {
+    "id": "contract-project",
+    "name": "Contract fixture",
+    "version": 2,
+  },
+  "dirty": false,
+  "elements": [
+    {
+      "id": "el-fixed-1",
+      "type": "TEXT",
+      "x": 20,
+      "y": 30,
+    },
+    {
+      "id": "el-fixed-2",
+      "type": "SHAPE",
+      "x": 40,
+      "y": 110,
+    },
+  ],
+  "history": {
+    "redoCount": 0,
+    "undoCount": 0,
+  },
+  "page": {
+    "backgroundColor": "#ffffff",
+    "gridSize": 10,
+    "height": 900,
+    "safeOutlook": false,
+    "width": 600,
+  },
+  "view": {
+    "grid": false,
+    "preview": false,
+    "snap": null,
+    "wireframe": false,
+    "zoom": 1,
+  },
+}
+`;

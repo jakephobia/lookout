@@ -1,0 +1,131 @@
+import { describe, expect, it } from 'vitest';
+import { buildLayoutTree } from '../compiler/layoutTreeBuilder';
+import { buildEmailLayoutTree } from '../compiler/emailLayoutTreeBuilder';
+import { buildHtml } from '../compiler/htmlBuilder';
+import { applyVmlFallback } from '../compiler/vmlFallback';
+import {
+  validateOutlookCompatibility,
+  getGlobalStatus,
+  validateHtmlString,
+} from '../compiler/safeOutlookValidator';
+import type { CanvasElement, PageSettings } from '../store/types';
+import type { Project } from '../storage/types';
+
+function makeElement(overrides: Partial<CanvasElement> = {}): CanvasElement {
+  return {
+    id: 'text-1',
+    type: 'TEXT',
+    x: 20,
+    y: 30,
+    width: 200,
+    height: 40,
+    rotation: 0,
+    zIndex: 0,
+    scaleX: 1,
+    scaleY: 1,
+    opacity: 1,
+    locked: false,
+    visible: true,
+    text: 'Testo',
+    fontFamily: 'Arial',
+    fontSize: 16,
+    color: '#1e293b',
+    fontWeight: 'normal',
+    textAlign: 'left',
+    lineHeight: 1.2,
+    letterSpacing: 0,
+    fill: 'transparent',
+    stroke: '#cbd5e1',
+    strokeWidth: 0,
+    borderStyle: 'none',
+    cornerRadius: 0,
+    imageSrc: null,
+    label: 'Testo',
+    ...overrides,
+  };
+}
+
+function makeProject(elements: CanvasElement[]): Project {
+  const page: PageSettings = {
+    width: 600,
+    height: 900,
+    backgroundColor: '#ffffff',
+    gridSize: 10,
+    safeOutlook: false,
+  };
+  return {
+    id: 'project-1',
+    name: 'Progetto di prova',
+    version: 1,
+    data: { elements, page, assets: [], presets: [] },
+    createdAt: '2026-12-04T00:00:00.000Z',
+    updatedAt: '2026-12-04T00:00:00.000Z',
+    dirty: true,
+  };
+}
+
+describe('Post-build export HTML validation (Phase 10)', () => {
+  it('generates SAFE output for a clean project', () => {
+    const element = makeElement();
+    const project = makeProject([element]);
+    const layout = buildLayoutTree(project);
+    const emailLayout = buildEmailLayoutTree(layout);
+    const html = applyVmlFallback(buildHtml(emailLayout));
+
+    // 1) Outlook compatibility status must be SAFE
+    const issues = validateOutlookCompatibility(project);
+    const status = getGlobalStatus(issues);
+    expect(status).toBe('SAFE');
+
+    // 2) HTML tag/attribute whitelist check: zero errori (parser corretto:
+    //    niente falsi positivi su content="width=device-width, initial-scale=1.0")
+    const htmlIssues = validateHtmlString(html);
+    expect(htmlIssues.filter(i => i.code === 'TAG_NOT_ALLOWED')).toHaveLength(
+      0,
+    );
+    expect(
+      htmlIssues.filter(i => i.code === 'ATTRIBUTE_NOT_ALLOWED'),
+    ).toHaveLength(0);
+  });
+
+  it('validates VML output (nested tables) without false positives', () => {
+    const container = makeElement({
+      id: 'container-1',
+      type: 'CONTAINER',
+      cornerRadius: 12,
+      rotation: 0,
+    });
+    const child = makeElement({
+      id: 'child-1',
+      parentId: 'container-1',
+      text: 'Ciao',
+      cornerRadius: 12,
+      rotation: 0,
+    });
+    const project = makeProject([container, child]);
+    const html = applyVmlFallback(
+      buildHtml(buildEmailLayoutTree(buildLayoutTree(project))),
+    );
+
+    expect(html).toContain('v:roundrect');
+    const htmlIssues = validateHtmlString(html);
+    expect(htmlIssues.filter(i => i.code === 'TAG_NOT_ALLOWED')).toHaveLength(
+      0,
+    );
+    expect(
+      htmlIssues.filter(i => i.code === 'ATTRIBUTE_NOT_ALLOWED'),
+    ).toHaveLength(0);
+  });
+
+  it('detects XSS risk in generated HTML (should be none after escapeHtml)', () => {
+    const element = makeElement({ text: '<script>alert(1)</script>' });
+    const project = makeProject([element]);
+    const layout = buildLayoutTree(project);
+    const emailLayout = buildEmailLayoutTree(layout);
+    const html = applyVmlFallback(buildHtml(emailLayout));
+
+    // After escapeHtml, no raw <script tag should remain; escaped entity IS present
+    expect(html).not.toContain('<script');
+    expect(html).toContain('&lt;script');
+  });
+});

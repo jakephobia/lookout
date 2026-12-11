@@ -1,0 +1,496 @@
+/* eslint-disable @typescript-eslint/no-use-before-define */
+import { inlineCssString } from '../utils/elementCss';
+import { escapeHtml } from '../utils/htmlEscape';
+import { sanitizeHref } from '../utils/urlPolicy';
+import {
+  FORBIDDEN_CSS,
+  isColorCssProperty,
+  normalizeFontFamily,
+  OUTLOOK_SAFE_CSS_PROPERTIES,
+  sanitizeCssColor,
+  toOutlookCssColor,
+} from './cssRules';
+import { groupChildrenByRow } from './rowGrouping';
+import { resolveAssetUrl } from './assetResolver';
+import type { EmailLayoutNode, EmailTableNode, LayoutNode } from './types';
+
+export interface SanitizeCssForOutlookOptions {
+  /**
+   * Rimuove `display` dagli stili: nei contesti table/td rompe il layout
+   * di Outlook Desktop (motore Word).
+   */
+  readonly dropDisplay?: boolean;
+}
+
+/**
+ * Sanitizza un oggetto CSS rimuovendo proprietà non Outlook-safe.
+ * Restituisce un oggetto CSS pulito, privo di Grid/Flexbox/position fixed.
+ * Normalizza anche font stack e colori per il motore Word.
+ */
+export function sanitizeCssForOutlook(
+  css: Record<string, string>,
+  options: SanitizeCssForOutlookOptions = {},
+): Record<string, string> {
+  const clean: Record<string, string> = {};
+  for (const [prop, value] of Object.entries(css)) {
+    if (options.dropDisplay && prop === 'display') {
+      continue;
+    }
+    const rule = FORBIDDEN_CSS[prop];
+    if (
+      !OUTLOOK_SAFE_CSS_PROPERTIES.has(prop) ||
+      (rule && rule.test(value.trim()))
+    ) {
+      continue;
+    }
+    if (prop === 'font-family') {
+      clean[prop] = normalizeFontFamily(value);
+      continue;
+    }
+    clean[prop] = isColorCssProperty(prop) ? toOutlookCssColor(value) : value;
+  }
+  return clean;
+}
+
+/**
+ * Serializza uno stile inline escapando i valori per il contesto attributo
+ * HTML: un valore CSS non deve poter chiudere `style="..."`.
+ */
+function styleAttribute(css: Record<string, string>): string {
+  const serialized = inlineCssString(css);
+  return serialized ? ` style="${escapeHtml(serialized)}"` : '';
+}
+
+/**
+ * Converte un nodo tabella (EmailTableNode) in una stringa di attributi HTML per <td>.
+ */
+function tdAttributes(node: EmailTableNode): string {
+  const parts: string[] = [];
+  if (node.colspan && node.colspan > 1) {
+    parts.push(`colspan="${node.colspan}"`);
+  }
+  if (node.rowspan && node.rowspan > 1) {
+    parts.push(`rowspan="${node.rowspan}"`);
+  }
+  return parts.length > 0 ? ` ${parts.join(' ')}` : '';
+}
+
+/**
+ * Costruisce una stringa di stili inline sicuri per un nodo.
+ *
+ * Le celle `<td` non devono mai ricevere `display:block`: romperebbe
+ * l'affiancamento delle celle affiancate in Outlook Desktop. La proprietà
+ * `display` viene quindi rimossa dagli stili di cella.
+ */
+function nodeStyle(node: EmailTableNode): string {
+  const css = sanitizeCssForOutlook(node.node.css, { dropDisplay: true });
+  // La cella del bottone non deve restare con un line-height unitless:
+  // Word richiede px espliciti e la regola mso-line-height-rule.
+  if (node.node.type === 'BUTTON') {
+    applyOutlookLineHeight(css);
+  }
+  return styleAttribute(css);
+}
+
+/**
+ * Converte il line-height unitless in px per il motore Word e dichiara
+ * `mso-line-height-rule: exactly`. Solo testo e pulsanti: gli altri
+ * elementi non hanno bisogno della metrica di riga.
+ */
+function applyOutlookLineHeight(css: Record<string, string>): void {
+  const rawLineHeight = css['line-height']?.trim();
+  if (!rawLineHeight || !/^\d*\.?\d+$/.test(rawLineHeight)) {
+    return;
+  }
+  const fontSize = Number.parseFloat(css['font-size'] ?? '');
+  if (!Number.isFinite(fontSize) || fontSize <= 0) {
+    return;
+  }
+  const ratio = Number.parseFloat(rawLineHeight);
+  if (!Number.isFinite(ratio) || ratio <= 0) {
+    return;
+  }
+  css['line-height'] = `${Math.round(ratio * fontSize)}px`;
+  css['mso-line-height-rule'] = 'exactly';
+}
+
+/**
+ * Attributi HTML numerici richiesti da Outlook per le immagini. Lo stile
+ * inline da solo non basta: Word/Outlook usa width/height dell'attributo.
+ */
+function imageDimensionAttributes(node: LayoutNode): string {
+  const parts: string[] = [];
+  const width = Math.round(node.width);
+  const height = Math.round(node.height);
+  if (Number.isFinite(width) && width > 0) {
+    parts.push(`width="${width}"`);
+  }
+  if (Number.isFinite(height) && height > 0) {
+    parts.push(`height="${height}"`);
+  }
+  parts.push('border="0"');
+  return ` ${parts.join(' ')}`;
+}
+
+const DEFAULT_BUTTON_FILL = '#ffffff';
+const DEFAULT_BUTTON_FONT_FAMILY = 'Arial, Helvetica, sans-serif';
+const DEFAULT_BUTTON_FONT_SIZE = '16px';
+const DEFAULT_BUTTON_FONT_WEIGHT = 'normal';
+const DEFAULT_BUTTON_COLOR = '#000000';
+const MAX_ARCSIZE_PERCENT = 50;
+
+interface ButtonBorder {
+  readonly width: string;
+  readonly style: string;
+  readonly color: string;
+}
+
+/**
+ * Legge una dimensione solo se è un px esplicito. Percentuali e altre unità
+ * non sono affidabili nel motore Word: in quel caso il VML va saltato.
+ */
+function pixelDimension(value: string | undefined): number | null {
+  const match = value?.trim().match(/^(\d+(?:\.\d+)?)px$/i);
+  if (!match) {
+    return null;
+  }
+  const parsed = Number.parseFloat(match[1] ?? '');
+  return Number.isFinite(parsed) && parsed > 0 ? Math.round(parsed) : null;
+}
+
+function buttonDimension(
+  css: Record<string, string>,
+  property: 'width' | 'height',
+  fallback: number,
+): number {
+  const fromCss = pixelDimension(css[property]);
+  if (fromCss !== null) {
+    return fromCss;
+  }
+  const rounded = Math.round(fallback);
+  return Number.isFinite(rounded) && rounded > 0 ? rounded : 1;
+}
+
+/** Bordo visibile del pulsante, se dichiarato. */
+function buttonBorder(css: Record<string, string>): ButtonBorder | null {
+  const width = css['border-width']?.trim();
+  const style = css['border-style']?.trim();
+  const color = css['border-color']?.trim();
+  if (!width || !style || !color) {
+    return null;
+  }
+  if (width === '0' || width === '0px' || style === 'none') {
+    return null;
+  }
+  return { width, style, color };
+}
+
+function buttonRadius(css: Record<string, string>): number {
+  const parsed = Number.parseFloat(css['border-radius'] ?? '');
+  return Number.isFinite(parsed) && parsed > 0 ? Math.round(parsed) : 0;
+}
+
+/**
+ * arcsize è la percentuale del lato corto coperta dal raggio: 50% è il
+ * massimo (forma a pillola). Con raggio 0 il roundrect resta squadrato.
+ */
+function buttonArcsize(radius: number, width: number, height: number): number {
+  const shortSide = Math.min(width, height);
+  if (radius <= 0 || shortSide <= 0) {
+    return 0;
+  }
+  return Math.min(
+    MAX_ARCSIZE_PERCENT,
+    Math.max(1, Math.round((radius / shortSide) * 100)),
+  );
+}
+
+function cssValue(
+  css: Record<string, string>,
+  property: string,
+  fallback: string,
+): string {
+  return css[property] ?? fallback;
+}
+
+/**
+ * Pulsante bulletproof: in Outlook Desktop il testo di un `<a>` non viene
+ * centrato verticalmente (Word ignora height/line-height). Il VML roundrect
+ * con v-text-anchor:middle fa da bottone per MSO; l'`<a>` inline-block resta
+ * il fallback per gli altri client.
+ */
+function renderButton(node: LayoutNode, css: Record<string, string>): string {
+  // SEC-01: l'href è sempre filtrato con la policy condivisa. Gli schemi
+  // pericolosi vengono neutralizzati in `#`; il validator segnala l'originale.
+  const href = escapeHtml(sanitizeHref(node.href) ?? '#');
+  const text = escapeHtml(node.text || '');
+  const width = buttonDimension(css, 'width', node.width);
+  const height = buttonDimension(css, 'height', node.height);
+  const radius = buttonRadius(css);
+  const border = buttonBorder(css);
+  const fill = cssValue(css, 'background-color', DEFAULT_BUTTON_FILL);
+  const color = cssValue(css, 'color', DEFAULT_BUTTON_COLOR);
+  const fontFamily = cssValue(css, 'font-family', DEFAULT_BUTTON_FONT_FAMILY);
+  const fontSize = cssValue(css, 'font-size', DEFAULT_BUTTON_FONT_SIZE);
+  const fontWeight = cssValue(css, 'font-weight', DEFAULT_BUTTON_FONT_WEIGHT);
+
+  const rectangleStyle = escapeHtml(
+    inlineCssString({
+      height: `${height}px`,
+      'v-text-anchor': 'middle',
+      width: `${width}px`,
+    }),
+  );
+  const labelStyle = escapeHtml(
+    inlineCssString({
+      'text-align': 'center',
+      color,
+      'font-family': fontFamily,
+      'font-size': fontSize,
+      'font-weight': fontWeight,
+      'line-height': `${height}px`,
+      'mso-line-height-rule': 'exactly',
+    }),
+  );
+  const stroke = border
+    ? ` stroke="t" strokecolor="${escapeHtml(
+        border.color,
+      )}" strokeweight="${escapeHtml(border.width)}"`
+    : ' stroke="f"';
+  const arcsize = buttonArcsize(radius, width, height);
+  const vml = `<v:roundrect xmlns:v="urn:schemas-microsoft-com:vml" xmlns:w="urn:schemas-microsoft-com:office:word" href="${href}" style="${rectangleStyle}" arcsize="${arcsize}%"${stroke} fillcolor="${escapeHtml(fill)}"><w:anchorlock/><div style="${labelStyle}">${text}</div></v:roundrect>`;
+
+  const anchorStyle: Record<string, string> = {
+    display: 'inline-block',
+    'line-height': `${height}px`,
+    'mso-line-height-rule': 'exactly',
+    width: `${width}px`,
+    'text-align': 'center',
+    'text-decoration': 'none',
+    'background-color': fill,
+    color,
+    'font-family': fontFamily,
+    'font-size': fontSize,
+    'font-weight': fontWeight,
+    ...(border
+      ? { border: `${border.width} ${border.style} ${border.color}` }
+      : {}),
+    'border-radius': `${radius}px`,
+  };
+  const anchor = `<a href="${href}" style="${escapeHtml(
+    inlineCssString(anchorStyle),
+  )}">${text}</a>`;
+
+  return `<!--[if mso]>${vml}<![endif]--><!--[if !mso]><!-->${anchor}<!--<![endif]-->`;
+}
+
+/**
+ * Renderizza ricorsivamente un layout node (container o foglia) in HTML.
+ */
+function renderNode(node: EmailTableNode): string {
+  const attrs = tdAttributes(node);
+  const style = nodeStyle(node);
+  const content = renderNodeContent(node);
+
+  return `<td class="lk-cell"${attrs}${style}>${content}</td>`;
+}
+
+/**
+ * Renderizza il contenuto di una cella (se è un container annidato, tabella annidata).
+ */
+function renderNodeContent(node: EmailTableNode): string {
+  if (node.node.isContainer && node.node.children.length > 0) {
+    return renderContainerTable(node.node);
+  }
+  return renderLeafContent(node.node);
+}
+
+/**
+ * Renderizza un contenuto foglia (testo, immagine, shape, pulsante, divider).
+ */
+// eslint-disable-next-line complexity
+function renderLeafContent(node: EmailTableNode['node']): string {
+  const css = sanitizeCssForOutlook(node.css);
+  const type = node.type;
+  if (type === 'TEXT' || type === 'BUTTON') {
+    applyOutlookLineHeight(css);
+  }
+  if (type === 'IMAGE' && css.display !== 'none') {
+    css.display = 'block';
+  }
+  const style = styleAttribute(css);
+
+  switch (type) {
+    case 'TEXT':
+      return `<div${style}>${escapeHtml(node.text || '')}</div>`;
+
+    case 'IMAGE': {
+      const src = resolveAssetUrl(node.src);
+      // Asset locale (blob:/asset:/object URL/data URI): non renderizzato,
+      // nessun src locale finisce nell'HTML esportato (decisione D3).
+      if (!src) {
+        return '';
+      }
+      return `<img src="${escapeHtml(src)}" alt="${escapeHtml(node.alt || '')}"${imageDimensionAttributes(node)} class="lk-img"${style} />`;
+    }
+
+    case 'SHAPE':
+      return `<div${style}>${escapeHtml(node.text || '')}</div>`;
+
+    case 'BUTTON':
+      return renderButton(node, css);
+
+    case 'DIVIDER':
+      return `<hr${style} />`;
+
+    case 'CONTAINER':
+    case 'GROUP':
+      // Un container senza figli non deve stampare il proprio id.
+      return '';
+
+    default:
+      return '';
+  }
+}
+
+/**
+ * Proprietà visive già rappresentate dalla <td> esterna del container (e
+ * dal suo VML roundrect): la tabella annidata non deve duplicarle, altrimenti
+ * lo stesso bordo/angolo viene dipinto più volte.
+ */
+const CONTAINER_TABLE_NON_VISUAL_CSS = [
+  'background',
+  'background-color',
+  'background-image',
+  'border',
+  'border-top',
+  'border-right',
+  'border-bottom',
+  'border-left',
+  'border-width',
+  'border-style',
+  'border-color',
+  'border-radius',
+] as const;
+
+/**
+ * Renderizza un container come tabella annidata (nested table).
+ */
+function renderContainerTable(container: LayoutNode): string {
+  const rows = groupChildrenByRow(container.children);
+  const tableCss = sanitizeCssForOutlook(container.css, {
+    dropDisplay: true,
+  });
+  for (const property of CONTAINER_TABLE_NON_VISUAL_CSS) {
+    delete tableCss[property];
+  }
+  const tableStyle = styleAttribute(tableCss);
+  let html = `<table role="presentation" cellspacing="0" cellpadding="0" border="0" class="lk-container"${tableStyle}>`;
+
+  for (const row of rows) {
+    html += '<tr class="lk-row">';
+    for (const child of row) {
+      html += renderNode({ node: child, colspan: 1, rowspan: 1 });
+    }
+    html += '</tr>';
+  }
+
+  html += '</table>';
+  return html;
+}
+
+/**
+ * Costruisce l'HTML completo dell'email Outlook-safe a partire dall'albero di layout email.
+ * Include doctype HTML5 e conditional comments MSO per VML.
+ */
+export function buildHtml(
+  emailTree: EmailLayoutNode[],
+  page?: { width: number; backgroundColor: string },
+): string {
+  const tablesHtml = emailTree
+    .map(node => renderEmailLayoutNode(node))
+    .join('');
+  const width =
+    Number.isFinite(page?.width) && (page?.width ?? 0) > 0
+      ? Math.round(page!.width)
+      : 600;
+  const backgroundColor = sanitizeCssColor(
+    page?.backgroundColor || '#ffffff',
+    '#ffffff',
+  );
+
+  const html = `<!DOCTYPE html>
+<html lang="it" xmlns:v="urn:schemas-microsoft-com:vml" xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:w="urn:schemas-microsoft-com:office:word">
+<head>
+  <meta charset="utf-8" />
+  <meta http-equiv="X-UA-Compatible" content="IE=edge" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="color-scheme" content="light only" />
+  <meta name="supported-color-schemes" content="light only" />
+  <title>Lookout Export</title>
+  <!--[if mso]>
+  <style>
+    table { border-collapse: collapse; mso-table-lspace: 0pt; mso-table-rspace: 0pt; }
+    td { font-family: Arial, Helvetica, sans-serif; }
+  </style>
+  <xml>
+    <o:OfficeDocumentSettings>
+      <o:AllowPNG/>
+      <o:PixelsPerInch>96</o:PixelsPerInch>
+    </o:OfficeDocumentSettings>
+  </xml>
+  <![endif]-->
+  <style>
+    body { width: 100%; }
+    img { border: 0; outline: none; text-decoration: none; -ms-interpolation-mode: bicubic; }
+    table { border-collapse: collapse; }
+    :root { color-scheme: only light; }
+  </style>
+  <!--[if !mso]><!-->
+  <style>
+    @media only screen and (max-width: 620px) {
+      .lk-container { width: 100% !important; }
+      .lk-row > td, .lk-cell { display: block !important; width: 100% !important; box-sizing: border-box; }
+      .lk-img { width: 100% !important; height: auto !important; }
+    }
+  </style>
+  <!--<![endif]-->
+</head>
+<body style="margin:0;padding:0;background:${escapeHtml(backgroundColor)};width:100% !important;-webkit-text-size-adjust:100%;-ms-text-size-adjust:100%;">
+  <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0">
+    <tr>
+      <td align="center" valign="top">
+        <table role="presentation" cellspacing="0" cellpadding="0" border="0" width="${width}" class="lk-container">
+          <tr>
+            <td>
+              ${tablesHtml}
+            </td>
+          </tr>
+        </table>
+      </td>
+    </tr>
+  </table>
+</body>
+</html>`;
+
+  return html;
+}
+
+/**
+ * Renderizza un singolo nodo EmailLayoutNode in una tabella HTML.
+ */
+function renderEmailLayoutNode(node: EmailLayoutNode): string {
+  let html =
+    '<table role="presentation" cellspacing="0" cellpadding="0" border="0" width="100%">';
+
+  for (const row of node.rows) {
+    html += '<tr class="lk-row">';
+    for (const cell of row.nodes) {
+      html += renderNode(cell);
+    }
+    html += '</tr>';
+  }
+
+  html += '</table>';
+  return html;
+}

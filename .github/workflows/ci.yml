@@ -1,0 +1,88 @@
+name: CI
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+    branches: [main, master]
+
+permissions:
+  contents: read
+
+jobs:
+  ci:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: ./app
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v5
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v5
+        with:
+          node-version: "26"
+          cache: "npm"
+          cache-dependency-path: ./app/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: TypeScript check (app + e2e/config)
+        run: npm run typecheck
+
+      - name: Lint (Airbnb, max-warnings 0)
+        run: npm run lint
+
+      - name: Format check (Prettier)
+        run: npm run format:check
+
+      - name: Design tokens in sync
+        run: npm run tokens:check
+
+      - name: Unit tests (Vitest)
+        run: npm run test
+
+      - name: Production dependency audit
+        run: npm run audit:prod
+
+      - name: Coverage (v8, report only)
+        run: npm run coverage
+
+      - name: Upload coverage artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: coverage
+          path: app/coverage/
+          if-no-files-found: ignore
+
+      - name: Install Playwright browsers
+        run: npx playwright install --with-deps chromium
+
+      - name: Build dist (isolato, senza copia root)
+        run: npm run build:dist
+
+      - name: E2E tests on production preview (Playwright, porta 4173)
+        run: npm run test:e2e:run
+
+      - name: Upload Playwright traces on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-test-results
+          path: app/test-results/
+          if-no-files-found: ignore
+
+      - name: Production build e copia deploy root
+        run: npm run build
+
+      - name: Verify committed deploy output is up to date
+        run: |
+          git -C .. diff --exit-code -- index.html _assets
+          test -z "$(git -C .. status --porcelain -- index.html _assets)"
+
+      - name: Bundle size gate (gzip <= 5 MB)
+        run: npm run size:check

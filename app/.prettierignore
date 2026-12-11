@@ -1,0 +1,16 @@
+# File intoccabili — esclusi dal check prettier (guardrail Fase 0)
+src/compiler/**
+src/persistence/**
+src/store/__tests__/state-contract.test.ts
+e2e/editor-state.spec.ts
+e2e/drag-drop.spec.ts
+e2e/modal-focus-trap.spec.ts
+e2e/smoke.cross-browser.spec.ts
+e2e/visual/**
+package.json
+package-lock.json
+tsconfig*.json
+vite.config.ts
+vitest.config.ts
+playwright.config.ts
+**/__snapshots__/**

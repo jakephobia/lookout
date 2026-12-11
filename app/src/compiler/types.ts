@@ -1,0 +1,74 @@
+import type { CanvasElement } from '../store/types';
+
+/**
+ * Livello di annidamento del layout (container → figli).
+ * Il campo `depth` indica l'annidamento del nodo rispetto alla radice.
+ */
+export interface LayoutNode {
+  /** Identificativo dell'elemento originale nella proiezione del canvas */
+  id: string;
+  /** Tipologia elementale ('TEXT' | 'IMAGE' | 'SHAPE' | 'BUTTON' | 'DIVIDER') */
+  type: CanvasElement['type'];
+  /** x,y in coordinate del canvas */
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  zIndex: number;
+  /** Proprietà CSS inline rilevanti per il rendering */
+  css: Record<string, string>;
+  /** Children annidati (soli container) */
+  children: LayoutNode[];
+  /** Depth relativo alla radice (container ha depth 0) */
+  depth: number;
+  /** true se l'elemento è un container */
+  isContainer: boolean;
+  /** Testo dell'elemento (per TEXT, BUTTON, SHAPE) */
+  text?: string;
+  /** Sorgente immagine (per IMAGE) */
+  src?: string;
+  /** Testo alternativo immagine */
+  alt?: string;
+  /** URL di destinazione (per BUTTON) */
+  href?: string;
+}
+
+/** Albero di annidamento delle colonne delle tabelle Outlook */
+export interface EmailTableNode {
+  node: LayoutNode;
+  /** numero di colonne occupate */
+  colspan?: number;
+  rowspan?: number;
+}
+
+/** Albero di annidamento delle righe */
+export interface EmailRowNode {
+  nodes: EmailTableNode[];
+}
+
+export interface EmailLayoutNode {
+  rows: EmailRowNode[];
+  /** numero di colonne della griglia stabile, derivato da page.width */
+  columnCount: number;
+  /** id della proiezione canvas */
+  id: string;
+  type: CanvasElement['type'];
+}
+
+/**
+ * Sotto-tipologia per il rendering (text o shape, ecc.)
+ */
+export type EmailNodeKind = 'TEXT' | 'IMAGE' | 'SHAPE' | 'BUTTON' | 'DIVIDER';
+
+/**
+ * Issue di validazione di compatibilità Outlook
+ */
+export interface ValidationIssue {
+  elementId: string;
+  type: 'WARNING' | 'ERROR';
+  code: string;
+  message: string;
+  fixHint?: string;
+}
+
+export type GlobalStatus = 'SAFE' | 'PARTIAL' | 'UNSAFE';
