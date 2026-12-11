@@ -1,5 +1,11 @@
 import { expect, test } from '@playwright/test';
 
+// Baseline generata su Windows; su altre piattaforme (CI Linux) viene saltata.
+test.skip(
+  process.platform !== 'win32',
+  'Visual baseline generata su Windows (snapshot -win32).',
+);
+
 test.use({
   viewport: { width: 1440, height: 900 },
   deviceScaleFactor: 1,
