@@ -63,3 +63,7 @@ Per ciascun test (01 → 05):
 - **Rigenerazione v3** dopo fix compiler: una tabella per riga (offset/colonne corretti), fallback overlay Test 06 (immagine di sfondo + testi sopra), fallback forme per Nuovo Outlook con `border-radius`/`clip-path` (VML resta per Outlook classico), preset header allargato; aggiunto Test 07.
 - **Rigenerazione v4**: corretto il pulsante duplicato nel Test 06 (niente commenti condizionali annidati nel blocco MSO dell'overlay), sfondo del Test 06 pulito senza testo concorrente, `border-radius` applicato anche all'immagine nel fallback Nuovo Outlook (Test 03).
 - Dettaglio regole e matrice client: `DOCS/preflight-guardrail.md`.
+
+### Bonus — Per Arianna (`08-per-arianna`)
+- Email sgargiante di prova: decorazioni colorate (stelle, cerchi, chevron, triangolo, badge, ribbon, freccia), hero overlay viola con "Ciao Arianna!", due box pastello affiancati ("Dolcezza" e "Energia"), divider rosa, frase in corsivo serif, due pulsanti-link e footer con firma.
+- File: `08-per-arianna.html` (anteprima browser) e `08-per-arianna.eml` (da aprire/inviare in Outlook). Oggetto: "Per Arianna — una piccola sorpresa". Il campo To è un indirizzo di esempio: sostituiscilo con l'indirizzo reale di Arianna prima di inviare. I link puntano a `example.com/arianna` (da cambiare se serve).
