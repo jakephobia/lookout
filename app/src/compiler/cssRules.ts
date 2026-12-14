@@ -16,17 +16,21 @@ const HUE_SECTOR = 60;
 const FULL_CIRCLE = 360;
 
 /**
- * Stack completi per i font whitelist dell'editor. Outlook Desktop non
- * eredita il fallback: ogni famiglia deve dichiarare l'intero stack.
+ * Stack completi per i font D14 (whitelist dell'editor). Outlook Desktop non
+ * eredita il fallback: ogni famiglia deve dichiarare l'intero stack, con le
+ * famiglie composte quotate e un fallback generico finale.
  */
 const FONT_STACKS: Record<string, string> = {
   arial: 'Arial, Helvetica, sans-serif',
-  calibri: 'Calibri, Carlito, sans-serif',
+  helvetica: 'Helvetica, Arial, sans-serif',
+  georgia: "Georgia, 'Times New Roman', serif",
   verdana: 'Verdana, Geneva, sans-serif',
   tahoma: 'Tahoma, Verdana, sans-serif',
-  georgia: "Georgia, 'Times New Roman', serif",
-  'trebuchet ms': "'Trebuchet MS', Tahoma, sans-serif",
   'times new roman': "'Times New Roman', Times, serif",
+  'trebuchet ms': "'Trebuchet MS', Tahoma, sans-serif",
+  'courier new': "'Courier New', Courier, monospace",
+  'segoe ui': "'Segoe UI', Tahoma, sans-serif",
+  calibri: 'Calibri, Carlito, sans-serif',
 };
 
 /**

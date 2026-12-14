@@ -1,6 +1,7 @@
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { normalizeFontFamily } from '../compiler/cssRules';
 import { buildEmailLayoutTree } from '../compiler/emailLayoutTreeBuilder';
 import { buildHtml } from '../compiler/htmlBuilder';
 import { buildLayoutTree } from '../compiler/layoutTreeBuilder';
@@ -364,5 +365,27 @@ describe('D4 golden export — fixture legacy/current', () => {
     expect(codes).toContain(VALIDATION_CODES.DATA_URI_IMAGE_NOT_EXPORTABLE);
     expect(codes).toContain(VALIDATION_CODES.ASSET_URL_NOT_RESOLVABLE);
     expect(getGlobalStatus(issues)).toBe('UNSAFE');
+  });
+});
+
+describe('W16 — font fallback D14', () => {
+  it('aggiunge stack safe per Helvetica, Courier New e Segoe UI', () => {
+    expect(normalizeFontFamily('Helvetica')).toBe(
+      'Helvetica, Arial, sans-serif',
+    );
+    expect(normalizeFontFamily('Courier New')).toBe(
+      "'Courier New', Courier, monospace",
+    );
+    expect(normalizeFontFamily('Segoe UI')).toBe(
+      "'Segoe UI', Tahoma, sans-serif",
+    );
+  });
+
+  it('accetta il nome quotato e lascia invariati font fuori whitelist o stack espliciti', () => {
+    expect(normalizeFontFamily("'Segoe UI'")).toBe(
+      "'Segoe UI', Tahoma, sans-serif",
+    );
+    expect(normalizeFontFamily('Comic Sans MS')).toBe('Comic Sans MS');
+    expect(normalizeFontFamily('Arial, sans-serif')).toBe('Arial, sans-serif');
   });
 });

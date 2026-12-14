@@ -1,0 +1,525 @@
+/* LOOKOUT — Mini design system interno.
+ * Solo design token di src/styles/design-tokens.css: nessun colore hardcoded.
+ * Caricato dai componenti di components/ui/ tramite classNames.ts.
+ */
+
+/* Icone ---------------------------------------------------------------- */
+.ui-icon {
+  display: block;
+  flex-shrink: 0;
+}
+
+.ui-icon--spin {
+  animation: ui-spin 1s linear infinite;
+}
+
+@keyframes ui-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ui-icon--spin {
+    animation: none;
+  }
+}
+
+/* Pulsanti ------------------------------------------------------------- */
+.ui-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  border: var(--border-width-1) solid transparent;
+  border-radius: var(--radius-md);
+  font: inherit;
+  font-weight: var(--font-weight-semibold);
+  line-height: 1.2;
+  white-space: nowrap;
+  cursor: pointer;
+  outline-offset: 2px;
+  transition:
+    var(--transition-bg), var(--transition-border), var(--transition-color);
+}
+
+.ui-button--sm {
+  padding: var(--space-1) var(--space-2);
+  font-size: var(--text-xs);
+}
+
+.ui-button--md {
+  padding: var(--space-2) var(--space-4);
+  font-size: var(--text-sm);
+}
+
+.ui-button--block {
+  width: 100%;
+}
+
+.ui-button--secondary {
+  color: var(--color-primary-700);
+  background-color: var(--color-primary-100);
+  border-color: var(--color-primary-200);
+}
+
+.ui-button--secondary:hover:not(:disabled) {
+  color: var(--color-primary-900);
+  background-color: var(--state-hover);
+  border-color: var(--color-primary-400);
+}
+
+.ui-button--primary {
+  color: var(--color-neutral-0);
+  background-color: var(--color-accent-600);
+  border-color: var(--color-accent-600);
+}
+
+.ui-button--primary:hover:not(:disabled) {
+  background-color: var(--color-accent-500);
+  border-color: var(--color-accent-500);
+}
+
+.ui-button--ghost {
+  color: var(--color-primary-700);
+  background-color: transparent;
+  border-color: transparent;
+}
+
+.ui-button--ghost:hover:not(:disabled) {
+  color: var(--color-primary-900);
+  background-color: var(--state-hover);
+}
+
+.ui-button--danger {
+  color: var(--safe-red-text);
+  background-color: var(--safe-red-bg);
+  border-color: var(--safe-red);
+}
+
+.ui-button--danger:hover:not(:disabled) {
+  background-color: var(--color-neutral-0);
+}
+
+.ui-button--success {
+  color: var(--safe-green-text);
+  background-color: var(--safe-green-bg);
+  border-color: var(--safe-green);
+}
+
+.ui-button:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+/* Pulsanti icona ------------------------------------------------------- */
+.ui-icon-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: var(--space-8);
+  min-height: var(--space-8);
+  padding: 0;
+  color: var(--color-primary-700);
+  background-color: transparent;
+  border: var(--border-width-1) solid transparent;
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+  outline-offset: 2px;
+  transition:
+    var(--transition-bg), var(--transition-border), var(--transition-color);
+}
+
+.ui-icon-button--ghost:hover:not(:disabled) {
+  background-color: var(--state-hover);
+}
+
+.ui-icon-button--outline {
+  background-color: var(--color-neutral-0);
+  border-color: var(--color-primary-200);
+  border-radius: var(--radius-md);
+}
+
+.ui-icon-button--outline:hover:not(:disabled) {
+  background-color: var(--state-hover);
+  border-color: var(--color-primary-400);
+}
+
+.ui-icon-button--accent {
+  color: var(--color-accent-600);
+}
+
+.ui-icon-button--muted {
+  color: var(--color-primary-500);
+}
+
+.ui-icon-button--danger {
+  color: var(--state-error);
+}
+
+.ui-icon-button:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+/* Campi di testo ------------------------------------------------------- */
+.ui-input {
+  box-sizing: border-box;
+  color: var(--color-primary-900);
+  background-color: var(--color-neutral-0);
+  border: var(--border-width-1) solid var(--color-primary-300);
+  border-radius: var(--radius-md);
+  font: inherit;
+  outline-offset: 2px;
+  transition: var(--transition-border), var(--transition-bg);
+}
+
+.ui-input--sm {
+  padding: var(--space-1) var(--space-2);
+  font-size: var(--text-xs);
+}
+
+.ui-input--md {
+  padding: var(--space-1) var(--space-2);
+  font-size: var(--text-sm);
+}
+
+.ui-input--block {
+  width: 100%;
+}
+
+.ui-input:hover:not(:disabled) {
+  border-color: var(--color-primary-400);
+}
+
+.ui-input:focus-visible {
+  border-color: var(--state-focus);
+}
+
+.ui-input:disabled {
+  color: var(--state-disabled);
+  background-color: var(--color-primary-50);
+  cursor: not-allowed;
+}
+
+.ui-input--ghost {
+  color: var(--color-primary-900);
+  background-color: transparent;
+  border-color: transparent;
+}
+
+.ui-input--ghost:hover:not(:disabled) {
+  border-color: var(--color-primary-400);
+}
+
+.ui-input--ghost:focus-visible {
+  border-color: var(--color-primary-400);
+}
+
+/* Selettori ------------------------------------------------------------ */
+.ui-select-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  min-width: 0;
+}
+
+.ui-select-wrap--block {
+  display: flex;
+  width: 100%;
+}
+
+.ui-select {
+  width: auto;
+  padding: var(--space-1) var(--space-6) var(--space-1) var(--space-2);
+  color: var(--color-primary-900);
+  background-color: var(--color-neutral-0);
+  border: var(--border-width-1) solid var(--color-primary-300);
+  border-radius: var(--radius-md);
+  font: inherit;
+  cursor: pointer;
+  appearance: none;
+  outline-offset: 2px;
+  transition: var(--transition-border), var(--transition-bg);
+}
+
+.ui-select--sm {
+  font-size: var(--text-xs);
+}
+
+.ui-select--md {
+  font-size: var(--text-sm);
+}
+
+.ui-select-wrap--block .ui-select {
+  width: 100%;
+}
+
+.ui-select:hover:not(:disabled) {
+  border-color: var(--color-primary-400);
+}
+
+.ui-select:focus-visible {
+  border-color: var(--state-focus);
+}
+
+.ui-select:disabled {
+  color: var(--state-disabled);
+  background-color: var(--color-primary-50);
+  cursor: not-allowed;
+}
+
+.ui-select-arrow {
+  position: absolute;
+  right: var(--space-2);
+  color: var(--color-primary-500);
+  pointer-events: none;
+}
+
+/* Controllo segmentato ------------------------------------------------- */
+.ui-segmented {
+  display: inline-flex;
+  align-items: stretch;
+  overflow: hidden;
+  background-color: var(--color-neutral-0);
+  border: var(--border-width-1) solid var(--color-primary-200);
+  border-radius: var(--radius-lg);
+}
+
+.ui-segmented--full {
+  width: 100%;
+}
+
+.ui-segmented button {
+  flex: 1 1 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-1);
+  color: var(--color-primary-700);
+  background-color: transparent;
+  border: none;
+  font: inherit;
+  font-weight: var(--font-weight-semibold);
+  white-space: nowrap;
+  cursor: pointer;
+  outline-offset: -2px;
+  transition: var(--transition-bg), var(--transition-color);
+}
+
+.ui-segmented--sm button {
+  padding: var(--space-1) var(--space-2);
+  font-size: var(--text-xs);
+}
+
+.ui-segmented--md button {
+  padding: var(--space-1) var(--space-3);
+  font-size: var(--text-sm);
+}
+
+.ui-segmented button + button {
+  border-left: var(--border-width-1) solid var(--color-primary-200);
+}
+
+.ui-segmented
+  button:hover:not(:disabled):not([aria-pressed='true']):not(
+    [aria-selected='true']
+  ) {
+  background-color: var(--state-hover);
+}
+
+.ui-segmented button[aria-pressed='true'],
+.ui-segmented button[aria-selected='true'] {
+  color: var(--color-accent-600);
+  background-color: var(--color-accent-100);
+}
+
+.ui-segmented button:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.ui-segmented--tabs {
+  border-radius: var(--radius-md);
+}
+
+/* Slider --------------------------------------------------------------- */
+.ui-slider {
+  width: 100%;
+  height: 6px;
+  margin: 0;
+  background-color: var(--color-primary-200);
+  border-radius: var(--radius-pill);
+  outline: none;
+  appearance: none;
+  -webkit-appearance: none;
+}
+
+.ui-slider::-webkit-slider-thumb {
+  width: 16px;
+  height: 16px;
+  background-color: var(--color-accent-500);
+  border: 0;
+  border-radius: 50%;
+  cursor: pointer;
+  -webkit-appearance: none;
+}
+
+.ui-slider::-moz-range-thumb {
+  width: 16px;
+  height: 16px;
+  background-color: var(--color-accent-500);
+  border: 0;
+  border-radius: 50%;
+  cursor: pointer;
+}
+
+.ui-slider:focus-visible {
+  outline: 2px solid var(--state-focus);
+  outline-offset: 2px;
+}
+
+.ui-slider:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+/* Piccoli controlli ---------------------------------------------------- */
+.ui-checkbox {
+  width: auto;
+  margin: 0;
+  accent-color: var(--color-accent-600);
+  outline-offset: 2px;
+}
+
+.ui-swatch {
+  box-sizing: border-box;
+  display: inline-block;
+  border: var(--border-width-1) solid var(--color-primary-300);
+  border-radius: var(--radius-sm);
+}
+
+.ui-swatch--sm {
+  width: var(--space-4);
+  height: var(--space-4);
+}
+
+.ui-swatch--md {
+  width: var(--space-6);
+  height: var(--space-6);
+}
+
+.ui-field-label {
+  display: block;
+  margin-bottom: var(--space-1);
+  color: var(--color-primary-700);
+  font-size: var(--text-xs);
+  font-weight: var(--font-weight-semibold);
+}
+
+.ui-numeric-value {
+  color: var(--color-primary-700);
+  font-size: var(--text-xs);
+  font-weight: var(--font-weight-semibold);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Livelli -------------------------------------------------------------- */
+.ui-layer-select {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  width: var(--space-8);
+  height: var(--space-8);
+  min-width: var(--space-8);
+  min-height: var(--space-8);
+  padding: 0;
+  color: var(--color-neutral-0);
+  background-color: var(--color-neutral-0);
+  border: var(--border-width-1) solid var(--color-primary-300);
+  border-radius: var(--radius-md);
+  cursor: pointer;
+}
+
+.ui-layer-select[data-selected='true'] {
+  color: var(--color-accent-600);
+  background-color: var(--color-accent-100);
+  border: var(--border-width-2) solid var(--color-accent-600);
+}
+
+/* Toolbox -------------------------------------------------------------- */
+.ui-category-chevron {
+  color: var(--color-primary-500);
+}
+
+.ui-upload-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-1);
+  width: 100%;
+  padding: var(--space-2);
+  color: var(--color-primary-900);
+  background-color: var(--color-neutral-0);
+  border: var(--border-width-1) solid var(--color-primary-300);
+  border-radius: var(--radius-md);
+  font-size: var(--text-xs);
+  font-weight: var(--font-weight-semibold);
+}
+
+.ui-upload-card:hover:not(:disabled) {
+  background-color: var(--state-hover);
+  border-color: var(--color-primary-400);
+}
+
+.ui-upload-card[data-active='true'] {
+  background-color: var(--color-accent-100);
+  border-color: var(--color-accent-600);
+}
+
+.ui-upload-card__icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  color: var(--color-primary-700);
+  background-color: var(--color-neutral-0);
+  border: var(--border-width-1) solid var(--color-primary-300);
+  border-radius: var(--radius-md);
+}
+
+.ui-upload-card__label {
+  max-width: 100%;
+  overflow: hidden;
+  line-height: 1.2;
+  text-align: center;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ui-upload-card__status {
+  color: var(--color-primary-500);
+  font-size: var(--text-xs);
+}
+
+/* Pillola zoom, griglia e aggancio ------------------------------------- */
+.ui-pill-button {
+  padding: var(--space-1) var(--space-2);
+  color: var(--color-primary-700);
+  background-color: transparent;
+  border: var(--border-width-1) solid var(--color-primary-200);
+  border-radius: var(--radius-pill);
+  font-size: var(--text-sm);
+}
+
+.ui-pill-button:hover:not(:disabled) {
+  background-color: var(--state-hover);
+}
+
+.ui-pill-button[data-pressed='true'] {
+  color: var(--color-accent-600);
+  background-color: var(--color-accent-100);
+  border-color: var(--color-accent-600);
+}

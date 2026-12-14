@@ -10,87 +10,81 @@
  * Position Fixed nell'HTML di output).
  */
 
-import React, { useCallback, useId, useMemo, useState } from 'react';
+import React, { useCallback, useId, useState } from 'react';
 import {
   toolboxCategories,
   toolboxItemsByCategory,
   type ToolboxItem,
 } from '../store/elementFactory';
 import { DRAG_TYPE } from '../hooks/useElementDrag';
-import { getRequiredDesignToken } from '../utils/designTokens';
 import type { Asset } from '../storage/types';
 import { AssetUploader } from './AssetUploader';
+import { Button, Icon, type IconName } from './ui';
 
-function readToolboxTokens(): {
-  bg: string;
-  border: string;
-  text: string;
-  heading: string;
-  active: string;
-  categoryBorder: string;
-} {
-  const styles = getComputedStyle(document.documentElement);
-  return {
-    bg: getRequiredDesignToken(styles, '--color-neutral-0'),
-    border: getRequiredDesignToken(styles, '--color-primary-200'),
-    text: getRequiredDesignToken(styles, '--color-primary-900'),
-    heading: getRequiredDesignToken(styles, '--color-primary-900'),
-    active: getRequiredDesignToken(styles, '--color-accent-100'),
-    categoryBorder: getRequiredDesignToken(styles, '--color-primary-300'),
-  };
-}
+const CATEGORY_CHEVRON_SIZE = 16;
+const FALLBACK_ICON: IconName = 'rect';
 
-function getItemIcon(shapeType?: string, type?: string): string {
-  const iconMap: Record<string, string> = {
-    /* Testo */
-    'text-title': 'T',
-    'text-subtitle': 'T',
-    'text-paragraph': 'T',
-    /* Forme */
-    rect: '▭',
-    square: '▭',
-    circle: '○',
-    ellipse: '○',
-    line: '─',
-    /* Poligoni */
-    triangle: '△',
-    pentagon: '⬟',
-    hexagon: '⬠',
-    octagon: '⬭',
-    /* Frecce */
-    'arrow-right': '→',
-    'arrow-left': '←',
-    'arrow-up': '↑',
-    'arrow-down': '↓',
-    'arrow-double': '↔',
-    /* Banner */
-    ribbon: '⬬',
-    chevron: '›',
-    streamer: '▬',
-    /* Stelle */
-    'star-5': '★',
-    'star-6': '✦',
-    'star-8': '✧',
-    /* Business */
-    badge: '◐',
-    seal: '◎',
-    label: '⬭',
-    tag: '▣',
-    /* Callout */
-    balloon: '⬭',
-    speech: '⬭',
-    'callout-rect': '▭',
-    /* Media */
-    image: '🖼️',
-    gif: '🖼️',
-    svg: '🖼️',
-    /* Email */
-    cta: '▭',
-    divider: '─',
-    spacer: '▬',
-  };
-  const key = shapeType ?? type ?? '';
-  return iconMap[key] ?? '•';
+const SHAPE_ICON_NAMES: Record<string, IconName> = {
+  rect: 'rect',
+  square: 'square',
+  circle: 'circle',
+  ellipse: 'ellipse',
+  line: 'line',
+  triangle: 'triangle',
+  pentagon: 'pentagon',
+  hexagon: 'hexagon',
+  octagon: 'octagon',
+  'arrow-right': 'arrow-right',
+  'arrow-left': 'arrow-left',
+  'arrow-up': 'arrow-up',
+  'arrow-down': 'arrow-down',
+  'arrow-double': 'arrow-double',
+  ribbon: 'ribbon',
+  chevron: 'chevron',
+  streamer: 'streamer',
+  'star-5': 'star-5',
+  'star-6': 'star-6',
+  'star-8': 'star-8',
+  badge: 'badge',
+  seal: 'seal',
+  label: 'label',
+  tag: 'tag',
+  balloon: 'balloon',
+  speech: 'speech',
+  'callout-rect': 'callout',
+  image: 'image',
+  gif: 'gif',
+  svg: 'svg',
+  cta: 'cta',
+  divider: 'divider',
+  spacer: 'spacer',
+  group: 'group',
+  container: 'container',
+};
+
+const TYPE_ICON_NAMES: Record<string, IconName> = {
+  TEXT: 'text',
+  IMAGE: 'image',
+  BUTTON: 'cta',
+  DIVIDER: 'divider',
+  GROUP: 'group',
+  CONTAINER: 'container',
+};
+
+function getItemIconName(shapeType?: string, type?: string): IconName {
+  if (shapeType) {
+    const shapeIcon = SHAPE_ICON_NAMES[shapeType];
+    if (shapeIcon) {
+      return shapeIcon;
+    }
+  }
+  if (type) {
+    const typeIcon = TYPE_ICON_NAMES[type];
+    if (typeIcon) {
+      return typeIcon;
+    }
+  }
+  return FALLBACK_ICON;
 }
 
 interface ToolboxItemProps {
@@ -132,7 +126,7 @@ function ToolboxItemCard({ item, onAdd, activeId }: ToolboxItemProps) {
       aria-label={`Aggiungi ${item.label} (${item.category})`}
     >
       <div className="lookout-library-icon">
-        {getItemIcon(item.shapeType, item.type)}
+        <Icon name={getItemIconName(item.shapeType, item.type)} />
       </div>
       <div className="lookout-library-label">{item.label}</div>
     </div>
@@ -164,64 +158,23 @@ function renderImageUploadItem(
   const isActive = activeId === item.id;
 
   return (
-    <div key={item.id}>
-      <button
-        type="button"
-        onClick={() => onImageUpload(item)}
-        disabled={isUploading}
-        aria-label={`Carica immagine per ${item.label}`}
-        style={{
-          display: 'flex',
-          flexDirection: 'column',
-          alignItems: 'center',
-          gap: '4px',
-          padding: '8px',
-          border: `1px solid ${isActive ? 'var(--color-accent-600)' : 'var(--color-primary-300)'}`,
-          borderRadius: '4px',
-          backgroundColor: isActive
-            ? 'var(--color-accent-100)'
-            : 'var(--color-neutral-0)',
-          cursor: isUploading ? 'not-allowed' : 'pointer',
-          width: '80px',
-          fontSize: '11px',
-          color: 'var(--color-primary-900)',
-          userSelect: 'none',
-        }}
-      >
-        <div
-          style={{
-            width: '44px',
-            height: '44px',
-            border: '1px solid var(--color-primary-300)',
-            borderRadius: '4px',
-            backgroundColor: 'var(--color-neutral-0)',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            fontSize: '20px',
-            opacity: isUploading ? 0.6 : 1,
-          }}
-        >
-          📎
-        </div>
-        <div
-          style={{
-            textAlign: 'center',
-            lineHeight: '1.2',
-            overflow: 'hidden',
-            textOverflow: 'ellipsis',
-            whiteSpace: 'nowrap',
-          }}
-        >
-          {item.label}
-        </div>
-        {isUploading && (
-          <div style={{ fontSize: '10px', color: 'var(--color-primary-500)' }}>
-            Caricamento…
-          </div>
-        )}
-      </button>
-    </div>
+    <Button
+      key={item.id}
+      variant="secondary"
+      className="ui-upload-card"
+      data-active={isActive}
+      onClick={() => onImageUpload(item)}
+      disabled={isUploading}
+      aria-label={`Carica immagine per ${item.label}`}
+    >
+      <span className="ui-upload-card__icon">
+        <Icon name="attach" />
+      </span>
+      <span className="ui-upload-card__label">{item.label}</span>
+      {isUploading && (
+        <span className="ui-upload-card__status">Caricamento…</span>
+      )}
+    </Button>
   );
 }
 
@@ -242,8 +195,6 @@ function ToolboxCategory({
   onImageUpload,
   uploadingItemId,
 }: ToolboxCategoryProps) {
-  const toolboxTokens = useMemo(readToolboxTokens, []);
-  const { border, heading, categoryBorder } = toolboxTokens;
   // D6: tutte le categorie sono chiuse di default.
   const [isOpen, setIsOpen] = useState<boolean>(false);
   const baseId = useId().replace(/[^a-zA-Z0-9_-]/g, '');
@@ -252,19 +203,21 @@ function ToolboxCategory({
   return (
     <section
       style={{
-        marginBottom: '16px',
-        border: `1px solid ${categoryBorder}`,
-        borderRadius: '4px',
+        marginBottom: 'var(--space-4)',
+        border: 'var(--border-width-1) solid var(--color-primary-300)',
+        borderRadius: 'var(--radius-md)',
         backgroundColor: 'var(--color-neutral-0)',
       }}
     >
       <h3
         style={{
           margin: 0,
-          fontSize: '12px',
-          fontWeight: '600',
-          color: heading,
-          borderBottom: isOpen ? `1px solid ${border}` : 'none',
+          fontSize: 'var(--text-xs)',
+          fontWeight: 'var(--font-weight-semibold)',
+          color: 'var(--color-primary-900)',
+          borderBottom: isOpen
+            ? 'var(--border-width-1) solid var(--color-primary-200)'
+            : 'none',
         }}
       >
         <button
@@ -278,18 +231,24 @@ function ToolboxCategory({
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'space-between',
+            gap: 'var(--space-2)',
             width: '100%',
-            padding: '8px 12px',
+            padding: 'var(--space-2) var(--space-3)',
             border: 'none',
             backgroundColor: 'transparent',
             font: 'inherit',
             color: 'inherit',
             textAlign: 'left',
             cursor: 'pointer',
+            outlineOffset: '2px',
           }}
         >
           <span>{category}</span>
-          <span aria-hidden="true">{isOpen ? '▾' : '›'}</span>
+          <Icon
+            name={isOpen ? 'chevron-down' : 'chevron-right'}
+            size={CATEGORY_CHEVRON_SIZE}
+            className="ui-category-chevron"
+          />
         </button>
       </h3>
       {isOpen && (

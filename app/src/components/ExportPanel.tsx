@@ -37,8 +37,10 @@ import type { GlobalStatus, ValidationIssue } from '../compiler/types';
 import type { Project } from '../storage/types';
 import type { CanvasElement, PageSettings } from '../store/types';
 import { ExportPreviewModal } from './ExportPreviewModal';
+import { Button, Icon } from './ui';
 
 const EMPTY_ISSUES: ValidationIssue[] = [];
+const EXPORT_ICON_SIZE = 16;
 
 const sectionStyle: CSSProperties = {
   padding: 'var(--space-4)',
@@ -59,22 +61,6 @@ const actionsStyle: CSSProperties = {
   alignItems: 'center',
   gap: 'var(--space-2)',
   flexWrap: 'wrap',
-};
-
-const secondaryButtonStyle: CSSProperties = {
-  display: 'inline-flex',
-  alignItems: 'center',
-  gap: 'var(--space-2)',
-  padding: 'var(--space-2) var(--space-4)',
-  fontSize: 'var(--text-sm)',
-  fontWeight: 'var(--font-weight-semibold)',
-  color: 'var(--color-primary-700)',
-  backgroundColor: 'var(--color-primary-100)',
-  border: '1px solid var(--color-primary-200)',
-  borderRadius: 'var(--radius-md)',
-  cursor: 'pointer',
-  transition:
-    'background-color 120ms ease, border-color 120ms ease, color 120ms ease',
 };
 
 const errorTextStyle: CSSProperties = {
@@ -175,52 +161,6 @@ async function copyHtmlToClipboard(html: string): Promise<void> {
   }
 }
 
-function DownloadIcon() {
-  return (
-    <svg
-      width="16"
-      height="16"
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="2"
-      aria-hidden="true"
-    >
-      <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
-      <polyline points="7 10 12 15 17 10" />
-      <line x1="12" y1="15" x2="12" y2="3" />
-    </svg>
-  );
-}
-
-function SpinnerIcon() {
-  return (
-    <svg
-      width="16"
-      height="16"
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="2"
-      aria-hidden="true"
-      className="lookout-spinner"
-    >
-      <circle
-        cx="12"
-        cy="12"
-        r="10"
-        strokeOpacity="0.25"
-        stroke="currentColor"
-      />
-      <path
-        d="M12 2a10 10 0 0 1 10 10"
-        strokeLinecap="round"
-        stroke="currentColor"
-      />
-    </svg>
-  );
-}
-
 interface ExportButtonProps {
   onClick: () => void;
   disabled: boolean;
@@ -239,33 +179,25 @@ function ExportButton({
   describedBy,
 }: ExportButtonProps) {
   return (
-    <button
-      type="button"
+    <Button
+      variant={busy ? 'secondary' : 'primary'}
       onClick={onClick}
       disabled={disabled}
       aria-label={ariaLabel}
-      aria-describedby={describedBy}
-      style={{
-        display: 'inline-flex',
-        alignItems: 'center',
-        gap: 'var(--space-2)',
-        padding: 'var(--space-2) var(--space-4)',
-        fontSize: 'var(--text-sm)',
-        fontWeight: 'var(--font-weight-semibold)',
-        color: 'var(--color-neutral-0)',
-        backgroundColor: busy
-          ? 'var(--color-primary-500)'
-          : 'var(--color-accent-600)',
-        border: 'none',
-        borderRadius: 'var(--radius-md)',
-        cursor: disabled ? 'not-allowed' : 'pointer',
-        opacity: disabled ? 0.7 : 1,
-        transition: 'background-color 120ms ease, opacity 120ms ease',
-      }}
+      aria-busy={busy}
+      {...(describedBy ? { 'aria-describedby': describedBy } : {})}
     >
-      {busy ? <SpinnerIcon /> : <DownloadIcon />}
+      {busy ? (
+        <Icon
+          name="spinner"
+          size={EXPORT_ICON_SIZE}
+          className="ui-icon--spin"
+        />
+      ) : (
+        <Icon name="download" size={EXPORT_ICON_SIZE} />
+      )}
       <span>{busy ? 'Compilazione…' : label}</span>
-    </button>
+    </Button>
   );
 }
 
@@ -435,13 +367,9 @@ export function ExportPanel({
               : {})}
           />
           {output && !modalOpen && (
-            <button
-              type="button"
-              onClick={handleOpenPreview}
-              style={secondaryButtonStyle}
-            >
+            <Button variant="secondary" onClick={handleOpenPreview}>
               Apri anteprima
-            </button>
+            </Button>
           )}
         </div>
       </div>

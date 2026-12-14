@@ -19,18 +19,20 @@
  * (mai iniettato con innerHTML).
  */
 
-import {
-  useEffect,
-  useRef,
-  useState,
-  type CSSProperties,
-  type KeyboardEvent as ReactKeyboardEvent,
-} from 'react';
+import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import type { GlobalStatus, ValidationIssue } from '../compiler/types';
 import {
   getFriendlyIssue,
   isExportBlocked,
 } from '../compiler/safeOutlookValidator';
+import {
+  Button,
+  Icon,
+  IconButton,
+  SegmentedControl,
+  type IconName,
+  type SegmentedOption,
+} from './ui';
 
 const COPY_FEEDBACK_MS = 2000;
 const MODAL_MAX_HEIGHT = '88dvh' as const;
@@ -39,31 +41,61 @@ const DESKTOP_PREVIEW_WIDTH = 'var(--canvas-600)' as const;
 const MOBILE_PREVIEW_WIDTH = '375px' as const;
 const PREVIEW_FRAME_HEIGHT = 'clamp(320px, 52dvh, 560px)' as const;
 const DIAGNOSTICS_MAX_HEIGHT = '26dvh' as const;
+const STATUS_ICON_SIZE = 14;
+const ACTION_ICON_SIZE = 16;
 
 type PreviewTab = 'visual' | 'code';
 type PreviewDevice = 'desktop' | 'mobile';
 type CopyState = 'idle' | 'copied' | 'failed';
 type PendingUnsafeAction = 'download' | 'copy';
 
+const PREVIEW_TAB_OPTIONS: readonly SegmentedOption<PreviewTab>[] = [
+  {
+    value: 'visual',
+    label: 'Visuale',
+    id: 'export-tab-visual',
+    controls: 'export-panel-visual',
+  },
+  {
+    value: 'code',
+    label: 'Codice',
+    id: 'export-tab-code',
+    controls: 'export-panel-code',
+  },
+];
+
+const DEVICE_OPTIONS: readonly SegmentedOption<PreviewDevice>[] = [
+  {
+    value: 'desktop',
+    label: 'Desktop 600',
+    ariaLabel: 'Anteprima desktop, larghezza 600 pixel',
+  },
+  {
+    value: 'mobile',
+    label: 'Mobile 375',
+    ariaLabel: 'Anteprima mobile, larghezza 375 pixel',
+  },
+];
+
 const STATUS_META: Record<
   GlobalStatus,
-  { label: string; icon: string; background: string; color: string }
+  { label: string; icon: IconName; background: string; color: string }
 > = {
   SAFE: {
     label: 'SAFE',
-    icon: '✔',
+    icon: 'check',
     background: 'var(--safe-green-bg)',
     color: 'var(--safe-green-text)',
   },
   PARTIAL: {
     label: 'PARTIAL',
-    icon: '⚠',
+    icon: 'alert',
     background: 'var(--safe-yellow-bg)',
     color: 'var(--safe-yellow-text)',
   },
   UNSAFE: {
     label: 'UNSAFE',
-    icon: '✖',
+    icon: 'x-circle',
     background: 'var(--safe-red-bg)',
     color: 'var(--safe-red-text)',
   },
@@ -158,51 +190,6 @@ const footerStyle: CSSProperties = {
   backgroundColor: 'var(--color-neutral-0)',
 };
 
-const controlStyle: CSSProperties = {
-  display: 'inline-flex',
-  alignItems: 'center',
-  gap: 'var(--space-2)',
-  padding: 'var(--space-2) var(--space-4)',
-  fontSize: 'var(--text-sm)',
-  fontWeight: 'var(--font-weight-semibold)',
-  borderRadius: 'var(--radius-md)',
-  cursor: 'pointer',
-  transition:
-    'background-color 120ms ease, border-color 120ms ease, color 120ms ease',
-};
-
-function previewButtonStyle(active: boolean, disabled = false): CSSProperties {
-  return {
-    ...controlStyle,
-    color: disabled
-      ? 'var(--state-disabled)'
-      : active
-        ? 'var(--color-accent-600)'
-        : 'var(--color-primary-700)',
-    backgroundColor: active
-      ? 'var(--color-accent-100)'
-      : 'var(--color-neutral-0)',
-    border: `1px solid ${
-      active ? 'var(--color-accent-500)' : 'var(--color-primary-200)'
-    }`,
-    cursor: disabled ? 'not-allowed' : 'pointer',
-    opacity: disabled ? 0.6 : 1,
-  };
-}
-
-function tabStyle(active: boolean): CSSProperties {
-  return {
-    padding: 'var(--space-2) var(--space-4)',
-    font: 'inherit',
-    fontWeight: 'var(--font-weight-semibold)',
-    background: 'transparent',
-    border: 'none',
-    cursor: 'pointer',
-    color: active ? 'var(--color-accent-600)' : 'var(--color-primary-700)',
-    backgroundColor: active ? 'var(--color-accent-100)' : 'transparent',
-  };
-}
-
 function StatusBadge({ status }: { status: GlobalStatus }) {
   const meta = STATUS_META[status];
   return (
@@ -225,7 +212,7 @@ function StatusBadge({ status }: { status: GlobalStatus }) {
         whiteSpace: 'nowrap',
       }}
     >
-      <span aria-hidden="true">{meta.icon}</span>
+      <Icon name={meta.icon} size={STATUS_ICON_SIZE} />
       {meta.label}
     </span>
   );
@@ -238,7 +225,6 @@ interface CopyCodeButtonProps {
   describedBy?: string;
 }
 
-/* eslint-disable-next-line complexity */
 function CopyCodeButton({
   disabled,
   copyState,
@@ -247,11 +233,8 @@ function CopyCodeButton({
 }: CopyCodeButtonProps) {
   const copied = copyState === 'copied';
   const failed = copyState === 'failed';
-  const color = copied
-    ? 'var(--safe-green-text)'
-    : failed
-      ? 'var(--safe-red-text)'
-      : 'var(--color-primary-700)';
+  const variant = copied ? 'success' : failed ? 'danger' : 'secondary';
+  const iconName: IconName = copied ? 'check' : failed ? 'x-circle' : 'copy';
   const label = copied ? 'Copiato!' : failed ? 'Copia fallita' : 'Copia codice';
   const ariaLabel = copied
     ? 'Copiato negli appunti'
@@ -260,30 +243,18 @@ function CopyCodeButton({
       : 'Copia HTML negli appunti';
 
   return (
-    <button
-      type="button"
+    <Button
+      variant={variant}
       onClick={onCopy}
       disabled={disabled}
       aria-label={ariaLabel}
-      aria-describedby={describedBy}
-      style={{
-        ...controlStyle,
-        color,
-        backgroundColor: copied
-          ? 'var(--safe-green-bg)'
-          : failed
-            ? 'var(--safe-red-bg)'
-            : 'var(--color-primary-100)',
-        border: `1px solid ${color}`,
-        cursor: disabled ? 'not-allowed' : 'pointer',
-        opacity: disabled ? 0.5 : 1,
-      }}
+      {...(describedBy ? { 'aria-describedby': describedBy } : {})}
     >
-      <span aria-hidden="true">{copied ? '✔' : failed ? '✖' : '⧉'}</span>
+      <Icon name={iconName} size={ACTION_ICON_SIZE} />
       <span role="status" aria-live="polite">
         {label}
       </span>
-    </button>
+    </Button>
   );
 }
 
@@ -444,7 +415,7 @@ function BlockedExportCallout({ issues }: { issues: ValidationIssue[] }) {
         borderRadius: 'var(--radius-md)',
       }}
     >
-      <span aria-hidden="true">✖</span>
+      <Icon name="x-circle" size={ACTION_ICON_SIZE} />
       <div>
         <strong>Non puoi ancora esportare questa email.</strong>
         <p style={{ margin: 'var(--space-1) 0 0', lineHeight: 1.4 }}>
@@ -509,8 +480,6 @@ export function ExportPreviewModal({
   const dialogRef = useRef<HTMLDivElement>(null);
   const lastFocusRef = useRef<HTMLElement | null>(null);
   const copyTimer = useRef<number | null>(null);
-  const visualTabRef = useRef<HTMLButtonElement>(null);
-  const codeTabRef = useRef<HTMLButtonElement>(null);
   const downloadButtonRef = useRef<HTMLButtonElement>(null);
   const confirmSaveRef = useRef<HTMLButtonElement>(null);
   const [tab, setTab] = useState<PreviewTab>('visual');
@@ -603,16 +572,6 @@ export function ExportPreviewModal({
   const exportBlocked = isExportBlocked(issues, safeOutlook);
   const copyDisabled = isStale || exportBlocked;
   const downloadDisabled = isStale || busy || exportBlocked;
-
-  const handleTabKeyDown = (event: ReactKeyboardEvent<HTMLElement>) => {
-    if (event.key !== 'ArrowRight' && event.key !== 'ArrowLeft') {
-      return;
-    }
-    event.preventDefault();
-    const next: PreviewTab = tab === 'visual' ? 'code' : 'visual';
-    setTab(next);
-    (next === 'visual' ? visualTabRef : codeTabRef).current?.focus();
-  };
 
   const performCopy = async (): Promise<void> => {
     if (copyDisabled) {
@@ -713,86 +672,30 @@ export function ExportPreviewModal({
               </h2>
               <StatusBadge status={status} />
             </div>
-            <button
-              type="button"
+            <IconButton
+              label="Chiudi anteprima"
+              icon="close"
+              appearance="outline"
               onClick={onClose}
-              aria-label="Chiudi anteprima"
-              style={{
-                display: 'inline-flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                width: 'var(--space-8)',
-                height: 'var(--space-8)',
-                padding: 0,
-                fontSize: 'var(--text-md)',
-                color: 'var(--color-primary-700)',
-                backgroundColor: 'var(--color-neutral-0)',
-                border: '1px solid var(--color-primary-200)',
-                borderRadius: 'var(--radius-md)',
-                cursor: 'pointer',
-              }}
-            >
-              <span aria-hidden="true">✕</span>
-            </button>
+            />
           </header>
 
           <div style={toolbarStyle}>
-            <div
-              className="lookout-segmented"
-              role="tablist"
-              aria-label="Vista anteprima"
-            >
-              <button
-                ref={visualTabRef}
-                type="button"
-                role="tab"
-                id="export-tab-visual"
-                aria-selected={tab === 'visual'}
-                aria-controls="export-panel-visual"
-                tabIndex={tab === 'visual' ? 0 : -1}
-                onClick={() => setTab('visual')}
-                onKeyDown={handleTabKeyDown}
-                style={tabStyle(tab === 'visual')}
-              >
-                Visuale
-              </button>
-              <button
-                ref={codeTabRef}
-                type="button"
-                role="tab"
-                id="export-tab-code"
-                aria-selected={tab === 'code'}
-                aria-controls="export-panel-code"
-                tabIndex={tab === 'code' ? 0 : -1}
-                onClick={() => setTab('code')}
-                onKeyDown={handleTabKeyDown}
-                style={tabStyle(tab === 'code')}
-              >
-                Codice
-              </button>
-            </div>
-            <div
-              className="lookout-segmented"
-              role="group"
-              aria-label="Larghezza anteprima"
-            >
-              <button
-                type="button"
-                aria-pressed={device === 'desktop'}
-                aria-label="Anteprima desktop, larghezza 600 pixel"
-                onClick={() => setDevice('desktop')}
-              >
-                Desktop 600
-              </button>
-              <button
-                type="button"
-                aria-pressed={device === 'mobile'}
-                aria-label="Anteprima mobile, larghezza 375 pixel"
-                onClick={() => setDevice('mobile')}
-              >
-                Mobile 375
-              </button>
-            </div>
+            <SegmentedControl
+              value={tab}
+              options={PREVIEW_TAB_OPTIONS}
+              onChange={setTab}
+              mode="tabs"
+              ariaLabel="Vista anteprima"
+              size="sm"
+            />
+            <SegmentedControl
+              value={device}
+              options={DEVICE_OPTIONS}
+              onChange={setDevice}
+              ariaLabel="Larghezza anteprima"
+              size="sm"
+            />
           </div>
 
           <div
@@ -854,7 +757,7 @@ export function ExportPreviewModal({
                     borderRadius: 'var(--radius-md)',
                   }}
                 >
-                  <span aria-hidden="true">✖</span>
+                  <Icon name="x-circle" size={ACTION_ICON_SIZE} />
                   <div>
                     <strong>Attenzione: output UNSAFE</strong>
                     <p
@@ -969,33 +872,18 @@ export function ExportPreviewModal({
                   : 'Output UNSAFE: salvare comunque l’HTML?'}
               </p>
               <div style={{ display: 'flex', gap: 'var(--space-2)' }}>
-                <button
-                  type="button"
-                  onClick={cancelUnsafeConfirm}
-                  style={{
-                    ...controlStyle,
-                    color: 'var(--safe-red-text)',
-                    backgroundColor: 'var(--color-neutral-0)',
-                    border: '1px solid var(--safe-red)',
-                  }}
-                >
+                <Button variant="secondary" onClick={cancelUnsafeConfirm}>
                   Annulla salvataggio
-                </button>
-                <button
+                </Button>
+                <Button
                   ref={confirmSaveRef}
-                  type="button"
+                  variant="danger"
                   onClick={confirmUnsafeAction}
-                  style={{
-                    ...controlStyle,
-                    color: 'var(--color-neutral-0)',
-                    backgroundColor: 'var(--safe-red)',
-                    border: '1px solid var(--safe-red)',
-                  }}
                 >
                   {pendingUnsafeAction === 'copy'
                     ? 'Copia comunque'
                     : 'Salva comunque'}
-                </button>
+                </Button>
               </div>
             </div>
           )}
@@ -1009,24 +897,24 @@ export function ExportPreviewModal({
                 flexWrap: 'wrap',
               }}
             >
-              <button
-                type="button"
+              <Button
+                variant={busy ? 'secondary' : 'primary'}
                 onClick={handleReexport}
                 aria-disabled={busy}
                 aria-busy={busy}
                 aria-label="Rigenera HTML Outlook"
-                style={{
-                  ...controlStyle,
-                  color: 'var(--color-neutral-0)',
-                  backgroundColor: 'var(--color-accent-500)',
-                  border: '1px solid var(--color-accent-500)',
-                  cursor: busy ? 'wait' : 'pointer',
-                  opacity: busy ? 0.7 : 1,
-                }}
               >
-                <span aria-hidden="true">{busy ? '◌' : '↻'}</span>
+                {busy ? (
+                  <Icon
+                    name="spinner"
+                    size={ACTION_ICON_SIZE}
+                    className="ui-icon--spin"
+                  />
+                ) : (
+                  <Icon name="refresh" size={ACTION_ICON_SIZE} />
+                )}
                 <span>{busy ? 'Compilazione…' : 'Rigenera HTML'}</span>
-              </button>
+              </Button>
               <CopyCodeButton
                 disabled={copyDisabled}
                 copyState={copyState}
@@ -1035,29 +923,27 @@ export function ExportPreviewModal({
                   ? { describedBy: 'export-blocked-callout' }
                   : {})}
               />
-              <button
+              <Button
                 ref={downloadButtonRef}
-                type="button"
+                variant="secondary"
                 onClick={handleDownloadClick}
                 disabled={downloadDisabled}
                 aria-label="Salva HTML"
                 {...(exportBlocked
                   ? { 'aria-describedby': 'export-blocked-callout' }
                   : {})}
-                style={previewButtonStyle(false, downloadDisabled)}
               >
-                <span aria-hidden="true">↓</span>
+                <Icon name="download" size={ACTION_ICON_SIZE} />
                 <span>Salva HTML</span>
-              </button>
+              </Button>
             </div>
-            <button
-              type="button"
+            <Button
+              variant="secondary"
               onClick={onClose}
               aria-label="Annulla esportazione"
-              style={previewButtonStyle(false)}
             >
               Annulla
-            </button>
+            </Button>
           </footer>
         </div>
       </div>

@@ -16,13 +16,7 @@
  * Solo design token `var(--*)`; nessun colore hardcoded.
  */
 
-import {
-  useCallback,
-  useMemo,
-  useState,
-  type CSSProperties,
-  type ChangeEvent,
-} from 'react';
+import { useCallback, useMemo, useState, type CSSProperties } from 'react';
 import { v4 as uuidv4 } from 'uuid';
 import { useProjectStore } from '../store/useProjectStore';
 import {
@@ -47,6 +41,15 @@ import { ColorPicker } from './ColorPicker';
 import { NumericInput } from './NumericInput';
 import { InspectorSection } from './InspectorSection';
 import { OutlookBadge, type OutlookStatus } from './OutlookBadge';
+import {
+  Button,
+  Input,
+  SegmentedControl,
+  Select,
+  Slider,
+  type SegmentedOption,
+  type SelectOption,
+} from './ui';
 
 export type TabId = 'design' | 'layout' | 'effects' | 'advanced';
 
@@ -56,6 +59,10 @@ const TABS: Record<TabId, string> = {
   effects: 'Effetti',
   advanced: 'Avanzate',
 };
+
+const TAB_OPTIONS: readonly SegmentedOption<TabId>[] = (
+  Object.keys(TABS) as TabId[]
+).map(tabId => ({ value: tabId, label: TABS[tabId] }));
 
 const LAYOUT_PROPS = new Set(['width', 'height', 'x', 'y', 'zIndex']);
 
@@ -141,19 +148,6 @@ const OUTLOOK_DESCRIPTION: Record<GlobalStatus, string> = {
   UNSAFE: 'Ci sono errori bloccanti: correggili prima di esportare.',
 };
 
-const ACTION_BUTTON_STYLE: CSSProperties = {
-  padding: 'var(--space-1) var(--space-2)',
-  fontSize: 'var(--text-xs)',
-  fontWeight: 'var(--font-weight-semibold)',
-  color: 'var(--color-primary-900)',
-  backgroundColor: 'var(--color-primary-100)',
-  border: 'var(--border-width-1) solid var(--color-primary-200)',
-  borderRadius: 'var(--radius-md)',
-  cursor: 'pointer',
-  transition: 'var(--transition-bg), var(--transition-border)',
-  outlineOffset: '2px',
-};
-
 const PANEL_ROOT_STYLE: CSSProperties = {
   width: '100%',
   minWidth: 0,
@@ -171,12 +165,6 @@ const EMPTY_MESSAGE_STYLE: CSSProperties = {
   lineHeight: 1.5,
 };
 
-const TAB_BAR_STYLE: CSSProperties = {
-  display: 'flex',
-  gap: 'var(--space-1)',
-  borderBottom: 'var(--border-width-1) solid var(--color-primary-200)',
-};
-
 const TYPE_PILL_STYLE: CSSProperties = {
   display: 'inline-flex',
   alignItems: 'center',
@@ -186,34 +174,6 @@ const TYPE_PILL_STYLE: CSSProperties = {
   color: 'var(--color-primary-700)',
   fontSize: 'var(--text-xs)',
   fontWeight: 'var(--font-weight-semibold)',
-};
-
-const FIELD_LABEL_STYLE: CSSProperties = {
-  display: 'block',
-  marginBottom: 'var(--space-1)',
-  fontSize: 'var(--text-xs)',
-  fontWeight: 'var(--font-weight-semibold)',
-  color: 'var(--color-primary-700)',
-};
-
-const INPUT_STYLE: CSSProperties = {
-  width: '100%',
-  padding: 'var(--space-1) var(--space-2)',
-  fontSize: 'var(--text-sm)',
-  borderRadius: 'var(--radius-md)',
-  border: 'var(--border-width-1) solid var(--color-primary-300)',
-  backgroundColor: 'var(--color-neutral-0)',
-  color: 'var(--color-primary-900)',
-  boxSizing: 'border-box',
-  outlineOffset: '2px',
-  transition: 'var(--transition-border), var(--transition-bg)',
-};
-
-const CHECKBOX_STYLE: CSSProperties = {
-  width: 'auto',
-  margin: 0,
-  accentColor: 'var(--color-accent-600)',
-  outlineOffset: '2px',
 };
 
 const NOTE_STYLE: CSSProperties = {
@@ -233,43 +193,6 @@ const SLIDER_HEADER_STYLE: CSSProperties = {
   justifyContent: 'space-between',
   gap: 'var(--space-2)',
 };
-
-const SLIDER_LABEL_STYLE: CSSProperties = {
-  ...FIELD_LABEL_STYLE,
-  marginBottom: 0,
-};
-
-const PERCENT_STYLE: CSSProperties = {
-  fontSize: 'var(--text-xs)',
-  fontWeight: 'var(--font-weight-semibold)',
-  color: 'var(--color-primary-700)',
-  fontVariantNumeric: 'tabular-nums',
-};
-
-const SLIDER_STYLE: CSSProperties = {
-  width: '100%',
-  marginTop: 'var(--space-1)',
-};
-
-const SEGMENTED_STYLE: CSSProperties = {
-  display: 'flex',
-  width: '100%',
-};
-
-function segmentedButtonStyle(
-  isActive: boolean,
-  disabled: boolean,
-): CSSProperties {
-  return {
-    flex: '1 1 0',
-    padding: 'var(--space-1) var(--space-2)',
-    fontSize: 'var(--text-xs)',
-    fontWeight: isActive
-      ? 'var(--font-weight-bold)'
-      : 'var(--font-weight-semibold)',
-    cursor: disabled ? 'not-allowed' : 'pointer',
-  };
-}
 
 interface NumericConfig {
   unit?: string;
@@ -295,11 +218,6 @@ const NUMERIC_CONFIG: Partial<Record<keyof CanvasElement, NumericConfig>> = {
 /* ------------------------------------------------------------------ */
 /* Controlli grafici (W4)                                              */
 /* ------------------------------------------------------------------ */
-
-interface SelectOption {
-  value: string;
-  label: string;
-}
 
 type TextAlignValue = NonNullable<CanvasElement['textAlign']>;
 type FontWeightValue = '400' | '600' | '700';
@@ -453,24 +371,6 @@ export function mappingByTab(): Record<TabId, CssPropertyMapping[]> {
   return byTab;
 }
 
-function tabButtonStyle(isActive: boolean): CSSProperties {
-  return {
-    flex: '1 1 0',
-    padding: 'var(--space-2) var(--space-1)',
-    fontSize: 'var(--text-xs)',
-    fontWeight: 'var(--font-weight-semibold)',
-    color: isActive ? 'var(--color-primary-900)' : 'var(--color-primary-500)',
-    backgroundColor: 'transparent',
-    border: 'none',
-    borderBottom: isActive
-      ? '2px solid var(--color-accent-600)'
-      : '2px solid transparent',
-    cursor: 'pointer',
-    outlineOffset: '2px',
-    transition: 'var(--transition-color), var(--transition-border)',
-  };
-}
-
 interface ColorPropertyRowProps {
   inputId: string;
   label: string;
@@ -520,24 +420,18 @@ function SelectPropertyRow({
 }: SelectPropertyRowProps) {
   return (
     <div style={ROW_STYLE}>
-      <label htmlFor={inputId} style={FIELD_LABEL_STYLE}>
+      <label htmlFor={inputId} className="ui-field-label">
         {label}
       </label>
-      <select
+      <Select
         id={inputId}
         aria-label={label}
         value={value}
+        options={options}
+        block
         disabled={disabled}
         onChange={event => onChange(event.currentTarget.value)}
-        className="lookout-control"
-        style={INPUT_STYLE}
-      >
-        {options.map(option => (
-          <option key={option.value} value={option.value}>
-            {option.label}
-          </option>
-        ))}
-      </select>
+      />
     </div>
   );
 }
@@ -560,32 +454,18 @@ function TextAlignPropertyRow({
   const current = normalizeTextAlign(value);
   return (
     <div style={ROW_STYLE}>
-      <span id={`${inputId}-label`} style={FIELD_LABEL_STYLE}>
+      <span id={`${inputId}-label`} className="ui-field-label">
         {label}
       </span>
-      <div
-        role="group"
-        aria-labelledby={`${inputId}-label`}
-        className="lookout-segmented"
-        style={SEGMENTED_STYLE}
-      >
-        {TEXT_ALIGN_OPTIONS.map(option => {
-          const isActive = option.value === current;
-          return (
-            <button
-              key={option.value}
-              type="button"
-              aria-pressed={isActive}
-              aria-label={option.ariaLabel}
-              disabled={disabled}
-              onClick={() => onChange(option.value)}
-              style={segmentedButtonStyle(isActive, disabled)}
-            >
-              {option.label}
-            </button>
-          );
-        })}
-      </div>
+      <SegmentedControl
+        value={current}
+        options={TEXT_ALIGN_OPTIONS}
+        onChange={onChange}
+        ariaLabelledBy={`${inputId}-label`}
+        disabled={disabled}
+        size="sm"
+        className="ui-segmented--full"
+      />
     </div>
   );
 }
@@ -605,26 +485,18 @@ function OpacityPropertyRow({
   disabled,
   onChange,
 }: OpacityPropertyRowProps) {
-  const [focused, setFocused] = useState(false);
   const opacity = normalizeOpacity(value);
   const percent = Math.round(opacity * PERCENT_SCALE);
-  const sliderStyle: CSSProperties = {
-    ...SLIDER_STYLE,
-    ...(focused
-      ? { outline: '2px solid var(--state-focus)', outlineOffset: '2px' }
-      : {}),
-  };
   return (
     <div style={ROW_STYLE}>
       <div style={SLIDER_HEADER_STYLE}>
-        <label htmlFor={inputId} style={SLIDER_LABEL_STYLE}>
+        <label htmlFor={inputId} className="ui-field-label">
           {label}
         </label>
-        <span style={PERCENT_STYLE}>{percent}%</span>
+        <span className="ui-numeric-value">{percent}%</span>
       </div>
-      <input
+      <Slider
         id={inputId}
-        type="range"
         min={OPACITY_MIN}
         max={OPACITY_MAX}
         step={OPACITY_STEP}
@@ -632,11 +504,7 @@ function OpacityPropertyRow({
         disabled={disabled}
         aria-label={label}
         aria-valuetext={`${percent}%`}
-        onChange={event => onChange(Number(event.currentTarget.value))}
-        onFocus={() => setFocused(true)}
-        onBlur={() => setFocused(false)}
-        className="lookout-slider"
-        style={sliderStyle}
+        onChange={onChange}
       />
     </div>
   );
@@ -686,7 +554,7 @@ function ScalarPropertyRow({
   if (BOOLEAN_PROPS.has(String(property))) {
     return (
       <div style={ROW_STYLE}>
-        <label htmlFor={inputId} style={FIELD_LABEL_STYLE}>
+        <label htmlFor={inputId} className="ui-field-label">
           {label}
         </label>
         <input
@@ -696,8 +564,7 @@ function ScalarPropertyRow({
           checked={Boolean(rawValue)}
           onChange={event => onChange(property, event.target.checked)}
           disabled={disabled}
-          className="lookout-control"
-          style={CHECKBOX_STYLE}
+          className="ui-checkbox"
         />
       </div>
     );
@@ -707,18 +574,17 @@ function ScalarPropertyRow({
 
   return (
     <div style={ROW_STYLE}>
-      <label htmlFor={inputId} style={FIELD_LABEL_STYLE}>
+      <label htmlFor={inputId} className="ui-field-label">
         {label}
       </label>
-      <input
+      <Input
         id={inputId}
         aria-label={label}
         type="text"
         value={value}
         onChange={event => onChange(property, event.target.value)}
         disabled={disabled}
-        className="lookout-control"
-        style={INPUT_STYLE}
+        block
       />
     </div>
   );
@@ -852,21 +718,18 @@ function PropertyContentRow({
 }: PropertyContentRowProps) {
   const inputId = `element-content-${field}`;
   return (
-    <div style={{ marginBottom: 'var(--space-2)' }}>
-      <label htmlFor={inputId} style={FIELD_LABEL_STYLE}>
+    <div style={ROW_STYLE}>
+      <label htmlFor={inputId} className="ui-field-label">
         {label}
       </label>
-      <input
+      <Input
         id={inputId}
         aria-label={label}
         type="text"
         value={value}
-        onChange={(event: ChangeEvent<HTMLInputElement>) =>
-          onChange(event.target.value)
-        }
+        onChange={event => onChange(event.target.value)}
         disabled={disabled}
-        className="lookout-control"
-        style={INPUT_STYLE}
+        block
       />
     </div>
   );
@@ -1051,23 +914,14 @@ export function PropertiesPanel({ element }: PropertiesPanelProps) {
         <span style={TYPE_PILL_STYLE}>{ELEMENT_TYPE_LABELS[element.type]}</span>
       </div>
 
-      <div style={TAB_BAR_STYLE} role="group" aria-label="Categorie proprietà">
-        {(Object.keys(TABS) as TabId[]).map(tabId => {
-          const isActive = activeTab === tabId;
-          return (
-            <button
-              key={tabId}
-              type="button"
-              className="lookout-control"
-              aria-pressed={isActive}
-              onClick={() => setActiveTab(tabId)}
-              style={tabButtonStyle(isActive)}
-            >
-              {TABS[tabId]}
-            </button>
-          );
-        })}
-      </div>
+      <SegmentedControl
+        value={activeTab}
+        options={TAB_OPTIONS}
+        onChange={setActiveTab}
+        ariaLabel="Categorie proprietà"
+        size="sm"
+        className="ui-segmented--full"
+      />
 
       {element.locked && (
         <p
@@ -1300,36 +1154,33 @@ export function PropertiesPanel({ element }: PropertiesPanelProps) {
               </p>
             )}
             {element.type === 'SHAPE' && (
-              <button
-                type="button"
-                className="lookout-control"
+              <Button
+                variant="secondary"
+                size="sm"
                 onClick={handlePromoteToContainer}
                 disabled={disabled}
-                style={ACTION_BUTTON_STYLE}
               >
                 Promuovi a container
-              </button>
+              </Button>
             )}
             {element.type === 'CONTAINER' && (
               <>
-                <button
-                  type="button"
-                  className="lookout-control"
+                <Button
+                  variant="secondary"
+                  size="sm"
                   onClick={() => handleAddChild('container')}
                   disabled={disabled}
-                  style={ACTION_BUTTON_STYLE}
                 >
                   Aggiungi container figlio
-                </button>
-                <button
-                  type="button"
-                  className="lookout-control"
+                </Button>
+                <Button
+                  variant="secondary"
+                  size="sm"
                   onClick={() => handleAddChild('text')}
                   disabled={disabled}
-                  style={ACTION_BUTTON_STYLE}
                 >
                   Aggiungi testo figlio
-                </button>
+                </Button>
               </>
             )}
             {nestingFeedback && (

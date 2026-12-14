@@ -1,0 +1,256 @@
+/* LOOKOUT — Stili dell'onboarding (workstream W11, PR-10).
+ * Solo design token `var(--*)`: nessun colore hardcoded.
+ * Pannello non modale in basso a destra, sopra la pill zoom/griglia.
+ */
+
+.lookout-onboarding {
+  position: fixed;
+  right: var(--space-4);
+  bottom: var(--space-16);
+  z-index: var(--z-30);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  width: var(--panel-width-340);
+  max-width: calc(100vw - var(--space-8));
+  max-height: calc(100vh - var(--space-16));
+  padding: var(--space-4);
+  overflow-y: auto;
+  background-color: var(--color-neutral-0);
+  border: var(--border-width-1) solid var(--color-primary-200);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-lg);
+  font-family: var(--font-ui);
+  font-size: var(--text-base);
+  color: var(--color-primary-900);
+}
+
+.lookout-onboarding-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+.lookout-onboarding-title {
+  margin: 0;
+  font-size: var(--text-lg);
+  font-weight: var(--font-weight-semibold);
+  color: var(--color-primary-900);
+}
+
+.lookout-onboarding-progress {
+  margin: var(--space-1) 0 0;
+  font-size: var(--text-sm);
+  color: var(--color-primary-500);
+}
+
+.lookout-onboarding-skip {
+  flex: none;
+  padding: var(--space-1) var(--space-2);
+  font: inherit;
+  font-size: var(--text-sm);
+  font-weight: var(--font-weight-semibold);
+  color: var(--color-primary-700);
+  background-color: transparent;
+  border: var(--border-width-1) solid var(--color-primary-200);
+  border-radius: var(--radius-md);
+  cursor: pointer;
+}
+
+.lookout-onboarding-skip:hover {
+  background-color: var(--state-hover);
+}
+
+.lookout-onboarding-checklist {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.lookout-onboarding-checklist li {
+  margin: 0;
+}
+
+.lookout-onboarding-checklist-button {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  width: 100%;
+  padding: var(--space-1) var(--space-2);
+  font: inherit;
+  text-align: left;
+  color: var(--color-primary-700);
+  background-color: transparent;
+  border: var(--border-width-1) solid transparent;
+  border-radius: var(--radius-md);
+  cursor: pointer;
+}
+
+.lookout-onboarding-checklist-button:hover {
+  background-color: var(--state-hover);
+}
+
+.lookout-onboarding-checklist-button[aria-current='step'] {
+  color: var(--color-primary-900);
+  background-color: var(--color-accent-100);
+  border-color: var(--color-accent-500);
+}
+
+.lookout-onboarding-checklist-button[data-completed='true'] {
+  color: var(--color-primary-500);
+}
+
+.lookout-onboarding-badge {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: var(--space-5);
+  height: var(--space-5);
+  font-size: var(--text-xs);
+  font-weight: var(--font-weight-semibold);
+  color: var(--color-primary-700);
+  background-color: var(--color-primary-100);
+  border-radius: var(--radius-pill);
+}
+
+.lookout-onboarding-checklist-button[data-completed='true']
+  .lookout-onboarding-badge {
+  color: var(--color-primary-900);
+  background-color: var(--color-secondary-100);
+}
+
+.lookout-onboarding-step,
+.lookout-onboarding-confirmation {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.lookout-onboarding-step-title {
+  margin: 0;
+  font-size: var(--text-md);
+  font-weight: var(--font-weight-semibold);
+  color: var(--color-primary-900);
+}
+
+.lookout-onboarding-hint {
+  margin: 0;
+  font-size: var(--text-sm);
+  line-height: 1.4;
+  color: var(--color-primary-500);
+}
+
+.lookout-onboarding-options,
+.lookout-onboarding-palettes {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.lookout-onboarding-option {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  font: inherit;
+  text-align: left;
+  color: var(--color-primary-900);
+  background-color: var(--color-primary-50);
+  border: var(--border-width-1) solid var(--color-primary-200);
+  border-radius: var(--radius-md);
+  cursor: pointer;
+}
+
+.lookout-onboarding-option:hover {
+  background-color: var(--color-accent-100);
+  border-color: var(--color-accent-500);
+}
+
+.lookout-onboarding-option-label {
+  font-weight: var(--font-weight-semibold);
+}
+
+.lookout-onboarding-option-meta {
+  font-size: var(--text-xs);
+  color: var(--color-primary-500);
+}
+
+.lookout-onboarding-palette {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-2) var(--space-3);
+  font: inherit;
+  text-align: left;
+  color: var(--color-primary-900);
+  background-color: var(--color-neutral-0);
+  border: var(--border-width-1) solid var(--color-primary-200);
+  border-radius: var(--radius-md);
+  cursor: pointer;
+}
+
+.lookout-onboarding-palette:hover {
+  background-color: var(--state-hover);
+  border-color: var(--color-accent-500);
+}
+
+.lookout-onboarding-swatches {
+  display: inline-flex;
+  gap: var(--space-1);
+}
+
+.lookout-onboarding-swatch {
+  width: var(--space-4);
+  height: var(--space-4);
+  border: var(--border-width-1) solid var(--color-primary-200);
+  border-radius: var(--radius-sm);
+}
+
+.lookout-onboarding-primary {
+  align-self: flex-start;
+  padding: var(--space-2) var(--space-3);
+  font: inherit;
+  font-weight: var(--font-weight-semibold);
+  color: var(--color-neutral-0);
+  background-color: var(--color-accent-500);
+  border: none;
+  border-radius: var(--radius-md);
+  cursor: pointer;
+}
+
+.lookout-onboarding-primary:hover {
+  background-color: var(--color-accent-600);
+}
+
+.lookout-onboarding-footer {
+  display: flex;
+  justify-content: flex-start;
+}
+
+.lookout-onboarding-back {
+  padding: var(--space-1) 0;
+  font: inherit;
+  font-size: var(--text-sm);
+  color: var(--color-primary-700);
+  background-color: transparent;
+  border: none;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+@media (max-width: 640px) {
+  .lookout-onboarding {
+    left: var(--space-2);
+    right: var(--space-2);
+    bottom: var(--space-2);
+    width: auto;
+    max-width: none;
+    max-height: calc(100vh - var(--space-4));
+  }
+}

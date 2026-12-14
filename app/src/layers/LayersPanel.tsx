@@ -1,4 +1,4 @@
-import { type ReactElement, type ReactNode, useCallback, useMemo } from 'react';
+import { type ReactElement, useCallback, useMemo } from 'react';
 import { useProjectStore } from '../store/useProjectStore';
 import { getRequiredDesignToken } from '../utils/designTokens';
 import {
@@ -7,18 +7,25 @@ import {
   getElementDepth,
 } from '../utils/elementTree';
 import { MAX_NESTING_LEVEL, type CanvasElement } from '../store/types';
+import {
+  Button,
+  Icon,
+  IconButton,
+  Select,
+  type IconName,
+  type SelectOption,
+} from '../components/ui';
+
+const LAYER_CHECK_ICON_SIZE = 16;
+const LAYER_PARENT_ICON_SIZE = 12;
 
 function readLayerTokens(): {
-  lockColor: string;
   selectionColor: string;
-  visibleColor: string;
   hiddenColor: string;
 } {
   const styles = getComputedStyle(document.documentElement);
   return {
-    lockColor: getRequiredDesignToken(styles, '--state-error'),
     selectionColor: getRequiredDesignToken(styles, '--color-accent-600'),
-    visibleColor: getRequiredDesignToken(styles, '--color-accent-600'),
     hiddenColor: getRequiredDesignToken(styles, '--state-disabled'),
   };
 }
@@ -69,8 +76,22 @@ function ParentSelect({
   if (!(eligibleParents.length > 0 || Boolean(element.parentId))) {
     return null;
   }
+  const options: SelectOption[] = [
+    {
+      value: '',
+      label: element.parentId
+        ? 'Sgancia (elemento di radice)'
+        : '(nessuno — elemento di radice)',
+    },
+    ...eligibleParents.map(candidate => ({
+      value: candidate.id,
+      label: elementLabel(candidate),
+    })),
+  ];
   return (
-    <select
+    <Select
+      options={options}
+      selectSize="sm"
       value={element.parentId ?? ''}
       onChange={event => {
         onParentChange(element.id, event.target.value);
@@ -81,30 +102,7 @@ function ParentSelect({
           ? `Sgancia o cambia contenitore di ${elementLabel(element)}`
           : `Collega ${elementLabel(element)} a un contenitore`
       }
-      style={{
-        fontSize: 'var(--text-xs)',
-        padding: '0 var(--space-1)',
-        minHeight: 'var(--space-8)',
-        borderRadius: 'var(--radius-sm)',
-        border: '1px solid var(--color-primary-200)',
-        backgroundColor: locked
-          ? 'var(--color-neutral-50)'
-          : 'var(--color-neutral-0)',
-        cursor: locked ? 'default' : 'pointer',
-        opacity: locked ? 0.5 : 1,
-      }}
-    >
-      <option value="">
-        {element.parentId
-          ? 'Sgancia (elemento di radice)'
-          : '(nessuno — elemento di radice)'}
-      </option>
-      {eligibleParents.map(candidate => (
-        <option key={candidate.id} value={candidate.id}>
-          {elementLabel(candidate)}
-        </option>
-      ))}
-    </select>
+    />
   );
 }
 
@@ -127,54 +125,6 @@ interface LayerRowProps {
   bottomDisabled: boolean;
 }
 
-interface IconButtonProps {
-  label: string;
-  onClick: () => void;
-  disabled?: boolean;
-  pressed?: boolean;
-  color?: string;
-  children: ReactNode;
-}
-
-function IconButton({
-  label,
-  onClick,
-  disabled = false,
-  pressed,
-  color,
-  children,
-}: IconButtonProps) {
-  return (
-    <button
-      type="button"
-      className="lookout-control"
-      aria-label={label}
-      aria-pressed={pressed}
-      title={label}
-      disabled={disabled}
-      onClick={onClick}
-      style={{
-        background: 'none',
-        border: 'none',
-        cursor: disabled ? 'default' : 'pointer',
-        padding: 0,
-        minWidth: 'var(--space-8)',
-        minHeight: 'var(--space-8)',
-        display: 'inline-flex',
-        alignItems: 'center',
-        justifyContent: 'center',
-        color: color ?? 'var(--color-primary-700)',
-        opacity: disabled ? 0.5 : 1,
-        borderRadius: 'var(--radius-sm)',
-        outlineOffset: '2px',
-        transition: 'color 120ms ease, opacity 120ms ease',
-      }}
-    >
-      {children}
-    </button>
-  );
-}
-
 function LayerRow({
   element,
   selectedIds,
@@ -194,7 +144,7 @@ function LayerRow({
   bottomDisabled,
 }: LayerRowProps) {
   const layerTokens = useMemo(readLayerTokens, []);
-  const { lockColor, selectionColor, visibleColor, hiddenColor } = layerTokens;
+  const { selectionColor, hiddenColor } = layerTokens;
   const zIndex = element.zIndex + 1;
   const isSelected = selectedIds.includes(element.id);
   const locked = element.locked;
@@ -210,36 +160,24 @@ function LayerRow({
     `2px solid ${selectionColor}`,
     '1px solid var(--color-primary-200)',
   );
-  const selectBorder = selectValue(
-    isSelected,
-    `2px solid ${selectionColor}`,
-    '2px solid var(--color-primary-300)',
-  );
-  const selectBackground = selectValue(
-    locked,
-    lockColor,
-    'var(--color-neutral-0)',
-  );
-  const selectContent = selectValue(isSelected, '✔', '');
   const textColor = selectValue(
     visible,
     'var(--color-primary-900)',
     hiddenColor,
   );
   const textOpacity = selectValue(visible, 1, 0.5);
-  const visibilityColor = selectValue(visible, visibleColor, hiddenColor);
-  const visibilityIcon = selectValue(visible, '👁️', '🙈');
+  const visibilityIcon: IconName = selectValue(visible, 'eye', 'eye-off');
+  const visibilityTone = selectValue<'accent' | 'muted'>(
+    visible,
+    'accent',
+    'muted',
+  );
   const visibilityLabel = selectValue(
     visible,
     'Nascondi elemento',
     'Mostra elemento',
   );
-  const lockColorButton = selectValue(
-    locked,
-    lockColor,
-    'var(--color-primary-500)',
-  );
-  const lockIcon = selectValue(locked, '🔒', '🔓');
+  const lockIcon: IconName = selectValue(locked, 'lock', 'lock-open');
   const lockLabel = selectValue(locked, 'Sblocca elemento', 'Blocca elemento');
 
   return (
@@ -254,30 +192,16 @@ function LayerRow({
         border: listBorder,
       }}
     >
-      <button
-        type="button"
-        className="lookout-control"
+      <Button
+        variant="ghost"
+        className="ui-layer-select"
+        data-selected={isSelected}
         aria-label={`Seleziona ${elementLabel(element)}`}
         aria-pressed={isSelected}
         onClick={() => selectElement(element.id)}
-        style={{
-          width: 'var(--space-8)',
-          height: 'var(--space-8)',
-          flexShrink: 0,
-          borderRadius: 'var(--radius-md)',
-          border: selectBorder,
-          backgroundColor: selectBackground,
-          cursor: 'pointer',
-          padding: 0,
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'center',
-          outlineOffset: '2px',
-          transition: 'background-color 120ms ease, border-color 120ms ease',
-        }}
       >
-        {selectContent}
-      </button>
+        {isSelected ? <Icon name="check" size={LAYER_CHECK_ICON_SIZE} /> : null}
+      </Button>
       <span
         title={`z-index ${zIndex}`}
         style={{
@@ -308,31 +232,33 @@ function LayerRow({
       {element.parentId && parentLabel ? (
         <span
           style={{
+            display: 'inline-flex',
+            alignItems: 'center',
+            gap: 'var(--space-1)',
             fontSize: 'var(--text-xs)',
             color: 'var(--color-primary-500)',
             opacity: 0.7,
             whiteSpace: 'nowrap',
           }}
         >
-          ↳ {parentLabel}
+          <Icon name="corner-down-right" size={LAYER_PARENT_ICON_SIZE} />
+          {parentLabel}
         </span>
       ) : null}
       <IconButton
         label={visibilityLabel}
+        icon={visibilityIcon}
+        tone={visibilityTone}
         disabled={locked}
         onClick={() => toggleVisibility(element.id)}
-        color={visibilityColor}
-      >
-        {visibilityIcon}
-      </IconButton>
+      />
       <IconButton
         label={lockLabel}
+        icon={lockIcon}
         pressed={locked}
+        tone={locked ? 'danger' : 'default'}
         onClick={() => toggleLock(element.id)}
-        color={lockColorButton}
-      >
-        {lockIcon}
-      </IconButton>
+      />
       <ParentSelect
         element={element}
         onParentChange={onParentChange}
@@ -342,32 +268,28 @@ function LayerRow({
       <div style={{ display: 'flex', gap: 'var(--space-1)' }}>
         <IconButton
           label="Porta in fondo (dietro a tutti)"
+          icon="move-bottom"
           disabled={bottomDisabled}
           onClick={() => moveToBottom(element.id)}
-        >
-          ⤓
-        </IconButton>
+        />
         <IconButton
           label="Porta indietro"
+          icon="move-down"
           disabled={downDisabled}
           onClick={() => moveElementDown(element.id)}
-        >
-          ↓
-        </IconButton>
+        />
         <IconButton
           label="Porta avanti"
+          icon="move-up"
           disabled={upDisabled}
           onClick={() => moveElementUp(element.id)}
-        >
-          ↑
-        </IconButton>
+        />
         <IconButton
           label="Porta in cima (davanti a tutti)"
+          icon="move-top"
           disabled={topDisabled}
           onClick={() => moveToTop(element.id)}
-        >
-          ⤒
-        </IconButton>
+        />
       </div>
     </div>
   );

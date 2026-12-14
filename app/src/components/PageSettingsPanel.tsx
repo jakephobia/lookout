@@ -20,12 +20,18 @@ import {
 import { parseColorToHex } from '../utils/color';
 import { ColorPicker } from './ColorPicker';
 import { NumericInput } from './NumericInput';
+import { Select, type SelectOption } from './ui';
 
 const GRID_SIZES: { value: 5 | 10 | 20; label: string }[] = [
   { value: 5, label: '5 px' },
   { value: 10, label: '10 px' },
   { value: 20, label: '20 px' },
 ];
+
+const GRID_OPTIONS: readonly SelectOption[] = GRID_SIZES.map(size => ({
+  value: String(size.value),
+  label: size.label,
+}));
 
 const DEFAULT_PAGE_BACKGROUND = '#ffffff';
 
@@ -97,36 +103,16 @@ export function PageSettingsPanel() {
             gap: 'var(--space-1)',
           }}
         >
-          <label
-            htmlFor="page-grid"
-            style={{
-              fontSize: 'var(--text-sm)',
-              fontWeight: 'var(--font-weight-semibold)',
-              color: 'var(--color-primary-700)',
-            }}
-          >
+          <label htmlFor="page-grid" className="ui-field-label">
             Griglia
           </label>
-          <select
+          <Select
             id="page-grid"
+            options={GRID_OPTIONS}
             value={String(page.gridSize)}
             onChange={handleGridSizeChange}
-            className="lookout-control"
-            style={{
-              fontSize: 'var(--text-sm)',
-              padding: 'var(--space-1) var(--space-3)',
-              border: 'var(--border-width-1) solid var(--color-primary-400)',
-              borderRadius: 'var(--radius-md)',
-              backgroundColor: 'var(--color-neutral-0)',
-              color: 'var(--color-primary-900)',
-            }}
-          >
-            {GRID_SIZES.map(size => (
-              <option key={size.value} value={String(size.value)}>
-                {size.label}
-              </option>
-            ))}
-          </select>
+            block
+          />
         </div>
 
         <div
@@ -141,8 +127,7 @@ export function PageSettingsPanel() {
             type="checkbox"
             checked={page.safeOutlook}
             onChange={handleSafeOutlookChange}
-            className="lookout-control"
-            style={{ width: 'auto', margin: 0 }}
+            className="ui-checkbox"
           />
           <label
             htmlFor="page-safe-outlook"

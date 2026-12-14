@@ -1,13 +1,17 @@
-/* LOOKOUT — Topbar (Fase 3).
+/* LOOKOUT — Topbar (Fase 3, W7).
  *
  * Header fisso da 52px estratto da App: brand + titolo progetto, ciclo
  * progetto, undo/redo, anteprima, impostazioni pagina ed esportazione HTML.
  * Componente puramente presentazionale: tutta la logica resta in App
  * tramite callback tipizzate.
+ *
+ * W7: controlli migrati al mini design system interno (Button, IconButton,
+ * Input) e icone SVG condivise; testi, aria-label e callback invariati.
  */
 
 import type { Project } from '../storage/types';
 import { ProjectBar } from './ProjectBar';
+import { Button, IconButton, Input } from './ui';
 
 export interface TopbarProps {
   currentProject: Project | null;
@@ -63,8 +67,10 @@ export function Topbar({
             className="lookout-topbar-logo"
           />
         </h1>
-        <input
+        <Input
           type="text"
+          variant="ghost"
+          inputSize="sm"
           className="lookout-topbar-title"
           placeholder="Progetto"
           aria-label="Titolo progetto"
@@ -94,58 +100,53 @@ export function Topbar({
 
       {/* Gruppo storico: Undo / Redo */}
       <div className="lookout-topbar-group lookout-topbar-history">
-        <button
-          type="button"
-          className="lookout-topbar-button"
+        <IconButton
+          label="Annulla"
+          icon="undo"
           onClick={onUndo}
           disabled={!canUndo}
-          aria-label="Annulla"
-          title="Annulla"
-        >
-          ↩
-        </button>
-        <button
-          type="button"
-          className="lookout-topbar-button"
+        />
+        <IconButton
+          label="Ripristina"
+          icon="redo"
           onClick={onRedo}
           disabled={!canRedo}
-          aria-label="Ripristina"
-          title="Ripristina"
-        >
-          ↪
-        </button>
+        />
       </div>
       <div className="lookout-topbar-separator" aria-hidden="true" />
 
       {/* D20 — Azioni principali allineate a destra */}
       <div className="lookout-topbar-group lookout-topbar-actions">
-        <button
-          type="button"
-          className="lookout-topbar-button lookout-topbar-preview"
+        <Button
+          variant="ghost"
+          size="sm"
+          className="lookout-topbar-preview"
           onClick={onPreview}
           aria-label="Anteprima"
           title="Apri anteprima email"
         >
           Anteprima
-        </button>
-        <button
-          type="button"
-          className="lookout-topbar-button lookout-topbar-pagesettings"
+        </Button>
+        <Button
+          variant="ghost"
+          size="sm"
+          className="lookout-topbar-pagesettings"
           onClick={onOpenPageSettings}
           aria-label="Impostazioni pagina"
           title="Impostazioni pagina"
         >
           Impostazioni pagina
-        </button>
-        <button
-          type="button"
-          className="lookout-topbar-button lookout-topbar-button-primary lookout-topbar-export"
+        </Button>
+        <Button
+          variant="primary"
+          size="sm"
+          className="lookout-topbar-export"
           onClick={onExport}
           aria-label="Esporta HTML"
           title="Esporta HTML"
         >
           Esporta HTML
-        </button>
+        </Button>
       </div>
     </header>
   );

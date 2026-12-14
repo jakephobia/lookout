@@ -8,6 +8,10 @@ import React, {
 import { v4 as uuidv4 } from 'uuid';
 import { ProjectRepository, isProject } from './storage/projectRepository';
 import { tryMigrateProjectRecord } from './storage/migrations';
+import {
+  ensureDraftOnboardingKey,
+  renewDraftOnboardingKey,
+} from './storage/onboardingState';
 import type { Asset, Project } from './storage/types';
 import { getRequiredDesignToken } from './utils/designTokens';
 import { useProjectStore } from './store/useProjectStore';
@@ -25,6 +29,7 @@ import { CanvasStage } from './canvas/CanvasStage';
 import { CanvasLayer } from './canvas/CanvasLayer';
 import { LayersPanel } from './layers/LayersPanel';
 import { Dialog } from './components/Dialog';
+import { Onboarding } from './components/Onboarding';
 import { ShortcutListener } from './components/ShortcutListener';
 import { ToastProvider, ToastViewport, useToast } from './components/Toast';
 import { EmptyStateCanvas } from './components/EmptyStateCanvas';
@@ -44,6 +49,16 @@ function readPageWidth(): number {
   const styles = getComputedStyle(document.documentElement);
   const value = getRequiredDesignToken(styles, '--canvas-600');
   return parseInt(value, 10);
+}
+
+function buildOnboardingProjectKey(
+  currentProject: Project | null,
+  draftKey: string,
+): string {
+  if (!currentProject) {
+    return draftKey;
+  }
+  return `project:${currentProject.id}`;
 }
 
 function buildElementFromToolboxItem(item: ToolboxItem): CanvasElement {
@@ -425,6 +440,13 @@ const App: React.FC = () => {
   const [loading, setLoading] = useState(true);
   const [importError, setImportError] = useState<string | null>(null);
   const [exportSignal, setExportSignal] = useState(0);
+  const [draftOnboardingKey, setDraftOnboardingKey] = useState<string>(() =>
+    ensureDraftOnboardingKey(),
+  );
+  const onboardingProjectKey = buildOnboardingProjectKey(
+    currentProject,
+    draftOnboardingKey,
+  );
 
   const repo = useMemo(() => new ProjectRepository(), []);
 
@@ -581,6 +603,7 @@ const App: React.FC = () => {
     };
     setProject({ elements: [], page: pageSettings });
     setCurrentProject(null);
+    setDraftOnboardingKey(renewDraftOnboardingKey());
     setImportError(null);
   }, [setProject, setCurrentProject, flushAutosave]);
 
@@ -691,6 +714,7 @@ const App: React.FC = () => {
           };
           setProject({ elements: [], page: pageSettings });
           setCurrentProject(null);
+          setDraftOnboardingKey(renewDraftOnboardingKey());
           useProjectStore.getState().markClean();
         }
       } catch (error) {
@@ -793,6 +817,37 @@ const App: React.FC = () => {
     const element = buildElementFromToolboxItem(item);
     useProjectStore.getState().addElement(element);
     useProjectStore.getState().selectElement(element.id);
+  }, []);
+
+  const handleOnboardingWidth = useCallback((width: number): void => {
+    useProjectStore.getState().setPage({ width });
+  }, []);
+
+  const handleOnboardingPalette = useCallback(
+    (backgroundColorToken: string): void => {
+      if (typeof document === 'undefined') {
+        return;
+      }
+      try {
+        const styles = getComputedStyle(document.documentElement);
+        const color = getRequiredDesignToken(styles, backgroundColorToken);
+        useProjectStore.getState().setPage({ backgroundColor: color });
+      } catch (error) {
+        console.warn('Palette onboarding non applicata', error);
+      }
+    },
+    [],
+  );
+
+  const handleOnboardingFirstBlock = useCallback((): void => {
+    const titleItem = TOOLBOX_ITEMS.find(item => item.id === 'text-title');
+    if (!titleItem) {
+      return;
+    }
+    const element = buildElementFromToolboxItem(titleItem);
+    const state = useProjectStore.getState();
+    state.addElement(element);
+    state.selectElement(element.id);
   }, []);
 
   const handlePreview = useCallback(() => {
@@ -1014,6 +1069,14 @@ const App: React.FC = () => {
             onClose={handleCloseAssets}
             onInsertImage={handleInsertImage}
           />
+          {!loading && (
+            <Onboarding
+              projectKey={onboardingProjectKey}
+              onApplyWidth={handleOnboardingWidth}
+              onApplyPalette={handleOnboardingPalette}
+              onAddFirstBlock={handleOnboardingFirstBlock}
+            />
+          )}
           <HelpPopover />
           <ShortcutListener />
           <ToastBridge />
