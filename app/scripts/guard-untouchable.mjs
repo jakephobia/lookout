@@ -7,8 +7,10 @@ const GIT_ROOT = execFileSync('git', ['rev-parse', '--show-toplevel'], {
 
 // Pattern di file intoccabili (guardrail Fase 2, PIANO-RIFATTURA-UI § 5).
 const UNTOUCHABLE_PATTERNS = [
-  // Directory intoccabili
-  '^app/src/compiler/',
+  // Directory intoccabili. Eccezioni esplicite previste da REFACTOR-MASTER:
+  // W6 -> safeOutlookValidator.ts (solo messaggi/helper di presentazione),
+  // W14 -> htmlBuilder.ts (solo meta color-scheme), W16 -> cssRules.ts (font stack).
+  '^app/src/compiler/(?!safeOutlookValidator\\.ts$|htmlBuilder\\.ts$|cssRules\\.ts$)',
   '^app/src/persistence/',
   // Schemi .maildesigner e snapshot del contratto Zustand
   '^app/src/store/.*schema.*\\.ts$',

@@ -17,6 +17,12 @@ interface ElementRendererProps {
   unregisterNode: (id: string) => void;
   onSelect: (id: string, multi: boolean) => void;
   onDragEnd: (id: string, x: number, y: number) => void;
+  onDragStart?: (id: string) => void;
+  /**
+   * Drag live (snapping): riceve la top-left corrente e può restituire la
+   * x corretta (agganciata/clampata) da applicare subito al nodo.
+   */
+  onDragMove?: (id: string, x: number, y: number) => number | null | undefined;
 }
 
 interface CommonProps {
@@ -29,6 +35,8 @@ interface CommonProps {
   visible: boolean;
   draggable: boolean;
   listening: boolean;
+  onDragStart: (e: KonvaEventObject<DragEvent>) => void;
+  onDragMove: (e: KonvaEventObject<DragEvent>) => void;
   onDragEnd: (e: KonvaEventObject<DragEvent>) => void;
   onClick: (e: KonvaEventObject<MouseEvent>) => void;
 }
@@ -172,6 +180,8 @@ function ShapeElement({ element, common, setNode }: ShapeElementProps) {
       ref: setNode,
       draggable: common.draggable,
       listening: common.listening,
+      onDragStart: common.onDragStart,
+      onDragMove: common.onDragMove,
       onDragEnd: common.onDragEnd,
       onClick: common.onClick,
     } as Partial<Record<string, unknown>>,
@@ -184,6 +194,8 @@ export function ElementRenderer({
   unregisterNode,
   onSelect,
   onDragEnd,
+  onDragStart,
+  onDragMove,
 }: ElementRendererProps) {
   const { id, type, width, height, fill, stroke, strokeWidth } = element;
   const nodeRef = useRef<KonvaNode | null>(null);
@@ -207,6 +219,30 @@ export function ElementRenderer({
       }
     },
     [id, registerNode, unregisterNode],
+  );
+
+  const handleDragStart = useCallback(() => {
+    onDragStart?.(id);
+  }, [id, onDragStart]);
+
+  const handleDragMove = useCallback(
+    (e: KonvaEventObject<DragEvent>) => {
+      if (!onDragMove) {
+        return;
+      }
+      const node = e.target;
+      const { x, y } = toTopLeft(element, node.x(), node.y());
+      const correctedX = onDragMove(id, x, y);
+      if (typeof correctedX === 'number' && Number.isFinite(correctedX)) {
+        // Per le shape centro-based il nodo espone il centro: la x
+        // corretta va riconvertita prima di applicarla al nodo.
+        const nodeX = CENTER_BASED_SHAPE_TYPES.has(element.shapeType ?? '')
+          ? correctedX + element.width / 2
+          : correctedX;
+        node.x(nodeX);
+      }
+    },
+    [id, element, onDragMove],
   );
 
   const handleDragEnd = useCallback(
@@ -236,6 +272,8 @@ export function ElementRenderer({
     visible: element.visible,
     draggable: !element.locked,
     listening: element.visible,
+    onDragStart: handleDragStart,
+    onDragMove: handleDragMove,
     onDragEnd: handleDragEnd,
     onClick: handleClick,
   };

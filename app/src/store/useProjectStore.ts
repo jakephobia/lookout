@@ -432,12 +432,12 @@ export const useProjectStore = create<ProjectStore>((set, get) => ({
     height: 900,
     backgroundColor: '#ffffff',
     gridSize: 10,
-    safeOutlook: false,
+    safeOutlook: true,
   },
   view: {
     zoom: 1,
     grid: false,
-    snap: null,
+    snapEnabled: true,
     wireframe: false,
     preview: false,
   },
@@ -454,7 +454,7 @@ export const useProjectStore = create<ProjectStore>((set, get) => ({
       view: {
         zoom: 1,
         grid: false,
-        snap: null,
+        snapEnabled: true,
         wireframe: false,
         preview: false,
       },
@@ -1046,8 +1046,10 @@ export const useProjectStore = create<ProjectStore>((set, get) => ({
     set(state => ({ view: { ...state.view, grid: !state.view.grid } }));
   },
 
-  setSnap: snap => {
-    set(state => ({ view: { ...state.view, snap } }));
+  toggleSnap: () => {
+    set(state => ({
+      view: { ...state.view, snapEnabled: !state.view.snapEnabled },
+    }));
   },
 
   toggleWireframe: () => {
@@ -1238,7 +1240,7 @@ export const useProjectStore = create<ProjectStore>((set, get) => ({
       view: {
         zoom: 1,
         grid: false,
-        snap: null,
+        snapEnabled: true,
         wireframe: false,
         preview: false,
       },

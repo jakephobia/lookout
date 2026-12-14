@@ -1,16 +1,22 @@
-/* LOOKOUT — ExportPreviewModal (Fase 3).
+/* LOOKOUT — ExportPreviewModal (Fase 3, W6).
  *
  * Modale di anteprima dell'HTML Outlook generato.
- * - Header fisso e corpo scrollabile, altezza massima 88dvh.
+ * - Sfondo neutro, foglio email centrato (Desktop 600 / Mobile 375)
+ *   con ombra; nessuna chrome dell'editor nel foglio.
+ * - Header e footer sticky, corpo con scroll interno, max 88dvh.
  * - Tab Visuale/Codice e switch larghezza Desktop/Mobile.
  * - Copia codice con feedback temporaneo ("Copiato!").
- * - Diagnostica safeOutlookValidator in area scrollabile.
+ * - Diagnostica safeOutlookValidator in area scrollabile, con frasi
+ *   semplici per l'utente (getFriendlyIssue).
+ * - Con safeOutlook attivo ed errori bloccanti: copia/salvataggio
+ *   disabilitati e callout con frasi semplici (isExportBlocked).
  * - Focus trap coerente con Dialog: Tab ciclico, Esc chiude, focus
  *   ripristinato sull'elemento attivo alla chiusura.
  *
  * Solo token di design `var(--*)`; nessun colore hardcoded.
  * L'HTML proviene dal compiler e viene mostrato in iframe sandboxed
- * oppure come testo (mai iniettato con innerHTML).
+ * (script bloccati, immagini caricate) oppure come testo
+ * (mai iniettato con innerHTML).
  */
 
 import {
@@ -21,10 +27,15 @@ import {
   type KeyboardEvent as ReactKeyboardEvent,
 } from 'react';
 import type { GlobalStatus, ValidationIssue } from '../compiler/types';
+import {
+  getFriendlyIssue,
+  isExportBlocked,
+} from '../compiler/safeOutlookValidator';
 
 const COPY_FEEDBACK_MS = 2000;
 const MODAL_MAX_HEIGHT = '88dvh' as const;
 const MODAL_WIDTH = 'min(920px, 100%)' as const;
+const DESKTOP_PREVIEW_WIDTH = 'var(--canvas-600)' as const;
 const MOBILE_PREVIEW_WIDTH = '375px' as const;
 const PREVIEW_FRAME_HEIGHT = 'clamp(320px, 52dvh, 560px)' as const;
 const DIAGNOSTICS_MAX_HEIGHT = '26dvh' as const;
@@ -101,6 +112,9 @@ const headerStyle: CSSProperties = {
   justifyContent: 'space-between',
   gap: 'var(--space-3)',
   flexShrink: 0,
+  position: 'sticky',
+  top: 0,
+  zIndex: 'var(--z-10)',
   padding: 'var(--space-3) var(--space-4)',
   borderBottom: '1px solid var(--color-primary-200)',
   backgroundColor: 'var(--color-primary-50)',
@@ -126,7 +140,7 @@ const bodyStyle: CSSProperties = {
   flexDirection: 'column',
   gap: 'var(--space-4)',
   padding: 'var(--space-4)',
-  backgroundColor: 'var(--color-primary-50)',
+  backgroundColor: 'var(--color-neutral-50)',
 };
 
 const footerStyle: CSSProperties = {
@@ -136,6 +150,9 @@ const footerStyle: CSSProperties = {
   gap: 'var(--space-3)',
   flexWrap: 'wrap',
   flexShrink: 0,
+  position: 'sticky',
+  bottom: 0,
+  zIndex: 'var(--z-10)',
   padding: 'var(--space-3) var(--space-4)',
   borderTop: '1px solid var(--color-primary-200)',
   backgroundColor: 'var(--color-neutral-0)',
@@ -218,10 +235,16 @@ interface CopyCodeButtonProps {
   disabled: boolean;
   copyState: CopyState;
   onCopy: () => void;
+  describedBy?: string;
 }
 
 /* eslint-disable-next-line complexity */
-function CopyCodeButton({ disabled, copyState, onCopy }: CopyCodeButtonProps) {
+function CopyCodeButton({
+  disabled,
+  copyState,
+  onCopy,
+  describedBy,
+}: CopyCodeButtonProps) {
   const copied = copyState === 'copied';
   const failed = copyState === 'failed';
   const color = copied
@@ -242,6 +265,7 @@ function CopyCodeButton({ disabled, copyState, onCopy }: CopyCodeButtonProps) {
       onClick={onCopy}
       disabled={disabled}
       aria-label={ariaLabel}
+      aria-describedby={describedBy}
       style={{
         ...controlStyle,
         color,
@@ -311,6 +335,7 @@ function DiagnosticsPanel({ issues }: { issues: ValidationIssue[] }) {
           >
             {issues.map((issue, index) => {
               const isError = issue.type === 'ERROR';
+              const friendly = getFriendlyIssue(issue);
               const color = isError
                 ? 'var(--safe-red-text)'
                 : 'var(--safe-yellow-text)';
@@ -342,25 +367,17 @@ function DiagnosticsPanel({ issues }: { issues: ValidationIssue[] }) {
                         fontWeight: 'var(--font-weight-bold)',
                       }}
                     >
-                      {issue.type}
+                      {isError ? 'Da sistemare' : 'Da controllare'}
                     </span>
                     <code
                       style={{
                         fontFamily: 'var(--font-mono)',
                         fontSize: 'var(--text-xs)',
-                        color,
+                        color: 'var(--color-primary-400)',
                       }}
                     >
                       {issue.code}
                     </code>
-                    <span
-                      style={{
-                        fontSize: 'var(--text-xs)',
-                        color: 'var(--color-primary-400)',
-                      }}
-                    >
-                      {issue.elementId}
-                    </span>
                   </div>
                   <p
                     style={{
@@ -370,20 +387,18 @@ function DiagnosticsPanel({ issues }: { issues: ValidationIssue[] }) {
                       color: 'var(--color-primary-900)',
                     }}
                   >
-                    {issue.message}
+                    {friendly.title}
                   </p>
-                  {issue.fixHint && (
-                    <p
-                      style={{
-                        margin: 'var(--space-1) 0 0',
-                        fontSize: 'var(--text-xs)',
-                        fontStyle: 'italic',
-                        color: 'var(--color-primary-700)',
-                      }}
-                    >
-                      {issue.fixHint}
-                    </p>
-                  )}
+                  <p
+                    style={{
+                      margin: 'var(--space-1) 0 0',
+                      fontSize: 'var(--text-sm)',
+                      lineHeight: 1.4,
+                      color: 'var(--color-primary-700)',
+                    }}
+                  >
+                    {friendly.suggestion}
+                  </p>
                 </li>
               );
             })}
@@ -391,6 +406,72 @@ function DiagnosticsPanel({ issues }: { issues: ValidationIssue[] }) {
         </div>
       )}
     </section>
+  );
+}
+
+function deduplicateFriendly(issues: ValidationIssue[]) {
+  const seen = new Set<string>();
+  const result: ReturnType<typeof getFriendlyIssue>[] = [];
+  for (const issue of issues) {
+    const friendly = getFriendlyIssue(issue);
+    const key = `${friendly.title}|${friendly.suggestion}`;
+    if (!seen.has(key)) {
+      seen.add(key);
+      result.push(friendly);
+    }
+  }
+  return result;
+}
+
+function BlockedExportCallout({ issues }: { issues: ValidationIssue[] }) {
+  const blocking = deduplicateFriendly(
+    issues.filter(issue => issue.type === 'ERROR'),
+  );
+  return (
+    <div
+      role="alert"
+      id="export-blocked-callout"
+      data-testid="export-blocked-callout"
+      style={{
+        display: 'flex',
+        alignItems: 'flex-start',
+        gap: 'var(--space-2)',
+        padding: 'var(--space-3)',
+        fontSize: 'var(--text-sm)',
+        color: 'var(--safe-red-text)',
+        backgroundColor: 'var(--safe-red-bg)',
+        border: '1px solid var(--safe-red)',
+        borderRadius: 'var(--radius-md)',
+      }}
+    >
+      <span aria-hidden="true">✖</span>
+      <div>
+        <strong>Non puoi ancora esportare questa email.</strong>
+        <p style={{ margin: 'var(--space-1) 0 0', lineHeight: 1.4 }}>
+          Con “Outlook sicuro” attivo, l’esportazione si ferma se ci sono
+          problemi importanti. Sistemali nell’editor e riprova: i pulsanti Copia
+          e Salva si riattivano da soli.
+        </p>
+        {blocking.length > 0 && (
+          <ul
+            style={{
+              margin: 'var(--space-2) 0 0',
+              paddingLeft: 'var(--space-5)',
+              lineHeight: 1.4,
+            }}
+          >
+            {blocking.map(friendly => (
+              <li key={`${friendly.title}|${friendly.suggestion}`}>
+                {friendly.title}{' '}
+                <span style={{ color: 'var(--color-primary-700)' }}>
+                  {friendly.suggestion}
+                </span>
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+    </div>
   );
 }
 
@@ -406,6 +487,8 @@ export interface ExportPreviewModalProps {
   onReexport: () => void;
   onDownload: () => void;
   onCopy: () => Promise<void>;
+  /** Se attivo e ci sono errori, copia/salvataggio sono bloccati. */
+  safeOutlook?: boolean;
 }
 
 /* eslint-disable-next-line complexity */
@@ -421,6 +504,7 @@ export function ExportPreviewModal({
   onReexport,
   onDownload,
   onCopy,
+  safeOutlook = false,
 }: ExportPreviewModalProps) {
   const dialogRef = useRef<HTMLDivElement>(null);
   const lastFocusRef = useRef<HTMLElement | null>(null);
@@ -516,8 +600,9 @@ export function ExportPreviewModal({
     return null;
   }
 
-  const copyDisabled = isStale;
-  const downloadDisabled = isStale || busy;
+  const exportBlocked = isExportBlocked(issues, safeOutlook);
+  const copyDisabled = isStale || exportBlocked;
+  const downloadDisabled = isStale || busy || exportBlocked;
 
   const handleTabKeyDown = (event: ReactKeyboardEvent<HTMLElement>) => {
     if (event.key !== 'ArrowRight' && event.key !== 'ArrowLeft') {
@@ -694,16 +779,18 @@ export function ExportPreviewModal({
               <button
                 type="button"
                 aria-pressed={device === 'desktop'}
+                aria-label="Anteprima desktop, larghezza 600 pixel"
                 onClick={() => setDevice('desktop')}
               >
-                Desktop
+                Desktop 600
               </button>
               <button
                 type="button"
                 aria-pressed={device === 'mobile'}
+                aria-label="Anteprima mobile, larghezza 375 pixel"
                 onClick={() => setDevice('mobile')}
               >
-                Mobile
+                Mobile 375
               </button>
             </div>
           </div>
@@ -749,30 +836,37 @@ export function ExportPreviewModal({
               </p>
             )}
 
-            {status === 'UNSAFE' && (
-              <div
-                role="alert"
-                style={{
-                  display: 'flex',
-                  alignItems: 'flex-start',
-                  gap: 'var(--space-2)',
-                  padding: 'var(--space-3)',
-                  fontSize: 'var(--text-sm)',
-                  color: 'var(--safe-red-text)',
-                  backgroundColor: 'var(--safe-red-bg)',
-                  border: '1px solid var(--safe-red)',
-                  borderRadius: 'var(--radius-md)',
-                }}
-              >
-                <span aria-hidden="true">✖</span>
-                <div>
-                  <strong>Attenzione: output UNSAFE</strong>
-                  <p style={{ margin: 'var(--space-1) 0 0', lineHeight: 1.4 }}>
-                    Il codice generato contiene errori di compatibilità e
-                    potrebbe non renderizzarsi correttamente in Outlook Desktop.
-                  </p>
+            {exportBlocked ? (
+              <BlockedExportCallout issues={issues} />
+            ) : (
+              status === 'UNSAFE' && (
+                <div
+                  role="alert"
+                  style={{
+                    display: 'flex',
+                    alignItems: 'flex-start',
+                    gap: 'var(--space-2)',
+                    padding: 'var(--space-3)',
+                    fontSize: 'var(--text-sm)',
+                    color: 'var(--safe-red-text)',
+                    backgroundColor: 'var(--safe-red-bg)',
+                    border: '1px solid var(--safe-red)',
+                    borderRadius: 'var(--radius-md)',
+                  }}
+                >
+                  <span aria-hidden="true">✖</span>
+                  <div>
+                    <strong>Attenzione: output UNSAFE</strong>
+                    <p
+                      style={{ margin: 'var(--space-1) 0 0', lineHeight: 1.4 }}
+                    >
+                      Il codice generato contiene errori di compatibilità e
+                      potrebbe non renderizzarsi correttamente in Outlook
+                      Desktop.
+                    </p>
+                  </div>
                 </div>
-              </div>
+              )
             )}
 
             {tab === 'visual' ? (
@@ -783,15 +877,19 @@ export function ExportPreviewModal({
                 style={{ display: 'flex', justifyContent: 'center' }}
               >
                 <div
+                  data-testid="export-preview-sheet"
+                  data-device={device}
                   style={{
-                    width: device === 'mobile' ? MOBILE_PREVIEW_WIDTH : '100%',
-                    maxWidth:
-                      device === 'mobile' ? MOBILE_PREVIEW_WIDTH : '100%',
+                    width:
+                      device === 'mobile'
+                        ? MOBILE_PREVIEW_WIDTH
+                        : DESKTOP_PREVIEW_WIDTH,
+                    maxWidth: '100%',
                     overflow: 'hidden',
                     backgroundColor: 'var(--color-neutral-0)',
                     border: '1px solid var(--color-primary-200)',
                     borderRadius: 'var(--radius-md)',
-                    boxShadow: 'var(--shadow-sm)',
+                    boxShadow: 'var(--shadow-md)',
                   }}
                 >
                   <iframe
@@ -933,6 +1031,9 @@ export function ExportPreviewModal({
                 disabled={copyDisabled}
                 copyState={copyState}
                 onCopy={handleCopy}
+                {...(exportBlocked
+                  ? { describedBy: 'export-blocked-callout' }
+                  : {})}
               />
               <button
                 ref={downloadButtonRef}
@@ -940,6 +1041,9 @@ export function ExportPreviewModal({
                 onClick={handleDownloadClick}
                 disabled={downloadDisabled}
                 aria-label="Salva HTML"
+                {...(exportBlocked
+                  ? { 'aria-describedby': 'export-blocked-callout' }
+                  : {})}
                 style={previewButtonStyle(false, downloadDisabled)}
               >
                 <span aria-hidden="true">↓</span>

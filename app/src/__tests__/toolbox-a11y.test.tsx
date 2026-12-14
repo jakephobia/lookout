@@ -82,6 +82,41 @@ function pressKeyOn(element: Element, key: string): void {
   });
 }
 
+function getCategoryHeader(
+  container: HTMLElement,
+  category: string,
+): HTMLElement {
+  const header = Array.from(
+    container.querySelectorAll('button[aria-expanded]'),
+  ).find(button => button.textContent?.includes(category));
+  if (!header) {
+    throw new Error(`Header categoria non trovato: ${category}`);
+  }
+  return header as HTMLElement;
+}
+
+function clickCategoryHeader(container: HTMLElement, category: string): void {
+  const header = getCategoryHeader(container, category);
+  act(() => {
+    header.dispatchEvent(
+      new MouseEvent('click', { bubbles: true, cancelable: true }),
+    );
+  });
+}
+
+function openAllCategories(container: HTMLElement): void {
+  const headers = Array.from(
+    container.querySelectorAll('button[aria-expanded]'),
+  );
+  for (const header of headers) {
+    act(() => {
+      header.dispatchEvent(
+        new MouseEvent('click', { bubbles: true, cancelable: true }),
+      );
+    });
+  }
+}
+
 describe('Toolbox — accessibilità e tastiera (Step 3)', () => {
   beforeEach(() => {
     vi.spyOn(window, 'getComputedStyle');
@@ -91,8 +126,57 @@ describe('Toolbox — accessibilità e tastiera (Step 3)', () => {
     vi.restoreAllMocks();
   });
 
+  it('tutte le categorie sono chiuse di default e il contenuto non è montato', () => {
+    const { container, unmount } = mountToolbox();
+
+    const headers = container.querySelectorAll('button[aria-expanded]');
+    expect(headers.length).toBeGreaterThan(0);
+    for (const header of headers) {
+      expect(header.getAttribute('aria-expanded')).toBe('false');
+    }
+
+    // Nessuna card montata finché le categorie restano chiuse.
+    expect(container.querySelectorAll('[role="button"]')).toHaveLength(0);
+    expect(
+      container.querySelector('[aria-label="Aggiungi Cerchio (Forme)"]'),
+    ).toBeNull();
+    expect(
+      container.querySelector('[aria-label="Carica immagine per Immagine"]'),
+    ).toBeNull();
+
+    unmount();
+  });
+
+  it('il toggle della categoria aggiorna aria-expanded e monta/smonta il contenuto', () => {
+    const { container, unmount } = mountToolbox();
+    const header = getCategoryHeader(container, 'Forme');
+
+    // Chevron decorativo: nascosto agli screen reader.
+    expect(header.querySelector('[aria-hidden="true"]')).not.toBeNull();
+    expect(header.getAttribute('aria-expanded')).toBe('false');
+    expect(
+      container.querySelector('[aria-label="Aggiungi Cerchio (Forme)"]'),
+    ).toBeNull();
+
+    clickCategoryHeader(container, 'Forme');
+    expect(header.getAttribute('aria-expanded')).toBe('true');
+    expect(
+      container.querySelector('[aria-label="Aggiungi Cerchio (Forme)"]'),
+    ).not.toBeNull();
+
+    clickCategoryHeader(container, 'Forme');
+    expect(header.getAttribute('aria-expanded')).toBe('false');
+    expect(
+      container.querySelector('[aria-label="Aggiungi Cerchio (Forme)"]'),
+    ).toBeNull();
+
+    unmount();
+  });
+
   it('ogni elemento della toolbox ha ruolo button, tabindex 0 e aria-label', () => {
     const { container, unmount } = mountToolbox();
+
+    openAllCategories(container);
 
     const cards = container.querySelectorAll('[role="button"]');
     expect(cards.length).toBeGreaterThan(0);
@@ -115,6 +199,7 @@ describe('Toolbox — accessibilità e tastiera (Step 3)', () => {
   it("l'attivazione da tastiera (Enter e Space) aggiunge l'elemento", () => {
     const { container, added, unmount } = mountToolbox();
 
+    clickCategoryHeader(container, 'Forme');
     const cerchio = container.querySelector(
       '[aria-label="Aggiungi Cerchio (Forme)"]',
     )! as HTMLElement;
@@ -132,6 +217,7 @@ describe('Toolbox — accessibilità e tastiera (Step 3)', () => {
   it('il click sul pulsante aggiunge l elemento (stato preservato)', () => {
     const { container, added, unmount } = mountToolbox();
 
+    clickCategoryHeader(container, 'Forme');
     const cerchio = container.querySelector(
       '[aria-label="Aggiungi Cerchio (Forme)"]',
     )! as HTMLElement;

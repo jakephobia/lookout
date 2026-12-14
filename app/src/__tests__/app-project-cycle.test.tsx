@@ -151,7 +151,7 @@ function resetStore() {
     view: {
       zoom: 1,
       grid: false,
-      snap: null,
+      snapEnabled: true,
       wireframe: false,
       preview: false,
     },
@@ -275,7 +275,7 @@ describe('ciclo progetto (new/open/rename/delete/import)', () => {
       view: {
         zoom: 1,
         grid: false,
-        snap: null,
+        snapEnabled: true,
         wireframe: false,
         preview: false,
       },
@@ -308,7 +308,7 @@ describe('ciclo progetto (new/open/rename/delete/import)', () => {
       view: {
         zoom: 1,
         grid: false,
-        snap: null,
+        snapEnabled: true,
         wireframe: false,
         preview: false,
       },

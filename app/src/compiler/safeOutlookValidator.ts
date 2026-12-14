@@ -660,3 +660,200 @@ export function validateHtmlString(html: string): ValidationIssue[] {
 
   return issues;
 }
+
+/* ------------------------------------------------------------------ */
+/* Messaggi semplici per l’utente (W6)                                 */
+/* Solo presentazione: nessuna regola di validazione viene cambiata. */
+/* ------------------------------------------------------------------ */
+
+export interface FriendlyIssue {
+  /** Frase semplice che spiega il problema a chi non è tecnico. */
+  title: string;
+  /** Suggerimento pratico, in parole semplici, per sistemare il problema. */
+  suggestion: string;
+  /** True quando l’issue è un errore bloccante (type === 'ERROR'). */
+  isBlocking: boolean;
+}
+
+const FRIENDLY_BY_CODE: Record<string, { title: string; suggestion: string }> =
+  {
+    TAG_NOT_ALLOWED: {
+      title: 'C’è una parte che Outlook non sa leggere.',
+      suggestion: 'Togli quella parte o sostituiscila con testo o immagini semplici.',
+    },
+    ATTRIBUTE_NOT_ALLOWED: {
+      title: 'C’è un dettaglio tecnico che Outlook non accetta.',
+      suggestion: 'Togli il dettaglio segnalato qui sotto e riprova a esportare.',
+    },
+    GRADIENT_NOT_SUPPORTED: {
+      title: 'Lo sfondo sfumato potrebbe non vedersi in Outlook.',
+      suggestion: 'Prova con un solo colore pieno per lo sfondo.',
+    },
+    BOX_SHADOW_NOT_SUPPORTED: {
+      title: 'L’ombra intorno a un elemento potrebbe non vedersi in Outlook.',
+      suggestion: 'Guarda l’anteprima: se l’ombra manca, toglila. L’email resta leggibile.',
+    },
+    TEXT_SHADOW_NOT_SUPPORTED: {
+      title: 'L’ombra del testo potrebbe non vedersi in Outlook.',
+      suggestion: 'Guarda l’anteprima: se l’ombra manca, togli l’effetto dal testo.',
+    },
+    BORDER_RADIUS_NOT_SUPPORTED: {
+      title: 'Gli angoli arrotondati potrebbero diventare squadrati in Outlook.',
+      suggestion: 'Se vuoi un risultato sicuro in Outlook, usa angoli squadrati.',
+    },
+    POSITION_NOT_SUPPORTED: {
+      title: 'Un elemento è messo fuori dalla fila degli altri.',
+      suggestion: 'Sposta l’elemento in una riga normale, come gli altri elementi.',
+    },
+    FLEX_GRID_NOT_SUPPORTED: {
+      title: 'Le colonne usano un sistema che Outlook non capisce.',
+      suggestion: 'Usa righe e colonne semplici, una accanto all’altra.',
+    },
+    NESTING_TOO_DEEP: {
+      title: 'Ci sono troppi livelli uno dentro l’altro.',
+      suggestion: 'Semplifica: metti gli elementi uno dopo l’altro, in fila.',
+    },
+    CONTAINER_LIMIT_EXCEEDED: {
+      title: 'Ci sono troppi livelli uno dentro l’altro: non possiamo esportare.',
+      suggestion: 'Togli alcuni livelli e metti gli elementi in fila, uno dopo l’altro.',
+    },
+    PROJECT_ELEMENTS_TOO_MANY: {
+      title: 'La pagina ha moltissimi elementi.',
+      suggestion: 'Prova a togliere qualche elemento che non serve.',
+    },
+    PARENT_CYCLE: {
+      title: 'Alcuni elementi sono collegati tra loro in cerchio.',
+      suggestion: 'Separa gli elementi collegati in cerchio, poi riprova.',
+    },
+    OVERLAP_NOT_SUPPORTED: {
+      title: 'Due elementi si sovrappongono, uno sopra l’altro.',
+      suggestion: 'Sposta gli elementi in modo che non si coprano a vicenda.',
+    },
+    DATA_URI_IMAGE_NOT_EXPORTABLE: {
+      title: 'Un’immagine caricata dal computer non verrà inviata con l’email.',
+      suggestion: 'Carica l’immagine online con un indirizzo https:// e ricollegala.',
+    },
+    HTTP_IMAGE_NOT_SECURE: {
+      title: 'Un’immagine usa un indirizzo non sicuro.',
+      suggestion: 'Usa un indirizzo sicuro, che inizia con https://.',
+    },
+    OBJECT_FIT_NOT_SUPPORTED: {
+      title: 'Il taglio di un’immagine potrebbe cambiare in Outlook.',
+      suggestion: 'Ritaglia l’immagine prima di inserirla, con la misura giusta.',
+    },
+    URL_NOT_ALLOWED: {
+      title: 'C’è un collegamento che Outlook non accetta.',
+      suggestion:
+        'Controlla l’indirizzo del collegamento: deve iniziare con https:// (oppure mailto: o tel:).',
+    },
+    RGBA_NOT_SUPPORTED: {
+      title: 'Un colore è trasparente: Outlook lo mostrerà pieno.',
+      suggestion: 'Scegli un colore pieno, senza trasparenza.',
+    },
+    IMAGE_MISSING_DIMENSIONS: {
+      title: 'Manca la misura di un’immagine.',
+      suggestion: 'Imposta larghezza e altezza dell’immagine, poi riprova.',
+    },
+    FONT_WITHOUT_FALLBACK: {
+      title: 'Il carattere scelto potrebbe non esserci sul computer di chi legge.',
+      suggestion: 'Scegli un carattere comune, come Arial, Helvetica o Georgia.',
+    },
+    COMPILE_FAILED: {
+      title: 'Non siamo riusciti a preparare l’email.',
+      suggestion: 'Riprova tra poco. Se continua, togli l’ultimo elemento aggiunto.',
+    },
+    MISSING_ALT_TEXT: {
+      title: 'Un’immagine non ha una descrizione.',
+      suggestion:
+        'Aggiungi una breve descrizione dell’immagine, per chi non può vederla.',
+    },
+  };
+
+/**
+ * Traduce un issue tecnico del validator in una frase semplice per
+ * l’utente non tecnico. Non modifica mai le regole di validazione:
+ * il codice e il tipo dell’issue originale restano invariati.
+ */
+export function getFriendlyIssue(issue: ValidationIssue): FriendlyIssue {
+  const isBlocking = issue.type === 'ERROR';
+  const message = issue.message.toLowerCase();
+
+  // ASSET_URL_NOT_RESOLVABLE ha due significati diversi a seconda del
+  // messaggio (immagine senza sorgente = errore; asset locale = avviso).
+  if (issue.code === VALIDATION_CODES.ASSET_URL_NOT_RESOLVABLE) {
+    if (message.includes('senza sorgente')) {
+      return {
+        title: 'Manca l’immagine in un punto.',
+        suggestion: 'Aggiungi un’immagine oppure togli lo spazio vuoto.',
+        isBlocking,
+      };
+    }
+    return {
+      title: 'Un’immagine è sul tuo computer: Outlook non la troverà.',
+      suggestion:
+        'Carica l’immagine online con un indirizzo https:// e ricollegala.',
+      isBlocking,
+    };
+  }
+
+  // CSS_PROPERTY_NOT_ALLOWED copre anche sfondo pagina, rotazione,
+  // trasparenza e valori non sicuri: distinguili dal messaggio.
+  if (issue.code === VALIDATION_CODES.CSS_PROPERTY_NOT_ALLOWED) {
+    if (message.includes('sfondo')) {
+      return {
+        title: 'Il colore di sfondo della pagina non è valido.',
+        suggestion: 'Scegli un colore pieno per lo sfondo della pagina.',
+        isBlocking,
+      };
+    }
+    if (message.includes('rotazione')) {
+      return {
+        title: 'Un elemento è ruotato: la rotazione non arriva nell’email.',
+        suggestion: 'Rimetti l’elemento dritto, senza rotazione.',
+        isBlocking,
+      };
+    }
+    if (message.includes('trasparenza')) {
+      return {
+        title: 'Un elemento è trasparente: Outlook lo mostrerà pieno.',
+        suggestion: 'Usa un colore pieno al posto della trasparenza.',
+        isBlocking,
+      };
+    }
+    if (message.includes('sicure') || message.includes('non sicuro')) {
+      return {
+        title: 'C’è un’impostazione non sicura nel codice dell’email.',
+        suggestion: 'Togli l’impostazione segnalata qui sotto e riprova.',
+        isBlocking,
+      };
+    }
+    return {
+      title: 'C’è un’impostazione che Outlook non capisce.',
+      suggestion: 'Togli l’impostazione segnalata qui sotto e riprova.',
+      isBlocking,
+    };
+  }
+
+  const friendly = FRIENDLY_BY_CODE[issue.code];
+  if (friendly) {
+    return { ...friendly, isBlocking };
+  }
+
+  return {
+    title: 'C’è un problema da sistemare prima di inviare l’email.',
+    suggestion: 'Guarda il dettaglio qui sotto e sistema l’elemento segnalato.',
+    isBlocking,
+  };
+}
+
+/**
+ * L’export è bloccato solo quando “Outlook sicuro” (safeOutlook) è
+ * attivo e gli issue contengono almeno un errore bloccante.
+ * Con safeOutlook spento, o con soli avvisi, l’export resta possibile.
+ */
+export function isExportBlocked(
+  issues: ValidationIssue[],
+  safeOutlook: boolean,
+): boolean {
+  return safeOutlook && issues.some(issue => issue.type === 'ERROR');
+}

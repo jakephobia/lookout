@@ -23,7 +23,8 @@ export interface PageSettings {
 export interface ViewSettings {
   zoom: number;
   grid: boolean;
-  snap: 5 | 10 | 20 | null;
+  /** Aggancio alle colonne Outlook da 12 durante il drag (default true). */
+  snapEnabled: boolean;
   wireframe: boolean;
   preview: boolean;
 }
@@ -142,7 +143,7 @@ export interface ProjectActions {
   undo: () => void;
   redo: () => void;
   toggleGrid: () => void;
-  setSnap: (snap: ViewSettings['snap']) => void;
+  toggleSnap: () => void;
   toggleWireframe: () => void;
   setPreview: (preview: boolean) => void;
   setZoom: (zoom: number) => void;

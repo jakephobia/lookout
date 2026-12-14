@@ -10,7 +10,7 @@
  * Position Fixed nell'HTML di output).
  */
 
-import React, { useCallback, useMemo, useState } from 'react';
+import React, { useCallback, useId, useMemo, useState } from 'react';
 import {
   toolboxCategories,
   toolboxItemsByCategory,
@@ -244,6 +244,10 @@ function ToolboxCategory({
 }: ToolboxCategoryProps) {
   const toolboxTokens = useMemo(readToolboxTokens, []);
   const { border, heading, categoryBorder } = toolboxTokens;
+  // D6: tutte le categorie sono chiuse di default.
+  const [isOpen, setIsOpen] = useState<boolean>(false);
+  const baseId = useId().replace(/[^a-zA-Z0-9_-]/g, '');
+  const panelId = `toolbox-category-${baseId}-panel`;
 
   return (
     <section
@@ -257,35 +261,63 @@ function ToolboxCategory({
       <h3
         style={{
           margin: 0,
-          padding: '8px 12px',
           fontSize: '12px',
           fontWeight: '600',
           color: heading,
-          borderBottom: `1px solid ${border}`,
+          borderBottom: isOpen ? `1px solid ${border}` : 'none',
         }}
       >
-        {category}
+        <button
+          type="button"
+          aria-expanded={isOpen}
+          aria-controls={panelId}
+          onClick={() => {
+            setIsOpen(open => !open);
+          }}
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            width: '100%',
+            padding: '8px 12px',
+            border: 'none',
+            backgroundColor: 'transparent',
+            font: 'inherit',
+            color: 'inherit',
+            textAlign: 'left',
+            cursor: 'pointer',
+          }}
+        >
+          <span>{category}</span>
+          <span aria-hidden="true">{isOpen ? '▾' : '›'}</span>
+        </button>
       </h3>
-      <div className="lookout-library-grid" style={{ padding: '8px' }}>
-        {items.map(item => {
-          // Gli elementi immagine (IMAGE) passano attraverso l'uploader asset
-          // invece di essere aggiunti direttamente: l'utente sceglie un file,
-          // l'asset viene dedup per hash e l'URL oggetto viene impostato su src.
-          if (
-            item.type === 'IMAGE' &&
-            onImageUpload &&
-            ['image', 'gif', 'svg'].includes(item.shapeType ?? '')
-          ) {
-            return renderImageUploadItem(
-              item,
-              activeId,
-              onImageUpload,
-              uploadingItemId ?? null,
-            );
-          }
-          return renderToolboxItemCard(item, onAdd, activeId);
-        })}
-      </div>
+      {isOpen && (
+        <div
+          id={panelId}
+          className="lookout-library-grid"
+          style={{ padding: '8px' }}
+        >
+          {items.map(item => {
+            // Gli elementi immagine (IMAGE) passano attraverso l'uploader asset
+            // invece di essere aggiunti direttamente: l'utente sceglie un file,
+            // l'asset viene dedup per hash e l'URL oggetto viene impostato su src.
+            if (
+              item.type === 'IMAGE' &&
+              onImageUpload &&
+              ['image', 'gif', 'svg'].includes(item.shapeType ?? '')
+            ) {
+              return renderImageUploadItem(
+                item,
+                activeId,
+                onImageUpload,
+                uploadingItemId ?? null,
+              );
+            }
+            return renderToolboxItemCard(item, onAdd, activeId);
+          })}
+        </div>
+      )}
     </section>
   );
 }

@@ -13,7 +13,7 @@
  * - setProject imposta elements/page/view/history/dirty/clipboard ma NON
  *   tocca currentProject: per fissare anche currentProject nel fixture si
  *   chiama prima setCurrentProject(fixtureProject).
- * - setProject azzera history, view (zoom 1, grid false, snap null,
+ * - setProject azzera history, view (zoom 1, grid false, snapEnabled true,
  *   wireframe/preview false), dirty=false e selectedIds=[]: sono i valori
  *   attesi nello snapshot, indipendenti da run precedenti.
  */
@@ -148,7 +148,7 @@ describe('6.6 state contract', () => {
       view: {
         zoom: state.view.zoom,
         grid: state.view.grid,
-        snap: state.view.snap,
+        snapEnabled: state.view.snapEnabled,
         wireframe: state.view.wireframe,
         preview: state.view.preview,
       },

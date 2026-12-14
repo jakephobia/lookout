@@ -8,6 +8,9 @@
  * Il pannello compila l'HTML e apre la modale; la modale gestisce
  * tab Visuale/Codice, switch Desktop/Mobile, copia, salvataggio,
  * diagnostica e conferma esplicita per output UNSAFE.
+ * Con safeOutlook attivo ed errori bloccanti l'export è fermo:
+ * trigger disabilitato, callout con frasi semplici, copia/salvataggio
+ * bloccati anche nella modale (isExportBlocked / getFriendlyIssue).
  * Solo design token `var(--*)`: nessun colore hardcoded.
  */
 
@@ -26,6 +29,8 @@ import {
   validateHtmlString,
   validateOutlookCompatibility,
   getGlobalStatus,
+  getFriendlyIssue,
+  isExportBlocked,
 } from '../compiler/safeOutlookValidator';
 import { applyVmlFallback } from '../compiler/vmlFallback';
 import type { GlobalStatus, ValidationIssue } from '../compiler/types';
@@ -80,6 +85,17 @@ const errorTextStyle: CSSProperties = {
 const staleTextStyle: CSSProperties = {
   marginTop: 'var(--space-2)',
   color: 'var(--safe-yellow-text)',
+};
+
+const blockedCalloutStyle: CSSProperties = {
+  marginTop: 'var(--space-3)',
+  padding: 'var(--space-3)',
+  fontSize: 'var(--text-sm)',
+  lineHeight: 1.4,
+  color: 'var(--safe-red-text)',
+  backgroundColor: 'var(--safe-red-bg)',
+  border: '1px solid var(--safe-red)',
+  borderRadius: 'var(--radius-md)',
 };
 
 interface CompiledOutput {
@@ -211,6 +227,7 @@ interface ExportButtonProps {
   busy: boolean;
   label: string;
   ariaLabel: string;
+  describedBy?: string;
 }
 
 function ExportButton({
@@ -219,6 +236,7 @@ function ExportButton({
   busy,
   label,
   ariaLabel,
+  describedBy,
 }: ExportButtonProps) {
   return (
     <button
@@ -226,6 +244,7 @@ function ExportButton({
       onClick={onClick}
       disabled={disabled}
       aria-label={ariaLabel}
+      aria-describedby={describedBy}
       style={{
         display: 'inline-flex',
         alignItems: 'center',
@@ -281,8 +300,30 @@ export function ExportPanel({
     output && (output.elementsRef !== elements || output.pageRef !== page),
   );
 
+  // W6: con safeOutlook attivo (valore usato per l'ultimo output) ed
+  // errori bloccanti, l'export è fermo finché il progetto non cambia.
+  const exportBlocked = Boolean(
+    output &&
+    !isStale &&
+    isExportBlocked(output.issues, output.pageRef.safeOutlook),
+  );
+  const blockingFriendly =
+    exportBlocked && output
+      ? output.issues
+          .filter(issue => issue.type === 'ERROR')
+          .map(issue => getFriendlyIssue(issue))
+          .filter(
+            (friendly, index, list) =>
+              list.findIndex(
+                other =>
+                  other.title === friendly.title &&
+                  other.suggestion === friendly.suggestion,
+              ) === index,
+          )
+      : [];
+
   const handleExport = useCallback(() => {
-    if (elements.length === 0 || busy) {
+    if (elements.length === 0 || busy || exportBlocked) {
       return;
     }
     setBusy(true);
@@ -301,7 +342,7 @@ export function ExportPanel({
         setBusy(false);
       }
     }, 0);
-  }, [elements, page, busy]);
+  }, [elements, page, busy, exportBlocked]);
 
   const handleExportRef = useRef(handleExport);
 
@@ -323,14 +364,14 @@ export function ExportPanel({
   }, [exportSignal]);
 
   const handleCopy = useCallback(async (): Promise<void> => {
-    if (!output || isStale) {
+    if (!output || isStale || exportBlocked) {
       throw new Error('Nessun HTML aggiornato da copiare.');
     }
     await copyHtmlToClipboard(output.html);
-  }, [output, isStale]);
+  }, [output, isStale, exportBlocked]);
 
   const handleDownload = useCallback(() => {
-    if (!output || isStale) {
+    if (!output || isStale || exportBlocked) {
       return;
     }
     const blob = new Blob([output.html], { type: 'text/html;charset=utf-8' });
@@ -342,7 +383,7 @@ export function ExportPanel({
     anchor.click();
     anchor.remove();
     URL.revokeObjectURL(url);
-  }, [output, isStale]);
+  }, [output, isStale, exportBlocked]);
 
   const handleClose = useCallback(() => {
     setModalOpen(false);
@@ -367,6 +408,7 @@ export function ExportPanel({
       onReexport={handleExport}
       onDownload={handleDownload}
       onCopy={handleCopy}
+      safeOutlook={output?.pageRef.safeOutlook ?? page.safeOutlook}
     />
   );
 
@@ -382,12 +424,15 @@ export function ExportPanel({
         <div style={actionsStyle}>
           <ExportButton
             onClick={handleExport}
-            disabled={elements.length === 0 || busy}
+            disabled={elements.length === 0 || busy || exportBlocked}
             busy={busy}
             label={output ? 'Riesporta HTML Outlook' : 'Esporta HTML Outlook'}
             ariaLabel={
               output ? 'Riesporta HTML Outlook' : 'Esporta HTML Outlook'
             }
+            {...(exportBlocked
+              ? { describedBy: 'export-panel-blocked-callout' }
+              : {})}
           />
           {output && !modalOpen && (
             <button
@@ -410,6 +455,37 @@ export function ExportPanel({
           Progetto modificato dopo l’esportazione: riesporta per aggiornare HTML
           e anteprima.
         </p>
+      )}
+      {exportBlocked && !modalOpen && (
+        <div
+          role="alert"
+          id="export-panel-blocked-callout"
+          data-testid="export-panel-blocked-callout"
+          style={blockedCalloutStyle}
+        >
+          <strong>Non puoi ancora esportare questa email.</strong>
+          <p style={{ margin: 'var(--space-1) 0 0' }}>
+            Con “Outlook sicuro” attivo, l’esportazione si ferma se ci sono
+            problemi importanti. Sistemali nell’editor e riprova.
+          </p>
+          {blockingFriendly.length > 0 && (
+            <ul
+              style={{
+                margin: 'var(--space-2) 0 0',
+                paddingLeft: 'var(--space-5)',
+              }}
+            >
+              {blockingFriendly.map(friendly => (
+                <li key={`${friendly.title}|${friendly.suggestion}`}>
+                  {friendly.title}{' '}
+                  <span style={{ color: 'var(--color-primary-700)' }}>
+                    {friendly.suggestion}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
       )}
 
       {preview}
