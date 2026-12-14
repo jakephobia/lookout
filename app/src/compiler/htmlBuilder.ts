@@ -151,6 +151,16 @@ interface RowLayout {
   readonly bottom: number;
 }
 
+interface RenderOptions {
+  /**
+   * Contenuto pensato per essere inserito dentro il commento condizionale
+   * MSO esterno dell'overlay (`<!--[if mso]> ... <![endif]-->`). I commenti
+   * HTML non sono annidabili: in questa modalità niente VML e niente commenti
+   * condizionali interni, solo markup HTML semplice e cliccabile.
+   */
+  readonly plainMso?: boolean;
+}
+
 function roundedFinite(value: number, fallback: number): number {
   const rounded = Math.round(value);
   return Number.isFinite(rounded) ? rounded : fallback;
@@ -243,7 +253,11 @@ function renderRowTable(rowHtml: string, tableWidth: number): string {
   return `<table role="presentation" cellspacing="0" cellpadding="0" border="0" width="${tableWidth}" class="lk-row-table">${rowHtml}</table>`;
 }
 
-function renderRows(rows: RowLayout[], tableWidth: number): string {
+function renderRows(
+  rows: RowLayout[],
+  tableWidth: number,
+  options: RenderOptions = {},
+): string {
   let html = '';
   let previousBottom: number | null = null;
   for (const row of rows) {
@@ -260,6 +274,7 @@ function renderRows(rows: RowLayout[], tableWidth: number): string {
           : renderNode(
               { node: segment.node, colspan: 1, rowspan: 1 },
               segment.width,
+              options,
             );
     }
     rowHtml += '</tr>';
@@ -443,7 +458,11 @@ function cssValue(
  * con v-text-anchor:middle fa da bottone per MSO; l'`<a>` inline-block resta
  * il fallback per gli altri client.
  */
-function renderButton(node: LayoutNode, css: Record<string, string>): string {
+function renderButton(
+  node: LayoutNode,
+  css: Record<string, string>,
+  plainMso = false,
+): string {
   // SEC-01: l'href è sempre filtrato con la policy condivisa. Gli schemi
   // pericolosi vengono neutralizzati in `#`; il validator segnala l'originale.
   const href = escapeHtml(sanitizeHref(node.href) ?? '#');
@@ -505,16 +524,24 @@ function renderButton(node: LayoutNode, css: Record<string, string>): string {
     inlineCssString(anchorStyle),
   )}">${text}</a>`;
 
+  if (plainMso) {
+    return anchor;
+  }
+
   return `<!--[if mso]>${vml}<![endif]--><!--[if !mso]><!-->${anchor}<!--<![endif]-->`;
 }
 
 /**
  * Renderizza ricorsivamente un layout node (container o foglia) in HTML.
  */
-function renderNode(node: EmailTableNode, cellWidth: number): string {
+function renderNode(
+  node: EmailTableNode,
+  cellWidth: number,
+  options: RenderOptions = {},
+): string {
   const attrs = tdAttributes(node, cellWidth);
   const style = nodeStyle(node, cellWidth);
-  const content = renderNodeContent(node.node, cellWidth);
+  const content = renderNodeContent(node.node, cellWidth, options);
 
   return `<td class="lk-cell"${attrs}${style}>${content}</td>`;
 }
@@ -522,14 +549,18 @@ function renderNode(node: EmailTableNode, cellWidth: number): string {
 /**
  * Renderizza il contenuto di una cella (se è un container annidato, tabella annidata).
  */
-function renderNodeContent(node: LayoutNode, cellWidth: number): string {
+function renderNodeContent(
+  node: LayoutNode,
+  cellWidth: number,
+  options: RenderOptions = {},
+): string {
   if (node.overlay) {
     return renderOverlayContent(node, cellWidth);
   }
   if (node.isContainer && node.children.length > 0) {
-    return renderContainerTable(node, cellWidth);
+    return renderContainerTable(node, cellWidth, options);
   }
-  return renderLeafContent(node, cellWidth);
+  return renderLeafContent(node, cellWidth, options);
 }
 
 function renderDivider(
@@ -554,8 +585,13 @@ function renderDivider(
  * Renderizza un contenuto foglia (testo, immagine, shape, pulsante, divider).
  */
 // eslint-disable-next-line complexity
-function renderLeafContent(node: LayoutNode, cellWidth: number): string {
+function renderLeafContent(
+  node: LayoutNode,
+  cellWidth: number,
+  options: RenderOptions = {},
+): string {
   const css = sanitizeCssForOutlook(node.css);
+  const plainMso = options.plainMso === true;
   const type = node.type;
   if (type === 'TEXT' || type === 'BUTTON') {
     applyOutlookLineHeight(css);
@@ -579,6 +615,12 @@ function renderLeafContent(node: LayoutNode, cellWidth: number): string {
       }
       const innerCss = stripBoxCss(css);
       innerCss.width = `${cellWidth}px`;
+      // Il border-radius dell'elemento va applicato all'<img>: sugli stessi
+      // client che usano il fallback HTML (Nuovo Outlook/Chromium) il VML non
+      // esiste e senza radius gli angoli resterebbero squadrati.
+      if (css['border-radius']) {
+        innerCss['border-radius'] = css['border-radius'];
+      }
       if (innerCss.display !== 'none') {
         innerCss.display = 'block';
       }
@@ -602,6 +644,9 @@ function renderLeafContent(node: LayoutNode, cellWidth: number): string {
       const fallback = `<div${styleAttribute(fallbackCss)}>${escapeHtml(
         node.text || '',
       )}</div>`;
+      if (plainMso) {
+        return fallback;
+      }
       const vml = buildShapeVml({
         shapeType: node.shapeType,
         width: cellWidth,
@@ -613,7 +658,7 @@ function renderLeafContent(node: LayoutNode, cellWidth: number): string {
     }
 
     case 'BUTTON':
-      return renderButton(node, css);
+      return renderButton(node, css, plainMso);
 
     case 'DIVIDER':
       return renderDivider(css, cellWidth);
@@ -662,6 +707,16 @@ function cssUrlValue(src: string): string {
  * Le righe interne usano lo stesso layout a tabelle-riga/spacer del
  * container, con origine nell'angolo dell'immagine.
  */
+/**
+ * Neutralizza eventuali sequenze di chiusura commento HTML nel contenuto
+ * inserito dentro il commento condizionale MSO esterno. I commenti HTML non
+ * sono annidabili: un `-->` interno chiuderebbe il commento esterno e
+ * farebbe trapelare markup in Nuovo Outlook/Chromium.
+ */
+function neutralizeCommentEnd(html: string): string {
+  return html.replace(/--!?>/g, match => `${match.slice(0, -1)}&gt;`);
+}
+
 function renderOverlayContent(node: LayoutNode, cellWidth: number): string {
   const overlay = node.overlay;
   if (!overlay) {
@@ -676,6 +731,9 @@ function renderOverlayContent(node: LayoutNode, cellWidth: number): string {
     tableWidth,
   );
   const innerHtml = renderRows(rows, tableWidth);
+  const msoInnerHtml = neutralizeCommentEnd(
+    renderRows(rows, tableWidth, { plainMso: true }),
+  );
   const fallbackColor = sanitizeCssColor(overlay.fallbackColor, '#1e293b');
   const backgroundCss = sanitizeCssForOutlook(
     {
@@ -699,7 +757,7 @@ function renderOverlayContent(node: LayoutNode, cellWidth: number): string {
     fallbackColor,
   )}"><v:fill type="tile" src="${escapeHtml(
     overlay.backgroundSrc,
-  )}" /><v:textbox inset="0,0,0,0">${innerHtml}</v:textbox></v:rect>`;
+  )}" /><v:textbox inset="0,0,0,0">${msoInnerHtml}</v:textbox></v:rect>`;
   return `<!--[if mso]>${vml}<![endif]--><!--[if !mso]><!-->${htmlBlock}<!--<![endif]-->`;
 }
 
@@ -712,6 +770,7 @@ function renderOverlayContent(node: LayoutNode, cellWidth: number): string {
 function renderContainerTable(
   container: LayoutNode,
   effectiveWidth: number,
+  options: RenderOptions = {},
 ): string {
   const tableWidth = Math.max(1, roundedFinite(effectiveWidth, 1));
   const rows = layoutRowGroups(
@@ -720,7 +779,7 @@ function renderContainerTable(
     container.y,
     tableWidth,
   );
-  return renderRows(rows, tableWidth);
+  return renderRows(rows, tableWidth, options);
 }
 
 const FORCE_LIGHT_BODY_CLASS = 'lk-force-light';

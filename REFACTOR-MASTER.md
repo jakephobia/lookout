@@ -935,3 +935,13 @@ Per ogni test l'utente fornirà screenshot da Outlook Desktop (visualizzazione e
 - Fallback forme Nuovo Outlook (`shapeVml.ts` + `htmlBuilder.ts`): `border-radius:50%/999px` per cerchio/ellisse/seal/badge, `clip-path:polygon(...)` per poligoni/stelle/frecce/chevron/ribbon/path; VML MSO invariato; verificato in Chromium (triangolo/stella/chevron non rettangolari).
 - Rigenerati 7 file `.html/.eml` in `DOCS/outlook-tests/` (nuovo `07-immagini-box-bordo`, README aggiornato). Status v3: 01 SAFE, 02 PARTIAL (radius/opacità), 03 PARTIAL (radius/object-fit), 04 SAFE, 05 PARTIAL (radius), 06 PARTIAL (solo radius; overlay gestito), 07 SAFE.
 - In attesa terza prova Outlook Desktop (7 test).
+
+### Esito terza prova Outlook (7 test, 2026-12-14)
+- PASS: 01 tipografia/allineamenti; 02 forme ora sagomate su Nuovo Outlook (clip-path/border-radius; bordo tagliato sui poligoni accettabile), riquadri/divider/opacity ok; 03 posizioni immagini/pulsanti corrette, alt fallback ok; 04 blocchi perfetti (hero CTA centrata, due colonne, footer); 05 header su una riga, layout completo corretto; 07 immagini in box/tabella e bordi immagine (solido 4px e tratteggiato 3px) perfetti.
+- Test 06 overlay: funziona il blocco composito (immagine di sfondo + testi/pulsanti sopra), ma un pulsante duplicato visibile sopra il blocco per commenti condizionali annidati dentro il commento MSO esterno (il parsing HTML chiude il commento prima). Fix in corso: rendering interno dell'overlay in modalità MSO-only senza commenti condizionali annidati; immagine di test 06 resa senza testo di sfondo per leggibilità; opzionale border-radius immagine nel fallback Nuovo Outlook.
+
+### Esito fix overlay e v4 (2026-12-14)
+- Corretto il pulsante duplicato Test 06: contenuto interno overlay in modalità `plainMso` senza commenti condizionali annidati; neutralizzazione `-->`; vmlFallback salta le celle già in v:textbox.
+- Fallback Nuovo Outlook: `border-radius` copiato anche sull'`<img>`.
+- Rigenerati 7 test v4 (`06` con sfondo scuro senza testo concorrente). Verifica Chromium: 1 solo link visibile, 1 overlay, testi completi; immagine Test 03 con radius 12px.
+- QA completa finale verde; commit e push.

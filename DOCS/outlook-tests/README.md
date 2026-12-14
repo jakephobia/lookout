@@ -60,5 +60,6 @@ Per ciascun test (01 → 05):
 ## Note tecniche
 - File generati con `compileExport()` e `buildTestEml()` dell'app; nessuno script nel file HTML.
 - Avvisi/status: 01, 04, 07 SAFE; 02, 03, 05, 06 PARTIAL con soli warning (nessun errore bloccante).
-- **Rigenerazione v3** dopo fix compiler: una tabella per riga (offset/colonne corretti), fallback overlay Test 06 (immagine di sfondo + testi sopra), fallback forme per Nuovo Outlook con `border-radius`/`clip-path` (VML resta per Outlook classico), preset header allargato; aggiunto Test 07. Riapri questi file aggiornati in Outlook Desktop per la terza prova.
+- **Rigenerazione v3** dopo fix compiler: una tabella per riga (offset/colonne corretti), fallback overlay Test 06 (immagine di sfondo + testi sopra), fallback forme per Nuovo Outlook con `border-radius`/`clip-path` (VML resta per Outlook classico), preset header allargato; aggiunto Test 07.
+- **Rigenerazione v4**: corretto il pulsante duplicato nel Test 06 (niente commenti condizionali annidati nel blocco MSO dell'overlay), sfondo del Test 06 pulito senza testo concorrente, `border-radius` applicato anche all'immagine nel fallback Nuovo Outlook (Test 03).
 - Dettaglio regole e matrice client: `DOCS/preflight-guardrail.md`.

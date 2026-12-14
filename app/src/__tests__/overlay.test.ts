@@ -440,6 +440,58 @@ describe('Rendering HTML composito overlay', () => {
     expect(overlayTd).not.toMatch(/background|border|color|font/i);
   });
 
+  it('ramo MSO dell’overlay senza commenti condizionali annidati (Test 06)', () => {
+    const project = makeProject(test06Elements());
+    const { html } = compileExport(test06Elements(), project.data.page);
+    const start = html.indexOf('<!--[if mso]><v:rect');
+    expect(start).toBeGreaterThanOrEqual(0);
+    const end = html.indexOf('<![endif]-->', start);
+    expect(end).toBeGreaterThan(start);
+
+    const msoBlock = html.slice(start + '<!--[if mso]>'.length, end);
+    expect(msoBlock).toContain('</v:textbox></v:rect>');
+    expect(msoBlock).not.toContain('<!--');
+    expect(msoBlock).not.toContain('-->');
+
+    const inner =
+      msoBlock.match(
+        /<v:textbox inset="0,0,0,0">([\s\S]*?)<\/v:textbox>/,
+      )?.[1] ?? '';
+    expect(inner).not.toBe('');
+    expect(inner).not.toContain('<!--');
+    expect(inner).not.toContain('-->');
+    expect(inner).not.toMatch(/<v:/);
+    expect(inner).toContain('href="https://example.com/test-06"');
+    expect(inner).toContain('>Scopri di più</a>');
+    expect(inner).toContain('Titolo sopra l’immagine');
+    // Un solo blocco overlay visibile nel ramo non-MSO.
+    expect(html.match(/class="lk-overlay"/g) ?? []).toHaveLength(1);
+    expect(html.match(/<v:roundrect\b/g) ?? []).toHaveLength(1);
+  });
+
+  it('neutralizza la sequenza di chiusura commento nei testi dell’overlay MSO', () => {
+    const html = renderHtml([
+      makeImage(),
+      makeElement({
+        id: 'title',
+        x: 90,
+        y: 100,
+        width: 420,
+        height: 40,
+        zIndex: 1,
+        text: 'Testo --> con freccia',
+        color: '#ffffff',
+      }),
+    ]);
+    const start = html.indexOf('<!--[if mso]><v:rect');
+    const end = html.indexOf('<![endif]-->', start);
+    const msoBlock = html.slice(start + '<!--[if mso]>'.length, end);
+    expect(msoBlock).toBeTruthy();
+    expect(msoBlock).not.toContain('-->');
+    expect(msoBlock).not.toContain('<!--');
+    expect(html).toContain('Testo --&gt; con freccia');
+  });
+
   it('emette VML v:rect con v:fill tile e textbox per Outlook classico', () => {
     const html = renderHtml([
       makeImage(),

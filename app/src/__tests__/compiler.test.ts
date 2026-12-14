@@ -1605,6 +1605,24 @@ describe('Outlook compiler', () => {
       }
     });
 
+    it('applica border-radius all’<img> nel fallback HTML non-MSO', () => {
+      const html = renderHtml([
+        makeElement({
+          id: 'img-radius',
+          type: 'IMAGE',
+          x: 40,
+          y: 40,
+          width: 240,
+          height: 120,
+          cornerRadius: 16,
+          src: 'https://cdn.example.com/immagine-2.png',
+          alt: 'IMMAGINE 2',
+        }),
+      ]);
+      const img = html.match(/<img\b[^>]*alt="IMMAGINE 2"[^>]*>/)?.[0] ?? '';
+      expect(img).toContain('border-radius:16px');
+    });
+
     it('salta il VML quando width/height non sono px espliciti', () => {
       const percent = applyVmlFallback(
         '<table><tr><td style="border-radius:8px;width:100%;height:100%">X</td></tr></table>',

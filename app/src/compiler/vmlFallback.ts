@@ -31,6 +31,48 @@ interface TdRange {
   children: TdRange[];
 }
 
+interface TextboxRange {
+  readonly start: number;
+  readonly end: number;
+}
+
+/**
+ * Individua i blocchi `<v:textbox>...</v:textbox>`: il contenuto interno
+ * (es. righe dell'overlay MSO) è già dentro un commento condizionale esterno
+ * e non deve ricevere altri commenti condizionali annidati.
+ */
+function findTextboxRanges(html: string): TextboxRange[] {
+  const ranges: TextboxRange[] = [];
+  const stack: number[] = [];
+  const tagRegex = /<v:textbox\b[^>]*>|<\/v:textbox>/gi;
+  // eslint-disable-next-line init-declarations
+  let match: RegExpExecArray | null;
+
+  while ((match = tagRegex.exec(html)) !== null) {
+    if (match[0].startsWith('</')) {
+      const start = stack.pop();
+      if (typeof start === 'number') {
+        ranges.push({ start, end: tagRegex.lastIndex });
+      }
+      continue;
+    }
+    stack.push(match.index);
+  }
+  return ranges;
+}
+
+function isInsideTextbox(
+  range: TdRange,
+  textboxes: readonly TextboxRange[],
+): boolean {
+  if (range.end < 0) {
+    return false;
+  }
+  return textboxes.some(
+    textbox => range.openStart >= textbox.start && range.end <= textbox.end,
+  );
+}
+
 function parseTdRanges(html: string): TdRange[] {
   const ranges: TdRange[] = [];
   const stack: TdRange[] = [];
@@ -250,6 +292,7 @@ function transformCell(
   html: string,
   range: TdRange,
   config: VmlConfig,
+  textboxes: readonly TextboxRange[],
 ): string {
   let innerHtml = '';
   let ownContent = '';
@@ -262,7 +305,9 @@ function transformCell(
     const segment = html.slice(cursor, child.openStart);
     innerHtml += segment;
     ownContent += segment;
-    innerHtml += transformCell(html, child, config);
+    innerHtml += isInsideTextbox(child, textboxes)
+      ? html.slice(child.openStart, child.end)
+      : transformCell(html, child, config, textboxes);
     cursor = child.end;
   }
   const tail = html.slice(cursor, range.closeStart);
@@ -303,6 +348,7 @@ export function applyVmlFallback(
   if (ranges.length === 0) {
     return html;
   }
+  const textboxes = findTextboxRanges(html);
 
   let result = '';
   let cursor = 0;
@@ -311,7 +357,9 @@ export function applyVmlFallback(
       continue;
     }
     result += html.slice(cursor, range.openStart);
-    result += transformCell(html, range, config);
+    result += isInsideTextbox(range, textboxes)
+      ? html.slice(range.openStart, range.end)
+      : transformCell(html, range, config, textboxes);
     cursor = range.end;
   }
   result += html.slice(cursor);
