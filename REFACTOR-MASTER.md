@@ -878,3 +878,5 @@ Dopo il push completo della Fase 2, generare 5 email di test self-contained (HTM
 | 5 | Email completa realistica | Progetto ampio (es. 700/800 px), tema chiaro forzato nell'email (`color-scheme`, fallback Outlook/Gmail), combinazione di header/hero/testi/immagine/button/link/divider/due colonne/footer, contenuto lungo e budget Gmail; verifica ricezione, inoltro/risposta e resa finale |
 
 Per ogni test l'utente fornirà screenshot da Outlook Desktop (visualizzazione email aperta, eventuale modalità lettura) e dal client del destinatario. Le differenze attese vanno annotate (es. border-radius non supportato, immagini esterne bloccate, font fallback) e confrontate con le regole del validator/preflight e la matrice `DOCS/preflight-guardrail.md`.
+
+**Stato (2026-12-14):** file generati in `DOCS/outlook-tests/` con la pipeline reale dell'app: `01`–`05` in `.html` e `.eml` + `README.md` con istruzioni/checklist. Esiti validazione: 01 SAFE, 02 PARTIAL (border-radius/opacità), 03 PARTIAL (border-radius/object-fit), 04 SAFE, 05 PARTIAL (border-radius). In attesa degli screenshot da Outlook Desktop e dal destinatario.
