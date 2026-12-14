@@ -25,6 +25,7 @@ import type { Asset } from '../storage/types';
 import type { AssetRepository } from '../storage/assetRepository';
 import { ProjectRepository } from '../storage/projectRepository';
 import { localStorageFallback } from '../storage/localStorageFallback';
+import { formatByteSize } from '../utils/preflight';
 import { AssetUploader } from './AssetUploader';
 import { Icon } from './ui';
 
@@ -101,6 +102,18 @@ function revokePreviewUrl(url: string | null): void {
   } catch {
     // Ignora errori di revoca.
   }
+}
+
+function assetSizeLabel(asset: Asset | null): string | null {
+  if (!asset) {
+    return null;
+  }
+  const blob: Blob | undefined = asset.blob;
+  const size = blob?.size;
+  if (typeof size !== 'number' || !Number.isFinite(size) || size < 0) {
+    return null;
+  }
+  return formatByteSize(size);
 }
 
 function toErrorMessage(error: unknown, fallback: string): string {
@@ -252,6 +265,7 @@ function AssetTile({
   const insertLabel = canInsert
     ? `Inserisci ${item.name} nel canvas`
     : item.name;
+  const sizeLabel = assetSizeLabel(item.asset);
 
   return (
     <li
@@ -316,6 +330,17 @@ function AssetTile({
       >
         {item.name}
       </span>
+      {sizeLabel && (
+        <span
+          style={{
+            fontSize: 'var(--text-xs)',
+            color: tokens.muted,
+            fontVariantNumeric: 'tabular-nums',
+          }}
+        >
+          {sizeLabel}
+        </span>
+      )}
     </li>
   );
 }

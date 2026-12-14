@@ -19,13 +19,24 @@
  * (mai iniettato con innerHTML).
  */
 
-import { useEffect, useRef, useState, type CSSProperties } from 'react';
+import {
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type CSSProperties,
+} from 'react';
 import type { GlobalStatus, ValidationIssue } from '../compiler/types';
 import {
   getFriendlyIssue,
   isExportBlocked,
 } from '../compiler/safeOutlookValidator';
 import type { ExportPackFileKind } from '../utils/exportPack';
+import {
+  buildOutlookSimulationHtml,
+  collectOutlookSimulatorWarnings,
+  type OutlookEffectWarning,
+} from '../utils/outlookSimulator';
 import {
   isPreflightExportBlocked,
   type PreflightIssue,
@@ -50,7 +61,7 @@ const STATUS_ICON_SIZE = 14;
 const ACTION_ICON_SIZE = 16;
 
 type PreviewTab = 'visual' | 'code';
-type PreviewDevice = 'desktop' | 'mobile';
+type PreviewDevice = 'desktop' | 'mobile' | 'outlook-desktop';
 type CopyState = 'idle' | 'copied' | 'failed';
 type PackUnsafeAction = `pack-${ExportPackFileKind}`;
 type PendingUnsafeAction = 'download' | 'copy' | PackUnsafeAction;
@@ -112,7 +123,44 @@ const DEVICE_OPTIONS: readonly SegmentedOption<PreviewDevice>[] = [
     label: 'Mobile 375',
     ariaLabel: 'Anteprima mobile, larghezza 375 pixel',
   },
+  {
+    value: 'outlook-desktop',
+    label: 'Outlook Desktop',
+    ariaLabel:
+      'Simulazione approssimata di Outlook Desktop, larghezza 600 pixel',
+  },
 ];
+
+const simulationDisclaimerStyle: CSSProperties = {
+  margin: 0,
+  padding: 'var(--space-3)',
+  fontSize: 'var(--text-sm)',
+  lineHeight: 1.4,
+  color: 'var(--color-primary-700)',
+  backgroundColor: 'var(--color-primary-50)',
+  border: '1px solid var(--color-primary-200)',
+  borderRadius: 'var(--radius-md)',
+};
+
+const simulationWarningsListStyle: CSSProperties = {
+  margin: 0,
+  padding: 0,
+  listStyle: 'none',
+  display: 'flex',
+  flexDirection: 'column',
+  gap: 'var(--space-2)',
+};
+
+const simulationWarningItemStyle: CSSProperties = {
+  padding: 'var(--space-2) var(--space-3)',
+  backgroundColor: 'var(--safe-yellow-bg)',
+  border: '1px solid var(--safe-yellow)',
+  borderRadius: 'var(--radius-md)',
+};
+
+function previewSheetWidth(device: PreviewDevice): string {
+  return device === 'mobile' ? MOBILE_PREVIEW_WIDTH : DESKTOP_PREVIEW_WIDTH;
+}
 
 const STATUS_META: Record<
   GlobalStatus,
@@ -355,6 +403,96 @@ function CopyCodeButton({
         {label}
       </span>
     </Button>
+  );
+}
+
+function OutlookSimulationWarnings({
+  warnings,
+}: {
+  warnings: readonly OutlookEffectWarning[];
+}) {
+  return (
+    <section
+      aria-labelledby="outlook-simulation-warnings-title"
+      data-testid="outlook-simulation-warnings"
+    >
+      <h3
+        id="outlook-simulation-warnings-title"
+        style={{
+          margin: '0 0 var(--space-2)',
+          fontSize: 'var(--text-sm)',
+          fontWeight: 'var(--font-weight-semibold)',
+          color: 'var(--color-primary-700)',
+        }}
+      >
+        Effetti non supportati da Outlook Desktop ({warnings.length})
+      </h3>
+      {warnings.length === 0 ? (
+        <p
+          style={{
+            margin: 0,
+            display: 'flex',
+            alignItems: 'center',
+            gap: 'var(--space-2)',
+            padding: 'var(--space-3)',
+            fontSize: 'var(--text-sm)',
+            color: 'var(--safe-green-text)',
+            backgroundColor: 'var(--safe-green-bg)',
+            borderRadius: 'var(--radius-md)',
+          }}
+        >
+          <Icon name="check" size={STATUS_ICON_SIZE} />
+          <span>
+            Nessun effetto problematico: la simulazione mostra l’email così
+            com’è.
+          </span>
+        </p>
+      ) : (
+        <ul style={simulationWarningsListStyle}>
+          {warnings.map(warning => (
+            <li
+              key={warning.id}
+              data-effect={warning.id}
+              style={simulationWarningItemStyle}
+            >
+              <div
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: 'var(--space-2)',
+                  color: 'var(--safe-yellow-text)',
+                  fontSize: 'var(--text-xs)',
+                  fontWeight: 'var(--font-weight-bold)',
+                }}
+              >
+                <Icon name="alert" size={STATUS_ICON_SIZE} />
+                <span>{warning.label}</span>
+              </div>
+              <p
+                style={{
+                  margin: 'var(--space-1) 0 0',
+                  fontSize: 'var(--text-sm)',
+                  lineHeight: 1.4,
+                  color: 'var(--color-primary-900)',
+                }}
+              >
+                {warning.title}
+              </p>
+              <p
+                style={{
+                  margin: 'var(--space-1) 0 0',
+                  fontSize: 'var(--text-sm)',
+                  lineHeight: 1.4,
+                  color: 'var(--color-primary-700)',
+                }}
+              >
+                {warning.suggestion}
+              </p>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
   );
 }
 
@@ -753,6 +891,11 @@ export function ExportPreviewModal({
   const [copyState, setCopyState] = useState<CopyState>('idle');
   const [pendingUnsafeAction, setPendingUnsafeAction] =
     useState<PendingUnsafeAction | null>(null);
+  const simulatedHtml = useMemo(() => buildOutlookSimulationHtml(html), [html]);
+  const outlookWarnings = useMemo(
+    () => collectOutlookSimulatorWarnings(html, issues),
+    [html, issues],
+  );
 
   useEffect(
     () => () => {
@@ -1069,38 +1212,78 @@ export function ExportPreviewModal({
                 role="tabpanel"
                 id="export-panel-visual"
                 aria-labelledby="export-tab-visual"
-                style={{ display: 'flex', justifyContent: 'center' }}
+                style={{
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: 'var(--space-3)',
+                }}
               >
+                {device === 'outlook-desktop' && (
+                  <>
+                    <p
+                      data-testid="outlook-simulation-disclaimer"
+                      style={simulationDisclaimerStyle}
+                    >
+                      <strong>
+                        Simulazione approssimata di Outlook Desktop.
+                      </strong>{' '}
+                      Non mostra l’email esattamente come la vedrai in Outlook:
+                      gli effetti non supportati vengono semplificati e le
+                      immagini non caricabili diventano segnaposto.
+                    </p>
+                    <OutlookSimulationWarnings warnings={outlookWarnings} />
+                  </>
+                )}
                 <div
-                  data-testid="export-preview-sheet"
-                  data-device={device}
                   style={{
-                    width:
-                      device === 'mobile'
-                        ? MOBILE_PREVIEW_WIDTH
-                        : DESKTOP_PREVIEW_WIDTH,
-                    maxWidth: '100%',
-                    overflow: 'hidden',
-                    backgroundColor: 'var(--color-neutral-0)',
-                    border: '1px solid var(--color-primary-200)',
-                    borderRadius: 'var(--radius-md)',
-                    boxShadow: 'var(--shadow-md)',
+                    display: 'flex',
+                    justifyContent: 'center',
                   }}
                 >
-                  <iframe
-                    id="outlook-preview"
-                    title="Anteprima email Outlook compilata"
-                    srcDoc={html}
-                    sandbox=""
-                    aria-label="Anteprima rendering email Outlook"
+                  <div
+                    data-testid="export-preview-sheet"
+                    data-device={device}
                     style={{
-                      display: 'block',
-                      width: '100%',
-                      height: PREVIEW_FRAME_HEIGHT,
-                      border: 'none',
+                      width: previewSheetWidth(device),
+                      maxWidth: '100%',
+                      overflow: 'hidden',
                       backgroundColor: 'var(--color-neutral-0)',
+                      border: '1px solid var(--color-primary-200)',
+                      borderRadius:
+                        device === 'outlook-desktop'
+                          ? 'var(--radius-none)'
+                          : 'var(--radius-md)',
+                      boxShadow:
+                        device === 'outlook-desktop'
+                          ? 'none'
+                          : 'var(--shadow-md)',
                     }}
-                  />
+                  >
+                    <iframe
+                      id="outlook-preview"
+                      title={
+                        device === 'outlook-desktop'
+                          ? 'Simulazione approssimata di Outlook Desktop'
+                          : 'Anteprima email Outlook compilata'
+                      }
+                      srcDoc={
+                        device === 'outlook-desktop' ? simulatedHtml : html
+                      }
+                      sandbox=""
+                      aria-label={
+                        device === 'outlook-desktop'
+                          ? 'Simulazione approssimata dell’email in Outlook Desktop'
+                          : 'Anteprima rendering email Outlook'
+                      }
+                      style={{
+                        display: 'block',
+                        width: '100%',
+                        height: PREVIEW_FRAME_HEIGHT,
+                        border: 'none',
+                        backgroundColor: 'var(--color-neutral-0)',
+                      }}
+                    />
+                  </div>
                 </div>
               </div>
             ) : (

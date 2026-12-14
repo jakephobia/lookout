@@ -3,6 +3,8 @@ import type { CanvasElement, PageSettings } from '../store/types';
 import {
   PREFLIGHT_THRESHOLDS,
   estimateImageBytes,
+  evaluateGmailBudget,
+  formatByteSize,
   getContrastRatio,
   getHtmlByteSize,
   hasBlockingPreflightIssues,
@@ -245,6 +247,206 @@ describe('runPreflight — immagini pesanti e dimensione HTML', () => {
       target: 'page',
     });
     expect(getHtmlByteSize(html)).toBe(html.length);
+  });
+});
+
+describe('budget Gmail — soglia 102 KB', () => {
+  const budgetBytes = PREFLIGHT_THRESHOLDS.gmailBudgetBytes;
+
+  it('usa una soglia di circa 102 KB', () => {
+    expect(budgetBytes).toBe(102 * 1024);
+  });
+
+  it('considera l’HTML nel limite a 102 KB e avvisa sopra', () => {
+    const atLimit = 'x'.repeat(budgetBytes);
+    const overLimit = 'x'.repeat(budgetBytes + 1);
+    const atReport = evaluateGmailBudget({ elements: [], html: atLimit });
+    expect(atReport.htmlBytes).toBe(budgetBytes);
+    expect(atReport.htmlOverBudget).toBe(false);
+    expect(atReport.overBudget).toBe(false);
+    expect(atReport.suggestions).toEqual([]);
+    expect(
+      runPreflight({
+        elements: [],
+        page: makePage(),
+        html: atLimit,
+      }).some(issue => issue.code === 'GMAIL_HTML_BUDGET'),
+    ).toBe(false);
+
+    const overReport = evaluateGmailBudget({ elements: [], html: overLimit });
+    expect(overReport.htmlBytes).toBe(budgetBytes + 1);
+    expect(overReport.htmlOverBudget).toBe(true);
+    expect(overReport.overBudget).toBe(true);
+    expect(overReport.suggestions.length).toBeGreaterThan(0);
+
+    const issues = runPreflight({
+      elements: [],
+      page: makePage(),
+      html: overLimit,
+    });
+    const warning = issues.find(issue => issue.code === 'GMAIL_HTML_BUDGET');
+    expect(warning).toMatchObject({
+      severity: 'warning',
+      elementId: null,
+      target: 'page',
+    });
+    expect(warning?.title).toContain('Gmail');
+  });
+
+  it('considera le immagini nel limite a 102 KB e avvisa sopra', () => {
+    const image = makeElement({
+      id: 'img-budget',
+      type: 'IMAGE',
+      alt: 'Foto',
+      assetId: 'asset-budget',
+      src: '',
+      imageSrc: null,
+    });
+    const atReport = evaluateGmailBudget({
+      elements: [image],
+      assetBytesById: { 'asset-budget': budgetBytes },
+    });
+    expect(atReport.imageBytes).toBe(budgetBytes);
+    expect(atReport.imagesOverBudget).toBe(false);
+    expect(atReport.overBudget).toBe(false);
+
+    const overReport = evaluateGmailBudget({
+      elements: [image],
+      assetBytesById: { 'asset-budget': budgetBytes + 1 },
+    });
+    expect(overReport.imageBytes).toBe(budgetBytes + 1);
+    expect(overReport.imagesOverBudget).toBe(true);
+    expect(overReport.overBudget).toBe(true);
+    expect(overReport.suggestions.length).toBeGreaterThan(0);
+
+    const issues = runPreflight({
+      elements: [image],
+      page: makePage(),
+      assetBytesById: { 'asset-budget': budgetBytes + 1 },
+    });
+    const warning = issues.find(issue => issue.code === 'GMAIL_IMAGE_BUDGET');
+    expect(warning).toMatchObject({
+      severity: 'warning',
+      elementId: null,
+      target: 'page',
+    });
+    expect(warning?.title).toContain('Gmail');
+  });
+
+  it('somma più immagini e avvisa se il totale supera 102 KB', () => {
+    const first = makeElement({
+      id: 'img-one',
+      type: 'IMAGE',
+      alt: 'Foto uno',
+      assetId: 'asset-one',
+      src: '',
+      imageSrc: null,
+    });
+    const second = makeElement({
+      id: 'img-two',
+      type: 'IMAGE',
+      alt: 'Foto due',
+      assetId: 'asset-two',
+      src: '',
+      imageSrc: null,
+    });
+    const report = evaluateGmailBudget({
+      elements: [first, second],
+      assetBytesById: {
+        'asset-one': 60 * 1024,
+        'asset-two': 60 * 1024,
+      },
+    });
+    expect(report.imageBytes).toBe(120 * 1024);
+    expect(report.imagesOverBudget).toBe(true);
+  });
+
+  it('non blocca mai l’export con safeOutlook attivo', () => {
+    const image = makeElement({
+      id: 'img-over-budget',
+      type: 'IMAGE',
+      alt: 'Foto',
+      assetId: 'asset-over',
+      src: '',
+      imageSrc: null,
+    });
+    const issues = runPreflight({
+      elements: [image],
+      page: makePage({ safeOutlook: true }),
+      html: 'x'.repeat(budgetBytes + 1),
+      assetBytesById: { 'asset-over': budgetBytes + 1 },
+    });
+    expect(
+      issues.filter(
+        issue =>
+          issue.code === 'GMAIL_HTML_BUDGET' ||
+          issue.code === 'GMAIL_IMAGE_BUDGET',
+      ),
+    ).toHaveLength(2);
+    expect(issues.every(issue => issue.severity === 'warning')).toBe(true);
+    expect(isPreflightExportBlocked(issues, true)).toBe(false);
+    expect(isPreflightExportBlocked(issues, false)).toBe(false);
+    expect(hasBlockingPreflightIssues(issues)).toBe(false);
+  });
+
+  it('non cambia il blocco degli errori esistenti', () => {
+    const image = makeElement({
+      id: 'img-no-alt',
+      type: 'IMAGE',
+      alt: '',
+      assetId: 'asset-over',
+      src: '',
+      imageSrc: null,
+    });
+    const issues = runPreflight({
+      elements: [image],
+      page: makePage({ safeOutlook: true }),
+      html: 'x'.repeat(budgetBytes + 1),
+      assetBytesById: { 'asset-over': budgetBytes + 1 },
+    });
+    expect(issues.some(issue => issue.code === 'GMAIL_IMAGE_BUDGET')).toBe(
+      true,
+    );
+    expect(isPreflightExportBlocked(issues, true)).toBe(true);
+  });
+
+  it('gestisce asset mancanti o pesi non validi senza crash', () => {
+    const missing = makeElement({
+      id: 'img-missing',
+      type: 'IMAGE',
+      alt: 'Foto',
+      assetId: 'asset-missing',
+      src: '',
+      imageSrc: null,
+    });
+    const remote = makeElement({
+      id: 'img-remote',
+      type: 'IMAGE',
+      alt: 'Foto remota',
+      src: 'https://cdn.example.com/a.png',
+      imageSrc: null,
+    });
+    const report = evaluateGmailBudget({
+      elements: [missing, remote],
+      html: '',
+      assetBytesById: { 'asset-missing': Number.NaN },
+    });
+    expect(report.imageBytes).toBe(0);
+    expect(report.unmeasuredImageCount).toBe(2);
+    expect(report.imagesOverBudget).toBe(false);
+    const issues = runPreflight({
+      elements: [missing, remote],
+      page: makePage(),
+      assetBytesById: { 'asset-missing': Number.NaN },
+    });
+    expect(issues.some(issue => issue.code === 'GMAIL_IMAGE_BUDGET')).toBe(
+      false,
+    );
+  });
+
+  it('formatta le dimensioni in unità leggibili', () => {
+    expect(formatByteSize(budgetBytes)).toBe('102 KB');
+    expect(formatByteSize(0)).toBe('0 KB');
   });
 });
 

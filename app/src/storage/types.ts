@@ -35,6 +35,8 @@ export interface Project {
   id: string;
   name: string;
   version: number;
+  /** Tag libero del progetto; vuoto per i progetti salvati prima di W15. */
+  tag?: string;
   dirty?: boolean;
   data: ProjectData;
   createdAt: string;

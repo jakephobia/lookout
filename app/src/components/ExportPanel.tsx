@@ -43,8 +43,11 @@ import {
   type ExportPackFileKind,
 } from '../utils/exportPack';
 import {
+  evaluateGmailBudget,
+  formatByteSize,
   isPreflightExportBlocked,
   runPreflight,
+  type GmailBudgetReport,
   type PreflightIssue,
 } from '../utils/preflight';
 import { ExportPreviewModal } from './ExportPreviewModal';
@@ -53,6 +56,7 @@ import { Button, Icon, type IconName } from './ui';
 const EMPTY_ISSUES: ValidationIssue[] = [];
 const EMPTY_PREFLIGHT_ISSUES: readonly PreflightIssue[] = [];
 const EXPORT_ICON_SIZE = 16;
+const BUDGET_ICON_SIZE = 14;
 const PACK_ERROR_MESSAGE =
   'Impossibile preparare il pacchetto export. Riprova.';
 
@@ -156,11 +160,78 @@ const packWarningsStyle: CSSProperties = {
   color: 'var(--safe-yellow-text)',
 };
 
+const budgetHeaderStyle: CSSProperties = {
+  display: 'flex',
+  alignItems: 'center',
+  justifyContent: 'space-between',
+  gap: 'var(--space-2)',
+  flexWrap: 'wrap',
+};
+
+const budgetLimitStyle: CSSProperties = {
+  fontSize: 'var(--text-xs)',
+  fontWeight: 'var(--font-weight-semibold)',
+  color: 'var(--color-primary-700)',
+  fontVariantNumeric: 'tabular-nums',
+};
+
+const budgetRowsStyle: CSSProperties = {
+  margin: 0,
+  padding: 0,
+  listStyle: 'none',
+  display: 'flex',
+  flexDirection: 'column',
+  gap: 'var(--space-2)',
+};
+
+const budgetRowStyle: CSSProperties = {
+  display: 'grid',
+  gridTemplateColumns: 'minmax(72px, 1fr) auto auto',
+  alignItems: 'center',
+  gap: 'var(--space-2)',
+  padding: 'var(--space-2) var(--space-3)',
+  fontSize: 'var(--text-xs)',
+  color: 'var(--color-primary-900)',
+  backgroundColor: 'var(--color-neutral-0)',
+  border: '1px solid var(--color-primary-200)',
+  borderRadius: 'var(--radius-md)',
+};
+
+const budgetValueStyle: CSSProperties = {
+  fontWeight: 'var(--font-weight-semibold)',
+  fontVariantNumeric: 'tabular-nums',
+};
+
+const budgetStatusStyle: CSSProperties = {
+  display: 'inline-flex',
+  alignItems: 'center',
+  gap: 'var(--space-1)',
+  fontSize: 'var(--text-xs)',
+  fontWeight: 'var(--font-weight-semibold)',
+};
+
+const budgetSuggestionsStyle: CSSProperties = {
+  margin: 'var(--space-2) 0 0',
+  padding: 'var(--space-2) var(--space-3)',
+  fontSize: 'var(--text-xs)',
+  lineHeight: 1.4,
+  color: 'var(--safe-yellow-text)',
+  backgroundColor: 'var(--safe-yellow-bg)',
+  border: '1px solid var(--safe-yellow)',
+  borderRadius: 'var(--radius-md)',
+};
+
+const budgetSuggestionListStyle: CSSProperties = {
+  margin: 'var(--space-1) 0 0',
+  paddingLeft: 'var(--space-5)',
+};
+
 interface CompiledOutput {
   html: string;
   status: GlobalStatus;
   issues: ValidationIssue[];
   preflight: PreflightIssue[];
+  budget: GmailBudgetReport;
   elementsRef: CanvasElement[];
   pageRef: PageSettings;
 }
@@ -196,11 +267,17 @@ function compileProject(
     html,
     assetBytesById,
   });
+  const budget = evaluateGmailBudget({
+    elements,
+    html,
+    assetBytesById,
+  });
   return {
     html,
     status: getGlobalStatus(issues),
     issues,
     preflight,
+    budget,
     elementsRef: elements,
     pageRef: page,
   };
@@ -223,13 +300,7 @@ async function resolveAssetBytes(
     if (!repo) {
       return {};
     }
-    const sizes: Record<string, number> = {};
-    for (const asset of repo.listAssets()) {
-      if (wanted.has(asset.id) && asset.blob) {
-        sizes[asset.id] = asset.blob.size;
-      }
-    }
-    return sizes;
+    return repo.getAssetBytesById(wanted);
   } catch (error) {
     console.warn(
       'Impossibile leggere il peso degli asset per il pre-flight',
@@ -389,6 +460,110 @@ function ExportButton({
       )}
       <span>{busy ? 'Compilazione…' : label}</span>
     </Button>
+  );
+}
+
+interface BudgetRowProps {
+  readonly testId: string;
+  readonly label: string;
+  readonly bytes: number;
+  readonly budgetBytes: number;
+  readonly overBudget: boolean;
+}
+
+function BudgetRow({
+  testId,
+  label,
+  bytes,
+  budgetBytes,
+  overBudget,
+}: BudgetRowProps) {
+  const statusColor = overBudget
+    ? 'var(--safe-yellow-text)'
+    : 'var(--safe-green-text)';
+  return (
+    <li style={budgetRowStyle} data-testid={testId}>
+      <span>{label}</span>
+      <span style={budgetValueStyle}>{formatByteSize(bytes)}</span>
+      <span
+        style={{
+          ...budgetStatusStyle,
+          color: statusColor,
+        }}
+      >
+        <Icon name={overBudget ? 'alert' : 'check'} size={BUDGET_ICON_SIZE} />
+        <span>
+          {overBudget ? `Oltre ${formatByteSize(budgetBytes)}` : 'Nel limite'}
+        </span>
+      </span>
+    </li>
+  );
+}
+
+interface GmailBudgetSectionProps {
+  readonly budget: GmailBudgetReport | null;
+}
+
+function GmailBudgetSection({ budget }: GmailBudgetSectionProps) {
+  const budgetLabel = budget ? formatByteSize(budget.budgetBytes) : '102 KB';
+  const unmeasuredLabel =
+    budget && budget.unmeasuredImageCount === 1
+      ? 'Un’immagine non ha un peso misurabile.'
+      : `${budget?.unmeasuredImageCount ?? 0} immagini non hanno un peso misurabile.`;
+  return (
+    <section
+      aria-labelledby="export-gmail-budget-title"
+      data-testid="export-gmail-budget"
+      style={packSectionStyle}
+    >
+      <div style={budgetHeaderStyle}>
+        <p id="export-gmail-budget-title" style={packTitleStyle}>
+          Budget Gmail
+        </p>
+        <span style={budgetLimitStyle}>Limite circa {budgetLabel}</span>
+      </div>
+      <p style={packHintStyle}>
+        Gmail può tagliare le email più grandi del limite. È solo un avviso:
+        l’esportazione non viene bloccata.
+      </p>
+      {budget ? (
+        <>
+          <ul style={budgetRowsStyle} aria-label="Peso dell’email">
+            <BudgetRow
+              testId="gmail-budget-html"
+              label="HTML"
+              bytes={budget.htmlBytes}
+              budgetBytes={budget.budgetBytes}
+              overBudget={budget.htmlOverBudget}
+            />
+            <BudgetRow
+              testId="gmail-budget-images"
+              label="Immagini"
+              bytes={budget.imageBytes}
+              budgetBytes={budget.budgetBytes}
+              overBudget={budget.imagesOverBudget}
+            />
+          </ul>
+          {budget.unmeasuredImageCount > 0 && (
+            <p style={packHintStyle}>{unmeasuredLabel}</p>
+          )}
+          {budget.suggestions.length > 0 && (
+            <div role="note" style={budgetSuggestionsStyle}>
+              <strong>Suggerimenti</strong>
+              <ul style={budgetSuggestionListStyle}>
+                {budget.suggestions.map(suggestion => (
+                  <li key={suggestion}>{suggestion}</li>
+                ))}
+              </ul>
+            </div>
+          )}
+        </>
+      ) : (
+        <p style={packHintStyle}>
+          Esporta per calcolare il peso di HTML e immagini.
+        </p>
+      )}
+    </section>
   );
 }
 
@@ -688,6 +863,8 @@ export function ExportPanel({
           )}
         </div>
       )}
+
+      <GmailBudgetSection budget={output?.budget ?? null} />
 
       <div data-testid="export-panel-pack-section" style={packSectionStyle}>
         <p id="export-panel-pack-title" style={packTitleStyle}>

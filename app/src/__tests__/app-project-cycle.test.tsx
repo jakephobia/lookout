@@ -184,16 +184,47 @@ async function clickButtonAsync(container: HTMLElement, name: string) {
   });
 }
 
-function selectProject(container: HTMLElement, value: string) {
-  const select = container.querySelector(
-    'select#project-select',
-  ) as HTMLSelectElement | null;
-  if (!select) {
-    throw new Error('selettore progetto non trovato');
+async function openProjectFromManager(
+  container: HTMLElement,
+  projectName: string,
+) {
+  const openManagerButton = Array.from(
+    container.querySelectorAll('button'),
+  ).find(button => button.textContent?.trim() === 'Apri progetto');
+  if (!openManagerButton) {
+    throw new Error('pulsante Apri progetto non trovato');
   }
   act(() => {
-    select.value = value;
-    select.dispatchEvent(new Event('change', { bubbles: true }));
+    (openManagerButton as HTMLButtonElement).click();
+  });
+  const dialog = container.querySelector('[role="dialog"][aria-modal="true"]');
+  if (!dialog) {
+    throw new Error('modal Apri progetto non trovato');
+  }
+  const projectRow = Array.from(dialog.querySelectorAll('button')).find(
+    button => button.textContent?.includes(projectName),
+  );
+  if (!projectRow) {
+    throw new Error(`progetto "${projectName}" non trovato nel modal`);
+  }
+  act(() => {
+    (projectRow as HTMLButtonElement).click();
+  });
+  const dialogAfterSelect = container.querySelector(
+    '[role="dialog"][aria-modal="true"]',
+  );
+  if (!dialogAfterSelect) {
+    throw new Error('modal Apri progetto chiuso inaspettatamente');
+  }
+  const openSelectedButton = Array.from(
+    dialogAfterSelect.querySelectorAll('button'),
+  ).find(button => button.textContent?.trim() === 'Apri progetto');
+  if (!openSelectedButton) {
+    throw new Error('pulsante Apri progetto selezionato non trovato');
+  }
+  await act(async () => {
+    (openSelectedButton as HTMLButtonElement).click();
+    await flush();
   });
 }
 
@@ -342,8 +373,10 @@ describe('ciclo progetto (new/open/rename/delete/import)', () => {
     expect(state.currentProject?.id).toBe('proj-a');
     expect(state.elements.some(el => el.id === 'proj-a-el')).toBe(true);
 
-    selectProject(mountedContainer, 'proj-b');
-    await flush();
+    await openProjectFromManager(mountedContainer, 'Progetto B');
+    await vi.waitFor(() =>
+      expect(useProjectStore.getState().currentProject?.id).toBe('proj-b'),
+    );
     state = useProjectStore.getState();
     expect(state.currentProject?.id).toBe('proj-b');
     expect(state.elements.some(el => el.id === 'proj-b-el')).toBe(true);

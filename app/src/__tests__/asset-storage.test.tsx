@@ -132,6 +132,20 @@ describe('asset-storage', () => {
     expect(assets).toHaveLength(1);
   });
 
+  /* 1b. Peso asset via blob.size, ignorando gli asset mancanti */
+  it('getAssetBytesById legge blob.size e ignora asset mancanti', async () => {
+    const db = makeFakeDb();
+    const repo = new AssetRepository(db);
+    await repo.init();
+
+    const asset = await repo.upsertAsset(makeFile('peso-immagine'));
+
+    const sizes = repo.getAssetBytesById([asset.id, 'asset-mancante']);
+
+    expect(sizes[asset.id]).toBe(asset.blob.size);
+    expect(sizes).not.toHaveProperty('asset-mancante');
+  });
+
   /* 2. Cleanup non cancella asset referenziato da altro progetto */
   it('cleanup non cancella asset referenziato da un altro progetto', async () => {
     const db = makeFakeDb();

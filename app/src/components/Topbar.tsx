@@ -17,15 +17,8 @@ import {
   type ReactNode,
 } from 'react';
 import type { Project } from '../storage/types';
-import {
-  Button,
-  Icon,
-  IconButton,
-  Input,
-  Select,
-  type IconName,
-  type SelectOption,
-} from './ui';
+import { Button, Icon, IconButton, Input, type IconName } from './ui';
+import { ProjectBar } from './ProjectBar';
 
 const MENU_CHEVRON_SIZE = 12;
 const MENU_ICON_SIZE = 16;
@@ -52,7 +45,6 @@ export function formatSavedTime(savedAt: string | null): string | null {
 
 export interface TopbarProps {
   currentProject: Project | null;
-  projects: Project[];
   loading: boolean;
   dirty: boolean;
   importError: string | null;
@@ -62,7 +54,7 @@ export interface TopbarProps {
   snapEnabled: boolean;
   zoom: number;
   onNew: () => void;
-  onOpen: (project: Project) => void;
+  onOpenProjectManager: () => void;
   onRename: (id: string, name: string) => void;
   onDelete: (id: string) => void;
   onSave: () => void;
@@ -151,11 +143,8 @@ function TopbarMenuItem({
 }
 
 interface ProjectFilePanelProps {
-  projects: Project[];
   currentProject: Project | null;
-  loading: boolean;
   importError: string | null;
-  onOpen: (project: Project) => void;
   onRename: (id: string, name: string) => void;
   onDelete: (id: string) => void;
   onImportFile: (file: File) => void;
@@ -164,11 +153,8 @@ interface ProjectFilePanelProps {
 }
 
 function ProjectFilePanel({
-  projects,
   currentProject,
-  loading,
   importError,
-  onOpen,
   onRename,
   onDelete,
   onImportFile,
@@ -181,22 +167,6 @@ function ProjectFilePanel({
   useEffect(() => {
     setRenameName(currentProject?.name ?? '');
   }, [currentProject]);
-
-  const projectOptions: SelectOption[] = [
-    { value: '', label: '— Nessun progetto —' },
-    ...projects.map(project => ({ value: project.id, label: project.name })),
-  ];
-
-  const handleOpenChange = (event: ChangeEvent<HTMLSelectElement>): void => {
-    const id = event.currentTarget.value;
-    if (!id) {
-      return;
-    }
-    const project = projects.find(candidate => candidate.id === id);
-    if (project) {
-      onOpen(project);
-    }
-  };
 
   const handleImportClick = (): void => {
     fileInputRef.current?.click();
@@ -225,20 +195,6 @@ function ProjectFilePanel({
       role="group"
       aria-label="Ciclo progetto"
     >
-      <div className="lookout-file-field">
-        <label htmlFor="project-select">Progetto</label>
-        <Select
-          id="project-select"
-          aria-label="Progetto"
-          options={projectOptions}
-          value={currentProject?.id ?? ''}
-          onChange={handleOpenChange}
-          disabled={loading}
-          selectSize="sm"
-          block
-        />
-      </div>
-
       <div className="lookout-file-actions">
         <Button variant="secondary" size="sm" onClick={handleImportClick}>
           Importa progetto…
@@ -316,7 +272,6 @@ function ProjectFilePanel({
 
 export function Topbar({
   currentProject,
-  projects,
   loading,
   dirty,
   importError,
@@ -326,7 +281,7 @@ export function Topbar({
   snapEnabled,
   zoom,
   onNew,
-  onOpen,
+  onOpenProjectManager,
   onRename,
   onDelete,
   onSave,
@@ -433,11 +388,8 @@ export function Topbar({
           }}
         >
           <ProjectFilePanel
-            projects={projects}
             currentProject={currentProject}
-            loading={loading}
             importError={importError}
-            onOpen={onOpen}
             onRename={onRename}
             onDelete={onDelete}
             onImportFile={onImportFile}
@@ -519,6 +471,7 @@ export function Topbar({
 
       {/* Azioni rapide sempre visibili */}
       <div className="lookout-topbar-group lookout-topbar-quick">
+        <ProjectBar loading={loading} onOpenProjects={onOpenProjectManager} />
         <Button
           variant="secondary"
           size="sm"

@@ -5,11 +5,13 @@
  * - pulsanti con link vuoto o "#";
  * - contrasto testo/sfondo insufficiente (WCAG AA);
  * - immagini pesanti (data URI o dimensione asset nota);
- * - dimensione dell'HTML generato.
+ * - dimensione dell'HTML generato;
+ * - budget Gmail (circa 102 KB) per HTML e peso totale immagini.
  *
  * Il blocco dell'export resta demandato al chiamante: si blocca SOLO con
  * safeOutlook attivo e almeno un errore bloccante (`severity: 'error'`).
- * Gli avvisi restano informativi. I messaggi sono in italiano semplice (D17).
+ * Gli avvisi, incluso il budget Gmail, restano informativi e non bloccano
+ * mai l'export. I messaggi sono in italiano semplice (D17).
  */
 
 import type { CanvasElement, PageSettings } from '../store/types';
@@ -27,7 +29,9 @@ export type PreflightIssueCode =
   | 'EMPTY_LINK'
   | 'LOW_CONTRAST'
   | 'HEAVY_IMAGE'
-  | 'HTML_TOO_LARGE';
+  | 'HTML_TOO_LARGE'
+  | 'GMAIL_HTML_BUDGET'
+  | 'GMAIL_IMAGE_BUDGET';
 
 export interface PreflightIssue {
   /** Chiave stabile per liste React e test. */
@@ -57,7 +61,33 @@ export const PREFLIGHT_THRESHOLDS = {
   maxImageBytes: 300 * 1024,
   /** Dimensione massima consigliata dell'HTML esportato (500 KB). */
   maxHtmlBytes: 500 * 1024,
+  /** Limite Gmail oltre cui l'email può essere tagliata (circa 102 KB). */
+  gmailBudgetBytes: 102 * 1024,
 } as const;
+
+export interface GmailBudgetReport {
+  /** Soglia Gmail applicata (circa 102 KB). */
+  readonly budgetBytes: number;
+  /** Dimensione in byte dell'HTML compilato o stimato. */
+  readonly htmlBytes: number;
+  /** Peso totale in byte delle immagini visibili. */
+  readonly imageBytes: number;
+  readonly htmlOverBudget: boolean;
+  readonly imagesOverBudget: boolean;
+  readonly overBudget: boolean;
+  /** Immagini visibili senza un peso misurabile (asset mancante o URL remoto). */
+  readonly unmeasuredImageCount: number;
+  /** Suggerimenti pratici in italiano semplice quando si supera il limite. */
+  readonly suggestions: readonly string[];
+}
+
+export interface EvaluateGmailBudgetInput {
+  readonly elements: readonly CanvasElement[];
+  /** HTML appena compilato o stimato, se disponibile. */
+  readonly html?: string;
+  /** Peso in byte degli asset locali, indicizzato per id asset/immagine. */
+  readonly assetBytesById?: Readonly<Record<string, number>>;
+}
 
 export interface RunPreflightInput {
   readonly elements: readonly CanvasElement[];
@@ -325,7 +355,11 @@ function imageBytes(
 ): number | null {
   if (element.assetId) {
     const assetBytes = assetBytesById[element.assetId];
-    if (typeof assetBytes === 'number' && Number.isFinite(assetBytes)) {
+    if (
+      typeof assetBytes === 'number' &&
+      Number.isFinite(assetBytes) &&
+      assetBytes >= 0
+    ) {
       return assetBytes;
     }
   }
@@ -364,6 +398,122 @@ export function getHtmlByteSize(html: string): number {
   return new TextEncoder().encode(html).length;
 }
 
+const ROUNDING_FACTOR = 10;
+const BYTES_PER_MEGABYTE = BYTES_PER_KILOBYTE * BYTES_PER_KILOBYTE;
+const MAX_WHOLE_KILOBYTE = 100;
+
+/** Formatta una dimensione in byte con unità leggibili (es. "102 KB"). */
+export function formatByteSize(bytes: number): string {
+  if (!Number.isFinite(bytes) || bytes <= 0) {
+    return '0 KB';
+  }
+  if (bytes < BYTES_PER_KILOBYTE) {
+    return `${Math.round(bytes)} B`;
+  }
+  if (bytes < BYTES_PER_MEGABYTE) {
+    const kilobytes = bytes / BYTES_PER_KILOBYTE;
+    const rounded =
+      kilobytes >= MAX_WHOLE_KILOBYTE
+        ? Math.round(kilobytes)
+        : Math.round(kilobytes * ROUNDING_FACTOR) / ROUNDING_FACTOR;
+    return `${String(rounded).replace('.', ',')} KB`;
+  }
+  const megabytes = bytes / BYTES_PER_MEGABYTE;
+  const rounded = Math.round(megabytes * ROUNDING_FACTOR) / ROUNDING_FACTOR;
+  return `${String(rounded).replace('.', ',')} MB`;
+}
+
+function buildGmailBudgetReport(
+  visibleElements: readonly CanvasElement[],
+  html: string | undefined,
+  assetBytesById: Readonly<Record<string, number>>,
+): GmailBudgetReport {
+  const budgetBytes = PREFLIGHT_THRESHOLDS.gmailBudgetBytes;
+  const htmlBytes =
+    typeof html === 'string' && html.length > 0 ? getHtmlByteSize(html) : 0;
+  let imageBytesTotal = 0;
+  let unmeasuredImageCount = 0;
+
+  for (const element of visibleElements) {
+    if (element.type !== 'IMAGE') {
+      continue;
+    }
+    const bytes = imageBytes(element, assetBytesById);
+    if (bytes === null) {
+      unmeasuredImageCount += 1;
+      continue;
+    }
+    imageBytesTotal += bytes;
+  }
+
+  const htmlOverBudget = htmlBytes > budgetBytes;
+  const imagesOverBudget = imageBytesTotal > budgetBytes;
+  const suggestions: string[] = [];
+  if (htmlOverBudget) {
+    suggestions.push('Riduci il numero di elementi o accorcia i testi.');
+  }
+  if (imagesOverBudget) {
+    suggestions.push(
+      'Comprimi o rimpicciolisci le immagini, oppure usane meno.',
+    );
+  }
+
+  return {
+    budgetBytes,
+    htmlBytes,
+    imageBytes: imageBytesTotal,
+    htmlOverBudget,
+    imagesOverBudget,
+    overBudget: htmlOverBudget || imagesOverBudget,
+    unmeasuredImageCount,
+    suggestions,
+  };
+}
+
+/**
+ * Valuta il budget Gmail (circa 102 KB) per HTML e peso totale immagini.
+ * È sempre e solo informativo: gli eventuali superamenti producono avvisi.
+ */
+export function evaluateGmailBudget({
+  elements,
+  html,
+  assetBytesById = {},
+}: EvaluateGmailBudgetInput): GmailBudgetReport {
+  const elementList = Array.from(elements);
+  const elementMap = buildElementMap(elementList);
+  const visibleElements = getVisibleElements(elementList, elementMap);
+  return buildGmailBudgetReport(visibleElements, html, assetBytesById);
+}
+
+function gmailHtmlBudgetIssue(report: GmailBudgetReport): PreflightIssue {
+  return {
+    id: 'GMAIL_HTML_BUDGET:page',
+    code: 'GMAIL_HTML_BUDGET',
+    severity: 'warning',
+    title: `L’HTML supera il limite di Gmail (${formatByteSize(
+      report.htmlBytes,
+    )} su ${formatByteSize(report.budgetBytes)}).`,
+    suggestion:
+      'Riduci il numero di elementi o accorcia i testi: Gmail può tagliare le email troppo grandi.',
+    elementId: null,
+    target: 'page',
+  };
+}
+
+function gmailImageBudgetIssue(report: GmailBudgetReport): PreflightIssue {
+  return {
+    id: 'GMAIL_IMAGE_BUDGET:page',
+    code: 'GMAIL_IMAGE_BUDGET',
+    severity: 'warning',
+    title: `Le immagini insieme superano il limite di Gmail (${formatByteSize(
+      report.imageBytes,
+    )} su ${formatByteSize(report.budgetBytes)}).`,
+    suggestion: 'Comprimi o rimpicciolisci le immagini, oppure usane meno.',
+    elementId: null,
+    target: 'page',
+  };
+}
+
 function htmlSizeIssue(html: string): PreflightIssue | null {
   const bytes = getHtmlByteSize(html);
   if (bytes <= PREFLIGHT_THRESHOLDS.maxHtmlBytes) {
@@ -382,9 +532,32 @@ function htmlSizeIssue(html: string): PreflightIssue | null {
   };
 }
 
+function appendPageSizeIssues(
+  issues: PreflightIssue[],
+  visibleElements: readonly CanvasElement[],
+  html: string | undefined,
+  assetBytesById: Readonly<Record<string, number>>,
+): void {
+  if (typeof html === 'string' && html.length > 0) {
+    const sizeIssue = htmlSizeIssue(html);
+    if (sizeIssue) {
+      issues.push(sizeIssue);
+    }
+  }
+
+  const budget = buildGmailBudgetReport(visibleElements, html, assetBytesById);
+  if (budget.htmlOverBudget) {
+    issues.push(gmailHtmlBudgetIssue(budget));
+  }
+  if (budget.imagesOverBudget) {
+    issues.push(gmailImageBudgetIssue(budget));
+  }
+}
+
 /**
  * Esegue tutti i controlli pre-flight sugli elementi visibili.
- * L'ordine è stabile: elementi nell'ordine del documento, poi dimensione HTML.
+ * L'ordine è stabile: elementi nell'ordine del documento, poi dimensione HTML
+ * e budget Gmail.
  */
 export function runPreflight({
   elements,
@@ -416,12 +589,7 @@ export function runPreflight({
     }
   }
 
-  if (typeof html === 'string' && html.length > 0) {
-    const sizeIssue = htmlSizeIssue(html);
-    if (sizeIssue) {
-      issues.push(sizeIssue);
-    }
-  }
+  appendPageSizeIssues(issues, visibleElements, html, assetBytesById);
 
   return issues;
 }

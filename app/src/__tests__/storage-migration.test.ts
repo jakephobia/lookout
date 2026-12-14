@@ -157,6 +157,54 @@ describe('migrations', () => {
     expect(tryMigrateProjectRecord(42)).toBeNull();
   });
 
+  it('migra un record legacy con tag vuoto preservando i dati (andata/ritorno)', () => {
+    const legacy = makeLegacyV1Record('proj-tag-legacy-migrato');
+    const migrated = migrateProjectRecord(legacy);
+    expect(migrated).not.toBeNull();
+    expect(migrated!.tag).toBe('');
+    expect(migrated!.data.page).toEqual(legacy.data.page);
+    expect(migrated!.data.elements).toHaveLength(1);
+    expect(migrated!.data.elements[0]!.content).toBe('Testo legacy');
+    expect(migrateProjectRecord(migrated)).toBe(migrated);
+  });
+
+  it('conserva il tag di un progetto v2 nel salvataggio e ricaricamento', async () => {
+    const project: Project = {
+      ...makeV2Project('proj-con-tag'),
+      tag: 'campagna',
+    };
+    expect(migrateProjectRecord(project)).toBe(project);
+
+    const repo = new ProjectRepository();
+    await repo.saveProject(project);
+    const loaded = await repo.loadProject(project.id);
+    expect(loaded).not.toBeNull();
+    expect(loaded!.tag).toBe('campagna');
+    expect(loaded!.data).toEqual(project.data);
+
+    const legacyMigrated = migrateProjectRecord(
+      makeLegacyV1Record('proj-legacy-con-tag'),
+    )!;
+    await repo.saveProject(legacyMigrated);
+    const loadedLegacy = await repo.loadProject(legacyMigrated.id);
+    expect(loadedLegacy).not.toBeNull();
+    expect(loadedLegacy!.tag).toBe('');
+    expect(loadedLegacy!.data.elements[0]!.content).toBe('Testo legacy');
+  });
+
+  it('legge un progetto v2 esistente senza tag senza perdere dati', async () => {
+    const project = makeV2Project('proj-senza-tag');
+    localStorageFallback.saveProject(
+      project as unknown as { id: string; [key: string]: unknown },
+    );
+    const repo = new ProjectRepository();
+    const loaded = await repo.loadProject(project.id);
+    expect(loaded).not.toBeNull();
+    expect(loaded!.tag ?? '').toBe('');
+    expect(loaded!.name).toBe(project.name);
+    expect(loaded!.data).toEqual(project.data);
+  });
+
   it('loadProject migra un record legacy da localStorage fallback', async () => {
     const legacy = makeLegacyV1Record('proj-load-legacy');
     localStorageFallback.saveProject(

@@ -46,6 +46,10 @@ import { PropertiesPanel } from './components/PropertiesPanel';
 import { ExportPanel } from './components/ExportPanel';
 import { PageSettingsPanel } from './components/PageSettingsPanel';
 import { Topbar } from './components/Topbar';
+import {
+  ProjectManagerModal,
+  type ProjectManagerModalProps,
+} from './components/ProjectManagerModal';
 import { Button, Icon, IconButton } from './components/ui';
 import { ZoomGridPill } from './components/ZoomGridPill';
 import { useElementDrag } from './hooks/useElementDrag';
@@ -490,6 +494,24 @@ function replaceProjectInList(
   });
 }
 
+function hasProjectName(projects: Project[], name: string): boolean {
+  return projects.some(project => project.name === name);
+}
+
+function buildCopyName(name: string, projects: Project[]): string {
+  const baseCopyName = `${name} (copia)`;
+  if (!hasProjectName(projects, baseCopyName)) {
+    return baseCopyName;
+  }
+  let suffix = 2;
+  let candidateName = `${name} (copia ${suffix})`;
+  while (hasProjectName(projects, candidateName)) {
+    suffix += 1;
+    candidateName = `${name} (copia ${suffix})`;
+  }
+  return candidateName;
+}
+
 interface VersionConfirmPanelProps {
   pendingRestore: ProjectVersion;
   restoring: boolean;
@@ -688,6 +710,20 @@ function VersionHistoryDialog({
   );
 }
 
+type ProjectManagerModalHostProps = Omit<ProjectManagerModalProps, 'open'> & {
+  open: boolean;
+};
+
+function ProjectManagerModalHost({
+  open,
+  ...props
+}: ProjectManagerModalHostProps) {
+  if (!open) {
+    return null;
+  }
+  return <ProjectManagerModal open {...props} />;
+}
+
 const App: React.FC = () => {
   const {
     page,
@@ -709,6 +745,8 @@ const App: React.FC = () => {
   const [projects, setProjects] = useState<Project[]>([]);
   const [loading, setLoading] = useState(true);
   const [importError, setImportError] = useState<string | null>(null);
+  const [projectError, setProjectError] = useState<string | null>(null);
+  const [projectManagerOpen, setProjectManagerOpen] = useState(false);
   const [exportSignal, setExportSignal] = useState(0);
   const [versionsOpen, setVersionsOpen] = useState(false);
   const [versions, setVersions] = useState<ProjectVersion[]>([]);
@@ -962,6 +1000,16 @@ const App: React.FC = () => {
     setImportError(null);
   }, [setProject, setCurrentProject, flushAutosave]);
 
+  const handleOpenProjectManager = useCallback(() => {
+    setProjectError(null);
+    setImportError(null);
+    setProjectManagerOpen(true);
+  }, []);
+
+  const handleCloseProjectManager = useCallback(() => {
+    setProjectManagerOpen(false);
+  }, []);
+
   const handleOpenProject = useCallback(
     async (project: Project) => {
       flushAutosave();
@@ -974,40 +1022,50 @@ const App: React.FC = () => {
       loadProject(loaded ?? project);
       startAutosave();
       setImportError(null);
+      setProjectError(null);
     },
     [repo, loadProject, startAutosave, flushAutosave],
   );
 
-  const handleDownloadProject = useCallback(() => {
+  const handleDownloadProject = useCallback((targetProject?: Project) => {
     const state = useProjectStore.getState();
     const current = state.currentProject;
-    if (!current) {
+    const base = targetProject ?? current;
+    if (!base) {
       return;
     }
-    const project: Project = {
-      ...current,
-      data: {
-        ...current.data,
-        elements: state.elements,
-        page: state.page,
-      },
-      dirty: false,
-      updatedAt: new Date().toISOString(),
-    };
-    const blob = new Blob([JSON.stringify(project, null, 2)], {
-      type: 'application/json',
-    });
-    const url = URL.createObjectURL(blob);
-    const anchor = document.createElement('a');
-    const safeName =
-      current.name.replace(/[^\w.-]+/g, '-').replace(/^-+|-+$/g, '') ||
-      'progetto';
-    anchor.href = url;
-    anchor.download = `${safeName}.maildesigner`;
-    document.body.appendChild(anchor);
-    anchor.click();
-    anchor.remove();
-    URL.revokeObjectURL(url);
+    const isCurrent = current?.id === base.id;
+    try {
+      const project: Project = {
+        ...base,
+        data: isCurrent
+          ? {
+              ...base.data,
+              elements: state.elements,
+              page: state.page,
+            }
+          : base.data,
+        dirty: false,
+        updatedAt: isCurrent ? new Date().toISOString() : base.updatedAt,
+      };
+      const blob = new Blob([JSON.stringify(project, null, 2)], {
+        type: 'application/json',
+      });
+      const url = URL.createObjectURL(blob);
+      const anchor = document.createElement('a');
+      const safeName =
+        base.name.replace(/[^\w.-]+/g, '-').replace(/^-+|-+$/g, '') ||
+        'progetto';
+      anchor.href = url;
+      anchor.download = `${safeName}.maildesigner`;
+      document.body.appendChild(anchor);
+      anchor.click();
+      anchor.remove();
+      URL.revokeObjectURL(url);
+    } catch (error) {
+      console.error('Download progetto fallito', error);
+      setProjectError('Non è stato possibile scaricare il progetto.');
+    }
   }, []);
 
   const handleRenameProject = useCallback(
@@ -1016,27 +1074,113 @@ const App: React.FC = () => {
       if (!nome) {
         return;
       }
-      const project = projects.find(p => p.id === id);
-      if (!project) {
+      const store = useProjectStore.getState();
+      const current = store.currentProject;
+      const found = projects.find(project => project.id === id);
+      const base = current?.id === id ? current : found;
+      if (!base) {
         return;
       }
+      setImportError(null);
       const updated: Project = {
-        ...project,
+        ...base,
         name: nome,
+        data:
+          current?.id === id
+            ? { ...base.data, elements: store.elements, page: store.page }
+            : base.data,
         updatedAt: new Date().toISOString(),
+        dirty: false,
       };
       try {
         await repo.saveProject(updated);
         setProjects(prev => prev.map(p => (p.id === id ? updated : p)));
-        if (currentProject?.id === id) {
+        if (useProjectStore.getState().currentProject?.id === id) {
           setCurrentProject(updated);
           useProjectStore.getState().markClean();
         }
+        setProjectError(null);
       } catch (error) {
         console.error('Rinomina progetto fallita', error);
+        setProjectError('Non è stato possibile rinominare il progetto.');
       }
     },
-    [projects, currentProject, setCurrentProject, repo],
+    [projects, repo, setCurrentProject],
+  );
+
+  const handleUpdateProjectTag = useCallback(
+    async (id: string, nuovoTag: string) => {
+      const tag = nuovoTag.trim();
+      const store = useProjectStore.getState();
+      const current = store.currentProject;
+      const found = projects.find(project => project.id === id);
+      const base = current?.id === id ? current : found;
+      if (!base) {
+        return;
+      }
+      setImportError(null);
+      const updated: Project = {
+        ...base,
+        tag,
+        data:
+          current?.id === id
+            ? { ...base.data, elements: store.elements, page: store.page }
+            : base.data,
+        updatedAt: new Date().toISOString(),
+        dirty: false,
+      };
+      try {
+        await repo.saveProject(updated);
+        setProjects(prev => prev.map(p => (p.id === id ? updated : p)));
+        if (useProjectStore.getState().currentProject?.id === id) {
+          setCurrentProject(updated);
+          useProjectStore.getState().markClean();
+        }
+        setProjectError(null);
+      } catch (error) {
+        console.error('Aggiornamento tag fallito', error);
+        setProjectError('Non è stato possibile aggiornare il tag.');
+      }
+    },
+    [projects, repo, setCurrentProject],
+  );
+
+  const handleDuplicateProject = useCallback(
+    async (id: string) => {
+      const store = useProjectStore.getState();
+      const current = store.currentProject;
+      const found = projects.find(project => project.id === id);
+      const base = current?.id === id ? current : found;
+      if (!base) {
+        return;
+      }
+      setImportError(null);
+      const now = new Date().toISOString();
+      const copy: Project = {
+        ...base,
+        id: uuidv4(),
+        name: buildCopyName(base.name, projects),
+        tag: (base.tag ?? '').trim(),
+        data: cloneProjectData(
+          current?.id === id
+            ? { ...base.data, elements: store.elements, page: store.page }
+            : base.data,
+        ),
+        createdAt: now,
+        updatedAt: now,
+        dirty: false,
+      };
+      try {
+        await repo.saveProject(copy);
+        setProjects(prev => [copy, ...prev]);
+        setProjectError(null);
+        dispatchToast({ message: 'Progetto duplicato', kind: 'success' });
+      } catch (error) {
+        console.error('Duplicazione progetto fallita', error);
+        setProjectError('Non è stato possibile duplicare il progetto.');
+      }
+    },
+    [projects, repo],
   );
 
   const handleDeleteProject = useCallback(
@@ -1049,10 +1193,11 @@ const App: React.FC = () => {
       ) {
         return;
       }
+      setImportError(null);
       try {
         await repo.deleteProject(id);
         setProjects(prev => prev.filter(p => p.id !== id));
-        if (currentProject?.id === id) {
+        if (useProjectStore.getState().currentProject?.id === id) {
           let pageWidth = 600;
           try {
             pageWidth = readPageWidth();
@@ -1072,36 +1217,49 @@ const App: React.FC = () => {
           setDraftOnboardingKey(renewDraftOnboardingKey());
           useProjectStore.getState().markClean();
         }
+        setProjectError(null);
       } catch (error) {
         console.error('Eliminazione progetto fallita', error);
+        setProjectError('Non è stato possibile eliminare il progetto.');
       }
     },
-    [currentProject, repo, setProject, setCurrentProject],
+    [repo, setProject, setCurrentProject],
   );
 
   const handleImportProject = useCallback(
-    async (file: File) => {
+    async (file: File): Promise<boolean> => {
       setImportError(null);
-      const text = await new Promise<string>((resolve, reject) => {
-        const reader = new FileReader();
-        reader.onload = () => resolve(String(reader.result ?? ''));
-        reader.onerror = () =>
-          reject(reader.error || new Error('Impossibile leggere il file.'));
-        reader.readAsText(file);
-      });
+      setProjectError(null);
+      let text = '';
+      try {
+        text = await new Promise<string>((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onload = () => resolve(String(reader.result ?? ''));
+          reader.onerror = () =>
+            reject(reader.error || new Error('Impossibile leggere il file.'));
+          reader.readAsText(file);
+        });
+      } catch (error) {
+        console.warn('Lettura file import non riuscita', error);
+        setImportError('Impossibile leggere il file selezionato.');
+        return false;
+      }
       let parsed: unknown = null;
       try {
         parsed = JSON.parse(text);
       } catch {
         setImportError('File JSON non valido.');
-        return;
+        return false;
       }
       const migratedProject = tryMigrateProjectRecord(parsed);
       if (!migratedProject || !isProject(migratedProject)) {
         setImportError('Il file non contiene un progetto LOOKOUT valido.');
-        return;
+        return false;
       }
-      const project: Project = migratedProject;
+      const project: Project = {
+        ...migratedProject,
+        tag: (migratedProject.tag ?? '').trim(),
+      };
       try {
         await repo.saveProject(project);
         setProjects(prev => [
@@ -1112,9 +1270,12 @@ const App: React.FC = () => {
         loadProject(project);
         startAutosave();
         setImportError(null);
+        setProjectError(null);
+        return true;
       } catch (error) {
         setImportError('Impossibile importare il progetto.');
         console.error('Import progetto fallito', error);
+        return false;
       }
     },
     [repo, loadProject, startAutosave, flushAutosave],
@@ -1155,7 +1316,7 @@ const App: React.FC = () => {
       }
       // Un dialog modale aperto ha la precedenza: gestisce Esc da solo
       // (chiude il dialog, non il drawer sottostante).
-      if (pageSettingsOpen || versionsOpen) {
+      if (pageSettingsOpen || versionsOpen || projectManagerOpen) {
         return;
       }
       if (drawer !== null) {
@@ -1167,7 +1328,7 @@ const App: React.FC = () => {
     return () => {
       window.removeEventListener('keydown', onKeyDown);
     };
-  }, [drawer, closeDrawer, pageSettingsOpen, versionsOpen]);
+  }, [drawer, closeDrawer, pageSettingsOpen, versionsOpen, projectManagerOpen]);
 
   const handleToolboxAdd = useCallback((item: ToolboxItem) => {
     const element = buildElementFromToolboxItem(item);
@@ -1289,14 +1450,13 @@ const App: React.FC = () => {
           {/* 2.2 — Topbar fissa 52px */}
           <Topbar
             currentProject={currentProject}
-            projects={projects}
             loading={loading}
             dirty={dirty}
             importError={importError}
             canUndo={canUndo}
             canRedo={canRedo}
             onNew={handleNewProject}
-            onOpen={handleOpenProject}
+            onOpenProjectManager={handleOpenProjectManager}
             onRename={handleRenameProject}
             onDelete={handleDeleteProject}
             onSave={handleSaveAndToast}
@@ -1453,6 +1613,22 @@ const App: React.FC = () => {
             onAskRestore={setPendingRestore}
             onCancelRestore={() => setPendingRestore(null)}
             onConfirmRestore={handleConfirmRestore}
+          />
+          <ProjectManagerModalHost
+            open={projectManagerOpen}
+            projects={projects}
+            currentProject={currentProject}
+            loading={loading}
+            importError={importError}
+            actionError={projectError}
+            onClose={handleCloseProjectManager}
+            onOpen={handleOpenProject}
+            onRename={handleRenameProject}
+            onUpdateTag={handleUpdateProjectTag}
+            onDuplicate={handleDuplicateProject}
+            onDelete={handleDeleteProject}
+            onImportFile={handleImportProject}
+            onDownloadProject={handleDownloadProject}
           />
           <AssetDrawer
             open={assetsOpen}

@@ -198,6 +198,23 @@ export class AssetRepository {
     return Array.from(this.memory.values());
   }
 
+  /**
+   * Peso in byte degli asset richiesti, letto da blob.size.
+   * Gli asset mancanti o con blob non valido vengono ignorati.
+   */
+  getAssetBytesById(ids: Iterable<string>): Record<string, number> {
+    const sizes: Record<string, number> = {};
+    for (const id of ids) {
+      const asset = this.memory.get(id);
+      const blob: Blob | undefined = asset?.blob;
+      const size = blob?.size;
+      if (typeof size === 'number' && Number.isFinite(size) && size >= 0) {
+        sizes[id] = size;
+      }
+    }
+    return sizes;
+  }
+
   async deleteAsset(id: string): Promise<void> {
     const asset = this.memory.get(id);
     try {

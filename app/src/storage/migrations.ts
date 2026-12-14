@@ -57,6 +57,7 @@ interface LegacyProjectRecord {
   id?: string;
   name?: string;
   version?: number;
+  tag?: string;
   createdAt?: string;
   updatedAt?: string;
   dirty?: boolean;
@@ -296,6 +297,12 @@ function extractDirty(legacy: LegacyProjectRecord): boolean {
   return typeof v === 'boolean' ? v : false;
 }
 
+/** Estrae il tag del progetto; i record precedenti a W15 hanno tag vuoto. */
+function extractTag(legacy: LegacyProjectRecord): string {
+  const obj = legacy as Record<string, unknown>;
+  return asString(obj, 'tag').trim();
+}
+
 /** Estrae elements array da legacy. */
 function extractElements(legacy: LegacyProjectRecord): unknown[] {
   const obj = legacy as Record<string, unknown>;
@@ -393,6 +400,7 @@ export function migrateProjectRecord(record: unknown): Project | null {
     id,
     name,
     version: CURRENT_PROJECT_VERSION,
+    tag: extractTag(legacy),
     dirty,
     data: projectData,
     createdAt,
