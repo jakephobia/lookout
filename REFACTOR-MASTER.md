@@ -1,8 +1,8 @@
 # REFACTOR MASTER — LOOKOUT
 
 > Documento unico di orchestrazione per il refactoring dell'editor LOOKOUT.
-> Riscritto il 2026-12-14. Sostituisce `DOCS/REFACTOR-MASTER.md` (rimosso) e, per la parte editor UI, `PIANO-RIFATTURA-UI.md` (resta come storico).
-> Esecuzione non avviata: nessun file di codice è stato modificato.
+> Riscritto il 2026-12-14 con roadmap di implementazione a 10 step pensata per massimizzare la parallelizzazione agentica. Sostituisce `DOCS/REFACTOR-MASTER.md` (rimosso) e, per la parte editor UI, `PIANO-RIFATTURA-UI.md` (resta come storico).
+> Stato esecuzione: **Step 1 completato** (commit `0edf3dd`). Step 2–10 da eseguire. Pausa utente prevista a fine Fase 1 (dopo Step 3).
 
 ---
 
@@ -10,15 +10,17 @@
 
 | Voce | Valore |
 |---|---|
-| Repo | `C:\Users\jacop\Proton Drive\jacopodidonato\My files\My files\PROGETTI\Vibe Coding\LOOKOUT` |
+| Repo | `C:\Users\jacopo.didonato\OneDrive - Università degli Studi di Milano\DESKTOP\LOOKOUT` |
 | App | `app/` — React 18 + TypeScript strict + Vite + Zustand + react-konva |
 | Branch | `master` (tracking `origin/master`) |
 | Remote | `https://github.com/jakephobia/lookout.git` |
 | Dev server | **http://localhost:5187** (5173 occupata da altra app) |
-| Baseline | 34 file di test, **370 test verdi**, typecheck/lint/build/gate CI OK |
-| Node/npm | v26.12.1 / 11.20.0 |
-| Debito noto | `app/package-lock.json` modificato (allineamento lockfile, `npm ci` era rotto) |
+| Baseline | 34 file di test, **370 test verdi**; dopo Step 1: 38 file di test, **433 test verdi**; typecheck/lint/build/gate CI OK |
+| Node/npm | Ambiente locale attuale: Node v22.23.5 / npm 10.9.4 (baseline originale: v26.12.1 / 11.20.0) |
+| Debito noto | `app/package-lock.json` disallineato: **risolto** nel commit `57d4df8` |
 | Fasi | Fase 1 = 9 richieste (W1–W6); Fase 2 = 15 proposte accettate (W7–W19) |
+| Roadmap | **10 step** paralleli (Step 1 fatto; Step 2 prossimo); picco di 6 agenti nello Step 5 |
+| Orchestrazione | Agenti su **Meta: Muse Ember 1.1 (free)** via gateway Kilo; revisione e gate all'orchestratore (deepseek-flash) |
 
 ---
 
@@ -65,12 +67,20 @@ Rendere l'editor più rapido, coerente e adatto a chi non è tecnico, con un out
 
 ## 3. Stato di partenza (baseline verificata il 2026-12-14)
 
-- `npm ci` fallisce sul repo: lockfile disallineato → risolto localmente con `npm install` (`app/package-lock.json` +192 righe, da committare).
+- `npm ci` fallisce sul repo: lockfile disallineato → risolto localmente con `npm install` (`app/package-lock.json` +192 righe, da committare) → **già committato** in `57d4df8`.
 - Test: 34 file, 370 test verdi; typecheck pulito; lint 0 warning; build OK.
 - Bundle: `main.js` 614 kB raw / 181 kB gzip (warning Vite >500 kB), entro il budget size-check (0,18 MB gzip su 5 MB).
 - `npm audit --omit=dev`: 0 vulnerabilità. 14 moderate solo in devDependencies.
 - Nota CRLF: su Windows i test riscrivono gli snapshot con LF; se `git status` mostra solo snap modificati senza diff di contenuto, ripristinare con `git checkout -- app/src/__tests__/__snapshots__`.
 - `.kilo/` e `.kilocode/` sono tracciati; `.husky/` ignorato.
+
+**Stato dopo Step 1 (commit `0edf3dd`):**
+- Completati W2 (Toolbox collassabile), W3 (ColorPicker), W5 (griglia 12 colonne + snapping), W6 (anteprima/export + messaggi semplici).
+- Suite: 38 file, **433 test verdi**; typecheck, lint, build, tokens:check, policy-check, guard, size:check e audit:prod verdi.
+- Nuovi file: `components/ColorPicker.tsx`, `utils/color.ts`, `styles/color-picker.css`, `utils/snapping.ts` + test `color`, `ColorPicker`, `snapping`, `export-friendly-errors`.
+- `scripts/guard-untouchable.mjs` aggiornato: il compiler resta intoccabile tranne le tre eccezioni esplicitamente assegnate dal piano (`safeOutlookValidator.ts` per W6, `htmlBuilder.ts` per W14, `cssRules.ts` per W16).
+- `view.snapEnabled` sostituisce il vecchio `snap`; `safeOutlook` è `true` anche nello stato iniziale.
+- Nota: il pre-commit hook esegue Prettier + ESLint + guard + policy + suite completa (`npm run test`), quindi un commit può durare 2–3 minuti.
 
 ---
 
@@ -79,7 +89,7 @@ Rendere l'editor più rapido, coerente e adatto a chi non è tecnico, con un out
 Gli agenti che lavorano in parallelo non inventano API: queste sono vincolanti.
 
 ```ts
-// app/src/components/ColorPicker.tsx
+// app/src/components/ColorPicker.tsx  [creato nello Step 1]
 export interface ColorPickerProps {
   id?: string;
   label?: string;
@@ -105,7 +115,7 @@ export const DRAW_TYPE = 'application/lookout-draw-tool';
 ```
 
 ```ts
-// app/src/utils/snapping.ts
+// app/src/utils/snapping.ts  [creato nello Step 1]
 export const OUTLOOK_COLUMNS = 12;
 export function getColumnWidth(pageWidth: number): number;
 export function getColumnLines(pageWidth: number): number[];
@@ -134,16 +144,35 @@ Ogni brief di workstream include queste regole; non vanno ripetute diversamente.
 - Ogni `var(--token)` deve esistere in `src/styles/design-tokens.css` (`npm run tokens:check`).
 - `compiler/` si tocca solo nei punti assegnati, con golden test aggiornati intenzionalmente.
 - TypeScript strict; nessun `any` nuovo; niente soppressioni lint non motivate.
+- Test congelati: non modificarli senza l'ok dell'orchestratore.
+
+**Regole di scrittura del codice (TypeScript/React)**
+- Nomi espressivi e ricercabili; niente `data`, `info`, `temp`.
+- Funzioni piccole, una responsabilità, early return invece di `if` annidati.
+- `===` sempre; `??` invece di `||` per i valori di default (non sovrascrivere `0`, `false`, `""`).
+- Niente mutazione diretta dello stato: React/Zustand aggiornano con copie immutabili (anche annidate, non copia superficiale).
+- Niente `index` dell'array come `key` nelle liste React; usare un id stabile.
+- Hook: dipendenze complete nell'array di dipendenze (evitare stale closure).
+- `JSON.parse` e input esterni dentro `try-catch`; niente `catch` vuoti; niente `Error` di sistema catturati senza log.
+- Niente `!` non-null assertion senza controllo; nessun `@ts-ignore`/`@ts-nocheck` non motivato.
+- Cleanup di listener, timer e observer negli `useEffect`.
+- Validazione anche nella logica, non solo nella UI; niente `eval`.
+- Nessun segreto/credenziale nel codice client.
+- Per denaro/precisioni: niente confronto esatto tra float.
+
+**Lavori a rischio**
+- Rischiosi per LOOKOUT: storage e migrazioni (`storage/projectRepository.ts`, `storage/migrations.ts`, `storage/types.ts`), persistenza e versioni (W12, W15), export email e compiler (`compiler/*`, golden), safeOutlook/preflight (W6, W14), contratti congelati (snapshot Zustand, golden roundtrip).
+- Protocollo: test di accettazione (rosso) prima del codice; prova di non-perdita dati (migrazione andata/ritorno) dove si tocca lo storage; gate doppio (suite completa 2 volte + review esterna); si chiude solo con prove verdi, conteggi coerenti e via d'uscita documentata.
 
 **Ownership**
 - Toccare SOLO i file elencati nella card del workstream.
-- Un file ha un solo proprietario per onda. Se serve un file non elencato: fermarsi e segnalare, non modificarlo.
-- I file condivisi tra ondate (matrice in Sezione 6.3) non si toccano mai fuori dalla propria onda.
+- Un file ha un solo proprietario per onda/step. Se serve un file non elencato: fermarsi e segnalare, non modificarlo.
+- I file condivisi tra step (matrice in Sezione 6.3) non si toccano mai fuori dal proprio step.
 
 **Verifica minima prima del report**
 - `rtk npx tsc --noEmit` nella app.
 - Test mirati del workstream con `rtk npx vitest run <file...>`.
-- Non lanciare la suite completa: la esegue QA a fine onda.
+- Non lanciare la suite completa: la esegue QA a fine step/onda.
 
 **Formato del report di ritorno**
 1. File toccati (elenco).
@@ -154,58 +183,78 @@ Ogni brief di workstream include queste regole; non vanno ripetute diversamente.
 
 ---
 
-## 6. Mappa di parallelizzazione
+## 6. Roadmap di implementazione a 10 step (massima parallelizzazione)
 
-### 6.1 Fase 1 — tre ondate
+**Principi**
+- Fase 1 = Step 1–3. Fase 2 = Step 4–10. La pausa richiesta dall'utente cade a fine Fase 1 (dopo Step 3).
+- Ogni step raggruppa tutti i workstream che non condividono file; un file ha un solo proprietario nello step.
+- Il collo di bottiglia è la catena di ownership di `App.tsx` (`W1 → W11 → W9 → W12 → W15`): tutti gli altri workstream vengono mandati in parallelo attorno a questa catena.
+- Picco di parallelismo: **6 agenti nello Step 5**. Step 1 (4), Step 2 (2), Step 4 (2), Step 6 (2), Step 7 (3).
+- Ogni step si chiude con: verifica mirata degli agenti → gate dell'orchestratore (Sezione 9) → review sul diff → commit atomico → aggiornamento registro. Push a fine Fase 1 (Step 3) e a fine Fase 2 (Step 8), come da D15.
 
-| Onda | Agenti in parallelo | Dipendenze | File condivisi |
-|---|---|---|---|
-| **1.1** | W3 ColorPicker · W2 Toolbox · W5 Griglia · W6 Export/Preview | Nessuna | Nessuno |
-| **1.2** | W1 Shell/Toolbar · W4 Proprietà/PageSettings | W3 completato (file `ColorPicker.tsx` presente) | Nessuno tra i due |
-| **1.3** | QA & integrazione (1 agente) | 1.1 + 1.2 | Tutti i test/snapshot |
+### 6.1 Tabella dei 10 step
 
-Perché questa sequenza: W1 e W4 importano `ColorPicker` (contratto congelato) ma il file deve esistere per compilare; W2, W3, W5, W6 non si sovrappongono a nessun altro file.
+| Step | Fase | Agenti in parallelo | Dipendenze | Vincoli di file nello step | Uscita / commit |
+|---|---|---|---|---|---|
+| **1** | Fase 1 | **W3** ColorPicker · **W2** Toolbox · **W5** Griglia · **W6** Export/Preview (4) | Nessuna | File disgiunti | **FATTO** — gate verdi, 433 test, commit `0edf3dd` |
+| **2** | Fase 1 | **W1** Shell/Toolbar · **W4** Proprietà/PageSettings (2) | Step 1 (file `ColorPicker.tsx` presente) | Nessuno tra i due; entrambi importano `ColorPicker` | gate → commit `feat(ui): shell con toolbar orizzontale e proprietà grafiche` |
+| **3** | Fase 1 QA | Orchestratore (revisione deepseek-flash) + fix mirati con agente | Step 1–2 | Tutti i test/snapshot | Gate completi Sezione 9, review diff, fix, commit eventuale, **push `master`**, **PAUSA utente a fine Fase 1** |
+| **4** | Fase 2 | **W7** Icone + design system · **W11** Onboarding + checklist (2) | Step 3 | W7: componenti/DS/`ui.css`; W11: `App.tsx` + nuovo `Onboarding.tsx` + storage checklist; nessun overlap | gate → commit `feat(ui): design system interno e onboarding con checklist` |
+| **5** | Fase 2 | **W9** Topbar/chrome scuro · **W8** Livelli · **W10** Format painter · **W13** Export pack · **W16** Font fallback · **W17** Blocchi Outlook-safe (6) | Step 4 (W7) | File disgiunti; W9 unico proprietario di `App.tsx`/`Topbar`/`main.css`/`design-tokens.css`; W16 unico proprietario dei golden compiler; W17 crea test nuovi | gate → commit `feat(ui): chrome scuro, livelli avanzati, format painter, export pack, font fallback e blocchi Outlook` |
+| **6** | Fase 2 | **W12** Autosave/versioni · **W14** Pre-flight/guardrail (2) | Step 5 (W9, W13) e Step 4 (W7, W11) | W12: storage/`App.tsx`/`Topbar`; W14: export/`preflight`/`htmlBuilder`/`PageSettingsPanel`; disgiunti | gate → commit `feat: versioni progetto, pre-flight e guardrail export` |
+| **7** | Fase 2 | **W15** Gestione progetti · **W18** Simulatore Outlook · **W19** Budget Gmail (3) | Step 6 (W12, W14) | W15: storage/`App.tsx`; W18: `ExportPreviewModal`; W19: `preflight`/`ExportPanel`/asset; W19 non tocca `storage/types.ts` (peso da `blob.size`) | gate → commit `feat: gestione progetti, simulatore Outlook e budget Gmail` |
+| **8** | Fase 2 QA | Orchestratore + fix mirati con agenti | Step 4–7 | Tutti i test/snapshot | Suite completa (2× se ci sono fix), review diff, gate Sezione 9, commit fix, **push `master`** |
+| **9** | Verifica finale | Team UI/QA (Playwright/visual su :5187, se disponibile) + orchestratore | Step 8 | Solo lettura/test; fix minimi solo se documentati | Checklist Sezione 11, `rtk npm run test:e2e` opzionale su Windows, verifica 1280×720 e 1024 px, esito documentato |
+| **10** | Rilascio | Orchestratore (+ `changelog-generator`) | Step 9 | Solo docs/changelog/registro | Changelog utente, registro aggiornato, tag/push finale, riepilogo all'utente |
 
-### 6.2 Fase 2 — sette ondate
+### 6.2 Perché questa sequenza
 
-| Onda | Agenti in parallelo | Dipendenze | Nota |
-|---|---|---|---|
-| **2.1** | W7 Icone + design system | Fase 1 chiusa e committata | Da solo: tocca molti componenti |
-| **2.2** | W8 Livelli · W10 Format painter · W11 Onboarding · W16 Font fallback · W17 Blocchi Outlook-safe | W7 | Cinque file-set disgiunti |
-| **2.3** | W9 Topbar + chrome scuro | W7 | Unico proprietario `main.css`/`design-tokens.css` |
-| **2.4** | W12 Autosave/versioni · W13 Export pack | W9 | `App/Topbar/storage` vs `Export*` |
-| **2.5** | W14 Pre-flight/guardrail · W15 Gestione progetti | W12 + W13 | `preflight/export` vs `App/progetti/storage` |
-| **2.6** | W18 Simulatore Outlook · W19 Budget Gmail | W14 | `ExportPreviewModal` vs `preflight` |
-| **2.7** | QA & integrazione | Tutto 2.x | Gate completi |
+- **Step 1 → Step 2:** W1 e W4 importano `ColorPicker` (contratto congelato) ma il file deve esistere per compilare; W2, W3, W5, W6 non si sovrapponevano a nessun altro file. W1 e W4 sono disgiunti tra loro.
+- **Step 3:** chiusura Fase 1 prima di toccare i componenti condivisi in Fase 2. La QA la tiene l'orchestratore.
+- **Step 4:** W7 tocca molti componenti (Topbar, LeftToolbar, Toolbox, LayersPanel, PropertiesPanel, PageSettingsPanel, ExportPanel, ExportPreviewModal, ZoomGridPill), quindi non deve avere concorrenti su quei file. W11 non condivide alcun file con W7 (lavora su `App.tsx`, nuovo `Onboarding.tsx` e storage checklist) e può partire in parallelo: riduce la catena `App.tsx` di uno step.
+- **Step 5:** tutti i workstream che dipendono solo da W7 (o dalla chiusura Fase 1) e che non condividono file tra loro: 6 agenti in parallelo.
+- **Step 6:** W12 e W14 chiudono due catene diverse: W12 dipende da W9/W11 su `App.tsx`/storage; W14 dipende da W13 sugli export. File disgiunti.
+- **Step 7:** W15 (dopo W12 su storage/`App.tsx`), W18 e W19 (entrambi dopo W14 su `ExportPreviewModal`/`ExportPanel`/`preflight`) sono su file disgiunti.
+- **Step 8–10:** QA, verifica finale e rilascio sono seriali per definizione e chiudono la roadmap.
 
 ### 6.3 Matrice dei file contesi (serializzati)
 
-| File | Ordine dei proprietari |
+| File | Ordine dei proprietari (step) |
 |---|---|
-| `app/src/App.tsx` | W1 → W9 → W12 → W15 |
-| `app/src/components/Topbar.tsx` | W1 → W9 → W12 |
-| `app/src/styles/main.css`, `design-tokens.css` | W9 (esclusivo in fase 2) |
-| `app/src/components/ExportPreviewModal.tsx` | W6 → W13 → W14 → W18 |
-| `app/src/components/ExportPanel.tsx` | W6 → W13 → W14 → W19 |
-| `app/src/store/useProjectStore.ts` | W5 → W10 |
-| `app/src/storage/projectRepository.ts`, `migrations.ts`, `types.ts` | W12 → W15 |
-| `app/src/compiler/cssRules.ts` | W16 |
-| `app/src/compiler/htmlBuilder.ts` | W14 |
-| `app/src/components/Toolbox.tsx` | W2 → W7 → W17 |
-| `app/src/components/LeftToolbar.tsx` | W1 → W7 → W10 |
-| `app/src/components/LayersPanel.tsx` | W8 (dopo W7) |
-| `app/src/components/PropertiesPanel.tsx` | W4 → W7 |
-| `app/src/components/PageSettingsPanel.tsx` | W4 → W7 → W14 |
-| `app/src/components/ZoomGridPill.tsx` | W5 → W7 |
-| `app/src/hooks/useElementDrag.ts` | W1 |
+| `app/src/App.tsx` | W1 (2) → W11 (4) → W9 (5) → W12 (6) → W15 (7) |
+| `app/src/components/Topbar.tsx` | W1 (2) → W9 (5) → W12 (6) |
+| `app/src/styles/main.css`, `design-tokens.css` | W9 (esclusivo in fase 2, step 5) |
+| `app/src/components/ExportPreviewModal.tsx` | W6 (1) → W13 (5) → W14 (6) → W18 (7) |
+| `app/src/components/ExportPanel.tsx` | W6 (1) → W13 (5) → W14 (6) → W19 (7) |
+| `app/src/store/useProjectStore.ts` | W5 (1) → W10 (5) |
+| `app/src/storage/projectRepository.ts`, `migrations.ts`, `types.ts` | W11 (4) → W12 (6) → W15 (7) |
+| `app/src/storage/assetRepository.ts` | W19 (7) — non tocca `storage/types.ts` |
+| `app/src/compiler/cssRules.ts` | W16 (5) |
+| `app/src/compiler/htmlBuilder.ts` | W14 (6) |
+| `app/src/compiler/safeOutlookValidator.ts` | W6 (1, solo messaggi/helper; nessuna modifica delle regole) |
+| Golden compiler (`compiler-golden.test.ts`, `roundtrip.golden.test.ts`, `elementCss.test.ts`) | W16 (5) — W17 crea solo test nuovi, non tocca i golden |
+| `app/src/components/Toolbox.tsx` | W2 (1) → W7 (4) → W17 (5) |
+| `app/src/components/LeftToolbar.tsx` | W1 (2) → W7 (4) → W10 (5) |
+| `app/src/components/LayersPanel.tsx` | W7 (4) → W8 (5) |
+| `app/src/components/PropertiesPanel.tsx` | W4 (2) → W7 (4) |
+| `app/src/components/PageSettingsPanel.tsx` | W4 (2) → W7 (4) → W14 (6) |
+| `app/src/components/ZoomGridPill.tsx` | W5 (1) → W7 (4) |
+| `app/src/hooks/useElementDrag.ts` | W1 (2) |
 
-Regola: se due workstream della stessa onda dovessero toccare lo stesso file, l'onda è sbagliata e va spezzata.
+Regola: se due workstream dello stesso step dovessero toccare lo stesso file, lo step è sbagliato e va spezzato o il workstream va spostato allo step successivo.
+
+### 6.4 Orchestrazione agenti
+
+- Ogni workstream viene delegato con un agente dedicato su **Meta: Muse Ember 1.1 (free)** (provider `kilo`); gli agenti dello stesso step partono in parallelo su file disgiunti.
+- **Revisione e gate** restano all'orchestratore (deepseek-flash): ispezione del diff, verifica dei contratti congelati, esecuzione dei gate della Sezione 9 e decisione sul commit.
+- Se un gate fallisce: fix minimo nel workstream colpevole; dal terzo tentativo di fix entra un agente di debug (protocollo Stop rule, Sezione 10).
+- La pausa richiesta dall'utente a fine Fase 1 (dopo Step 3, con push) sospende la roadmap prima dello Step 4.
 
 ---
 
 ## 7. Fase 1 — card dei workstream
 
-### W1 — Shell e toolbar
+### W1 — Shell e toolbar `[Step 2]`
 
 **Obiettivo:** layout senza inspector destro, toolbar orizzontale sopra il pannello sinistro, anteprima funzionante, safeOutlook sui nuovi progetti.
 
@@ -224,7 +273,7 @@ Regola: se due workstream della stessa onda dovessero toccare lo stesso file, l'
 
 **Accettazione:** typecheck; test shell verdi; nessun pannello destro; toolbar accessibile; anteprima incrementa il segnale export.
 
-### W2 — Toolbox collassabile
+### W2 — Toolbox collassabile `[Step 1 — FATTO]`
 
 **File:** `Toolbox.tsx`, test `toolbox`, `toolbox-a11y`.
 
@@ -232,7 +281,7 @@ Regola: se due workstream della stessa onda dovessero toccare lo stesso file, l'
 
 **Accettazione:** test aggiornati (apertura prima dell'interazione; nuovo test "chiuse di default" e toggle).
 
-### W3 — ColorPicker
+### W3 — ColorPicker `[Step 1 — FATTO]`
 
 **File:** nuovi `ColorPicker.tsx`, `utils/color.ts`, `styles/color-picker.css`, nuovo test colore.
 
@@ -246,7 +295,7 @@ Regola: se due workstream della stessa onda dovessero toccare lo stesso file, l'
 
 **Accettazione:** test utility colore + smoke component; policy/tokens verdi.
 
-### W4 — Proprietà e impostazioni pagina
+### W4 — Proprietà e impostazioni pagina `[Step 2]`
 
 **File:** `PropertiesPanel.tsx`, `PageSettingsPanel.tsx`, test `page-settings`.
 
@@ -258,7 +307,7 @@ Regola: se due workstream della stessa onda dovessero toccare lo stesso file, l'
 
 **Accettazione:** typecheck; test page-settings + numeric-input + InspectorSection verdi.
 
-### W5 — Griglia e snapping
+### W5 — Griglia e snapping `[Step 1 — FATTO]`
 
 **File:** `store/types.ts`, `store/useProjectStore.ts`, `canvas/CanvasLayer.tsx`, `canvas/ElementRenderer.tsx`, `ZoomGridPill.tsx`, nuovo `utils/snapping.ts`, nuovo test snapping; aggiornare `state-contract` (+snapshot) e `app-project-cycle` solo se serve.
 
@@ -269,7 +318,7 @@ Regola: se due workstream della stessa onda dovessero toccare lo stesso file, l'
 
 **Accettazione:** test snapping, canvas, canvas-geometry, state-contract verdi; snapshot aggiornati con `-u` solo per i cambi attesi.
 
-### W6 — Anteprima ed export
+### W6 — Anteprima ed export `[Step 1 — FATTO]`
 
 **File:** `ExportPreviewModal.tsx`, `ExportPanel.tsx`, `compiler/safeOutlookValidator.ts` (solo messaggi), test export/post-build.
 
@@ -284,9 +333,9 @@ Regola: se due workstream della stessa onda dovessero toccare lo stesso file, l'
 
 ## 8. Fase 2 — card dei workstream
 
-Prerequisito comune: fase 1 committata. Valgono le regole della Sezione 5.
+Prerequisito comune: fase 1 committata (dopo Step 3). Valgono le regole della Sezione 5.
 
-### W7 — Icone SVG + mini design system (PR-01, PR-02)
+### W7 — Icone SVG + mini design system (PR-01, PR-02) `[Step 4]`
 
 **File:** nuovi `components/ui/` (`Icon`, `Button`, `IconButton`, `Input`, `Select`, `SegmentedControl`, `Slider`, `Swatch`), nuovo `styles/ui.css`; migrazione controlli in Topbar, LeftToolbar, Toolbox, LayersPanel, PropertiesPanel, PageSettingsPanel, ExportPanel, ExportPreviewModal, ZoomGridPill.
 
@@ -294,7 +343,7 @@ Prerequisito comune: fase 1 committata. Valgono le regole della Sezione 5.
 
 **Accettazione:** nessuna emoji-icona residua; typecheck/lint/test verdi.
 
-### W8 — Livelli avanzati (PR-03)
+### W8 — Livelli avanzati (PR-03) `[Step 5]`
 
 **File:** `LayersPanel.tsx`, test livelli.
 
@@ -302,7 +351,7 @@ Prerequisito comune: fase 1 committata. Valgono le regole della Sezione 5.
 
 **Accettazione:** elimina con undo; riordino accessibile anche da tastiera; test aggiornati.
 
-### W9 — Topbar a gruppi + chrome scuro (PR-05)
+### W9 — Topbar a gruppi + chrome scuro (PR-05) `[Step 5]`
 
 **File:** `Topbar.tsx`, `App.tsx`, `main.css`, `design-tokens.css`, test shell.
 
@@ -310,7 +359,7 @@ Prerequisito comune: fase 1 committata. Valgono le regole della Sezione 5.
 
 **Accettazione:** usabile a 1280×720 e 1024 px; tokens-check verde; test aggiornati.
 
-### W10 — Format painter (PR-09)
+### W10 — Format painter (PR-09) `[Step 5]`
 
 **File:** `store/useProjectStore.ts` (nuova azione stile), `LeftToolbar.tsx`, test.
 
@@ -318,7 +367,7 @@ Prerequisito comune: fase 1 committata. Valgono le regole della Sezione 5.
 
 **Accettazione:** applica a più elementi; test store e toolbar.
 
-### W11 — Onboarding e checklist (PR-10)
+### W11 — Onboarding e checklist (PR-10) `[Step 4]`
 
 **File:** nuovo `Onboarding.tsx`, `storage/*` per stato checklist, `App.tsx`, test.
 
@@ -326,7 +375,7 @@ Prerequisito comune: fase 1 committata. Valgono le regole della Sezione 5.
 
 **Accettazione:** mostra al primo avvio; stato salvato; skip non blocca.
 
-### W12 — Autosave visibile e versioni (PR-11)
+### W12 — Autosave visibile e versioni (PR-11) `[Step 6]`
 
 **File:** `storage/projectRepository.ts`, `storage/migrations.ts`, `App.tsx`, `Topbar.tsx`, test storage.
 
@@ -334,7 +383,7 @@ Prerequisito comune: fase 1 committata. Valgono le regole della Sezione 5.
 
 **Accettazione:** versioni max 10; ripristino sicuro; test storage verdi.
 
-### W13 — Export pack (PR-12)
+### W13 — Export pack (PR-12) `[Step 5]`
 
 **File:** `ExportPanel.tsx`, `ExportPreviewModal.tsx`, nuovo `utils/exportPack.ts`, test.
 
@@ -342,7 +391,7 @@ Prerequisito comune: fase 1 committata. Valgono le regole della Sezione 5.
 
 **Accettazione:** file apribili; immagini incluse; export esistente invariato.
 
-### W14 — Pre-flight e guardrail (PR-13, PR-19)
+### W14 — Pre-flight e guardrail (PR-13, PR-19) `[Step 6]`
 
 **File:** nuovo `utils/preflight.ts`, `ExportPanel.tsx`, `ExportPreviewModal.tsx`, `compiler/htmlBuilder.ts` (solo meta color-scheme), `PageSettingsPanel.tsx`, test.
 
@@ -355,7 +404,7 @@ Prerequisito comune: fase 1 committata. Valgono le regole della Sezione 5.
 
 **Accettazione:** helper preflight testati; condizione di blocco corretta; matrice documentata.
 
-### W15 — Gestione progetti (PR-14)
+### W15 — Gestione progetti (PR-14) `[Step 7]`
 
 **File:** `ProjectBar.tsx` (o sostituzione), nuovo `ProjectManagerModal.tsx`, `storage/types.ts` (tag), `storage/migrations.ts`, `projectRepository.ts`, `App.tsx`, test.
 
@@ -363,7 +412,7 @@ Prerequisito comune: fase 1 committata. Valgono le regole della Sezione 5.
 
 **Accettazione:** nessun dropdown progetto in header; ricerca/tag funzionanti; migrazione con tag vuoti.
 
-### W16 — Font fallback (PR-16)
+### W16 — Font fallback (PR-16) `[Step 5]`
 
 **File:** `compiler/cssRules.ts`, `utils/elementCss.ts` (se necessario), golden test.
 
@@ -371,7 +420,7 @@ Prerequisito comune: fase 1 committata. Valgono le regole della Sezione 5.
 
 **Accettazione:** export con stack completi; golden verdi.
 
-### W17 — Blocchi Outlook-safe (PR-17)
+### W17 — Blocchi Outlook-safe (PR-17) `[Step 5]`
 
 **File:** `presets/presets.ts`, `store/elementFactory.ts`, `Toolbox.tsx`, compiler test.
 
@@ -379,7 +428,7 @@ Prerequisito comune: fase 1 committata. Valgono le regole della Sezione 5.
 
 **Accettazione:** inserimento da toolbox; validator SAFE o PARTIAL motivato; test.
 
-### W18 — Simulatore Outlook (PR-18)
+### W18 — Simulatore Outlook (PR-18) `[Step 7]`
 
 **File:** `ExportPreviewModal.tsx`, nuovo `utils/outlookSimulator.ts`, test.
 
@@ -387,7 +436,7 @@ Prerequisito comune: fase 1 committata. Valgono le regole della Sezione 5.
 
 **Accettazione:** toggle funzionante; export reale invariato; avvisi coerenti col validator.
 
-### W19 — Budget Gmail (PR-20)
+### W19 — Budget Gmail (PR-20) `[Step 7]`
 
 **File:** `utils/preflight.ts` (estensione), `ExportPanel.tsx`, `AssetDrawer.tsx`/`assetRepository.ts` (peso), test.
 
@@ -405,7 +454,7 @@ Da eseguire in `app/`:
 |---|---|---|
 | Typecheck | `rtk npm run typecheck` | 0 errori |
 | Lint | `rtk npm run lint` | 0 warning |
-| Unit | `rtk npm test` | tutti verdi (370 + nuovi) |
+| Unit | `rtk npm test` | tutti verdi (433 dopo Step 1 + nuovi) |
 | Build | `rtk npm run build:dist` | OK |
 | Token | `rtk npm run tokens:check` | OK |
 | Policy | `rtk npm run policy-check` | OK |
@@ -415,32 +464,86 @@ Da eseguire in `app/`:
 | E2E (opzionale) | `rtk npm run test:e2e` | smoke/visual su Windows |
 
 Test nuovi minimi:
-- `utils/color.test.ts`: normalizzazione HEX, HEX↔RGB, HSV↔RGB, input invalido.
-- `ColorPicker.test.tsx`: apertura, onChange, palette documento, no crash jsdom.
-- `snapping.test.ts`: colonne, linee, snap sinistra/destra, soglia, clamp.
-- `export-friendly-errors.test.ts`: mapping messaggi + blocco.
+- `utils/color.test.ts`: normalizzazione HEX, HEX↔RGB, HSV↔RGB, input invalido. `[fatto]`
+- `ColorPicker.test.tsx`: apertura, onChange, palette documento, no crash jsdom. `[fatto]`
+- `snapping.test.ts`: colonne, linee, snap sinistra/destra, soglia, clamp. `[fatto]`
+- `export-friendly-errors.test.ts`: mapping messaggi + blocco. `[fatto]`
 - `preflight.test.ts` (fase 2): regole e soglie.
 - Aggiornamenti: `toolbox*`, `App*`, `page-settings`, `state-contract`, `app-project-cycle`, golden compiler (fase 2).
+
+### Regole dei gate
+
+- Gate verde = analisi statica pulita + suite completa verde + formattatore del progetto (prettier).
+- Una review per blocco, sul diff (`git diff`), non sui file interi; checklist: contratto, scope, test congelati, regressioni, niente debito silenzioso.
+- Lint severo con poche eccezioni, ognuna documentata (motivo + violazioni evitate); zero soppressioni inline senza motivo.
+- Guardie architetturali come test (tetti di righe, struttura cartelle, pattern vietati, dipendenze minime).
+- Test pragmatici: accettazione prima del codice su comportamento nuovo o rischioso; test-after ammesso per refactor, copy, config e modifiche triviali. Un difetto = un test di regressione.
+- Flake = fermare la linea: un test instabile si corregge (orologio fisso, seed, isolamento), non si rilancia sperando né si disattiva.
+- Da review a guardia: alla seconda volta che la stessa osservazione compare, si trasforma in guardia automatica (test/lint/script) e si registra tra le guardie del progetto.
+- Foto/snapshot: update 1 volta, verifica 1 volta; nel diff devono cambiare solo le foto previste.
+- Performance: misura, non indovinare. Soglie come guardie catastrofiche (~1,5–2× sul caso peggiore osservato), esecuzione da sola, mai in parallelo o dentro la suite. Soglia superata = il blocco non si chiude: si profila e si propone il fix. Mai alzare la soglia. Soglie e documento si aggiornano nello stesso commit.
+- Output compatto con log su file: i run lunghi (suite completa, performance, foto, e2e) scrivono il log completo in un file e mostrano solo i fallimenti; i log non si incollano nei report.
+
+### Manutenzione della suite di test
+
+- Profilo dei tempi una volta per repo: si misura la durata di ogni file; i 5 più lenti si ottimizzano per primi (setup condiviso, dataset più piccoli, meno attese fisse). Le asserzioni non si toccano.
+- File di test più piccoli: il runner parallelizza fra file e serializza dentro; un file lento si spezza in più file con gli stessi test.
+- Mappa diff→test: script che traduce il diff nelle aree di test da eseguire (test mirato chirurgico); senza mappa diretta: area più vicina + guardie.
+- Il profilo si registra (file più lenti + data ultima misura); si rifà quando la suite cresce molto e a ogni release major.
 
 ---
 
 ## 10. Protocollo QA e integrazione
 
-1. Fine onda: l'orchestratore esegue i gate della Sezione 9.
+1. Fine step/onda: l'orchestratore esegue i gate della Sezione 9.
 2. Fallimenti: prima il fix minimo nel workstream colpevole; poi, se ambiguo, agente `debugger`/`team-qa`.
 3. Snapshot: rigenerare solo quelli attesi (`npx vitest run <test> -u`) e rivedere il diff.
 4. CRLF: se compaiono modifiche solo di fine riga, `git checkout -- app/src/__tests__/__snapshots__`.
-5. Gate verde → commit atomico dell'onda con messaggio convenzionale.
-6. Push solo a fine fase o a fine onda concordata, mai da dentro un workstream.
+5. Gate verde → commit atomico dello step/onda con messaggio convenzionale.
+6. Push solo a fine fase (Step 3 e Step 8) o a fine step concordata, mai da dentro un workstream.
+
+**Budget dei comandi (onda normale)**
+- Test mirati: illimitati (solo aree toccate; è il ciclo veloce).
+- Suite completa + analisi: 1 (+1 solo se serve un fix al gate, massimo 2), con output compatto e log su file.
+- Performance: 0; 1, da sola, solo se l'onda tocca le prestazioni.
+- Foto/snapshot: 0; 1 update + 1 verifica solo se l'aspetto cambia.
+- Prove manuali/device: 0; per ondata/release.
+- Review: 1, sul diff, dentro il gate.
+
+**Stop rule**
+- Massimo 2 tentativi di fix in totale nella sessione; dal terzo entra il debugger (causa radice, fix minimo, test di regressione).
+- Dopo ogni fix: mirati → suite una volta → si chiude.
+- Vietato: saltare i test (`skip`), disattivarli, alzare soglie, modificarli per farli passare senza l'ok dell'orchestratore.
+- Fast-path non-codice: un blocco che tocca solo documenti/commenti/testi non compilati non esegue analisi né suite; si chiude quando i documenti sono a posto e nessun file di codice è cambiato. Il gate si riapre appena entra codice.
 
 Commit previsti:
-- `chore(deps): allinea package-lock`
-- `feat(ui): rifattorizza shell, toolbox, color picker, proprietà, griglia, anteprima` (fase 1, o suddiviso per W)
-- Fase 2: un commit per onda (`feat(ui): ...`, `feat(export): ...`).
+- `chore(deps): allinea package-lock` `[già fatto: 57d4df8]`
+- Step 1 `[fatto]`: `feat(ui): color picker, toolbox collassabile, griglia 12 colonne e anteprima export` (`0edf3dd`)
+- Step 2: `feat(ui): shell con toolbar orizzontale e proprietà grafiche`
+- Step 4: `feat(ui): design system interno e onboarding con checklist`
+- Step 5: `feat(ui): chrome scuro, livelli avanzati, format painter, export pack, font fallback e blocchi Outlook`
+- Step 6: `feat: versioni progetto, pre-flight e guardrail export`
+- Step 7: `feat: gestione progetti, simulatore Outlook e budget Gmail`
+- Step 8: commit di fix/regressioni solo se necessari.
+- Step 10: `docs: changelog e chiusura refactoring`
 
 ---
 
 ## 11. Checklist manuali
+
+### Regole UI/UX trasversali (tutte le ondate)
+
+- Il colore non è l'unico segnale di uno stato: aggiungere sempre icona/etichetta/testo (accessibilità daltonismo).
+- Non riutilizzare la stessa tinta per due concetti diversi in moduli diversi (collisione di significato).
+- Le animazioni rispettano "ridotto movimento" (`prefers-reduced-motion`); nessuna informazione veicolata solo dal movimento.
+- Icone della stessa famiglia e spessore; niente emoji-icona.
+- Numeri variabili (contatori, percentuale zoom) con larghezza fissa (`font-variant-numeric: tabular-nums`).
+- Spazio/larghezza riservati per testi variabili, così il layout non salta.
+- Ogni token definito deve avere un consumatore; niente ombre/elevazioni duplicate a mano.
+- Controlli sempre a tema (niente default del browser fuori paletto).
+- Controlli globali (preferenze vista) sincronizzati tramite lo store centrale, non a mano.
+- Hook di test/diagnostica dietro flag di debug, mai attivi in produzione.
+- Snapshot/foto: aggiornare solo per cambi d'aspetto previsti, mai "perché tanto il test falliva".
 
 ### Fase 1
 
@@ -501,18 +604,22 @@ Accettate il 2026-12-14. Scartate: PR-04, PR-06, PR-07, PR-08, PR-15.
 
 | Rischio | Prob. | Mitigazione |
 |---|---|---|
-| Conflitti di file tra agenti | Media | Ondate + matrice Sezione 6.3 |
+| Conflitti di file tra agenti | Media | Step + matrice Sezione 6.3 |
 | Snapshot/CI rossi per default cambiati | Alta | Aggiornamento mirato in W5, review QA |
 | Hex nei CSS (policy-check) | Media | Colori solo inline/TSX come dati; chrome a token |
 | jsdom senza canvas 2D | Alta | Guardie `getContext` null + test puri |
 | Layout stretto rotto dalla toolbar | Media | Toolbar overlay sopra canvas <1024 px |
 | Drag toolbar impreciso con pan/zoom | Media | Coordinate via `CanvasDropContext` + test |
 | Export bloccato troppo aggressivo | Media | Blocco solo con `safeOutlook` ed errori |
-| W7 tocca molti componenti | Media | W7 da solo, prima delle altre |
+| W7 tocca molti componenti | Media | W7 da solo sui suoi file, prima delle altre; in parallelo solo con W11 che non condivide file |
 | Versioni progetto: crescita storage | Bassa | Max 10 + pulizia |
 | Export pack senza ZIP lib | Bassa | HTML self-contained + .eml + README |
 | Dark mode non forzabile ovunque | Media | Best effort + matrice client |
 | Golden export cambiano per font stack | Media | Diff rivisto e aggiornamento intenzionale |
+| Perdita dati su storage/migrazioni (W12, W15) | Bassa | Protocollo lavori a rischio (Sez. 5): test prima, prova non-perdita, gate doppio |
+| Test instabile (flake) | Media | Fermare la linea, correggere il determinismo, mai disattivare (Sez. 9) |
+| Soglie performance alzate per far passare | Bassa | Mai alzare la soglia; profilo e fix (Sez. 9) |
+| Review superficiale su file interi | Media | Review sul diff con checklist (Sez. 9) |
 
 ---
 
@@ -533,5 +640,9 @@ Accettate il 2026-12-14. Scartate: PR-04, PR-06, PR-07, PR-08, PR-15.
 | 2026-12-14 | 15 decisioni chiuse |
 | 2026-12-14 | 15/20 proposte accettate; 5 scartate |
 | 2026-12-14 | Master riscritto in root con ondate parallele |
-| — | Esecuzione fase 1 (da avviare) |
-| — | Esecuzione fase 2 (da avviare) |
+| 2026-12-14 | Integrate regole da DEBUG_CHECKLIST.md e BEST_PRACTICES.md (punti 2, 3, 4, 5, 7): scrittura codice, lavori a rischio, gate, suite test, UI/UX |
+| 2026-12-14 | Step 1 completato (W2, W3, W5, W6): 433 test verdi, gate verdi, commit `0edf3dd`; guard aggiornato con eccezioni compiler (W6/W14/W16) |
+| 2026-12-14 | Roadmap riorganizzata in 10 step paralleli; matrice file contesi aggiornata (W11 in catena `App.tsx`) |
+| — | Esecuzione fase 1 (in corso: Step 2–3 da eseguire) |
+| — | Esecuzione fase 2 (da avviare: Step 4–10) |
+| — | Pausa utente a fine Fase 1 (dopo Step 3) |
