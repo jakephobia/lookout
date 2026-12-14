@@ -1,5 +1,42 @@
 # LOOKOUT — Changelog
 
+## [Unreleased] — 2026-12-14
+
+### 🎨 Nuova interfaccia
+- Interfaccia più pulita: rimossi il pannello destro e la mini barra strumenti.
+- Toolbar e topbar organizzate a gruppi, con le azioni principali sempre a destra.
+- Pannello sinistro più largo e leggibile.
+- Tema chiaro unico: niente più modalità scura.
+- Nuove icone SVG al posto delle vecchie emoji.
+
+### ✏️ Editor
+- Toolbox a categorie collassabili, per trovare gli elementi più in fretta.
+- ColorPicker completo per scegliere i colori con più precisione.
+- Controlli grafici con etichette semplici.
+- Griglia a 12 colonne e righe orizzontali ogni 20 px, con aggancio automatico e guide.
+- Lo zoom scala l'intera pagina; aggiunta la maniglia per regolare l'altezza della pagina.
+- Livelli avanzati per gestire l'ordine degli elementi.
+- Format painter per copiare lo stile da un elemento all'altro.
+
+### 📤 Export ed email
+- Anteprima migliorata con simulazione Desktop, Mobile e Outlook.
+- Controllo Outlook-safe con messaggi semplici: avvisa solo sugli errori reali.
+- Pre-flight prima dell'invio: controllo di testi alternativi, link, contrasto, immagini e dimensione.
+- Budget Gmail per sapere quanto pesa l'email.
+- Pacchetto export completo: HTML autonomo, file `.eml` e README di istruzioni.
+- Font di riserva compatibili con Outlook e blocchi già pronti per Outlook.
+- Tema chiaro forzato nell'email esportata.
+
+### 📁 Progetti
+- Autosave con indicazione "Salvato alle HH:MM".
+- Ultime 10 versioni del progetto, con ripristino immediato.
+- Gestione progetti migliorata: ricerca, tag, duplica, rinomina, elimina, importa e scarica.
+- Onboarding in 3 passi per muovere i primi passi nell'editor.
+
+### 🔧 Miglioramenti vari e affidabilità
+- Migrazioni dello storage più sicure, per non perdere i progetti esistenti.
+- Test aggiornati per coprire le nuove funzioni.
+
 ## [Unreleased] — 2026-12-11
 
 ### 🎨 Refactor UI/UX (Fasi 1–3 del piano)

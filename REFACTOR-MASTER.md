@@ -2,7 +2,7 @@
 
 > Documento unico di orchestrazione per il refactoring dell'editor LOOKOUT.
 > Riscritto il 2026-12-14 con roadmap di implementazione a 10 step pensata per massimizzare la parallelizzazione agentica. Sostituisce `DOCS/REFACTOR-MASTER.md` (rimosso) e, per la parte editor UI, `DOCS/PIANO-RIFATTURA-UI.md` (resta come storico).
-> Stato esecuzione: **Step 1–6 completati** (`0edf3dd`, `c9dee31`, `8469116`, `26a5f9d`, `11c9bb8`; Fase 1 pushata in `80c7910`). **Step 7 in corso** in parallelo: W15 (gestione progetti), W18 (simulatore Outlook), W19 (budget Gmail). Poi Step 8 QA finale + push, Step 9 verifica, Step 10 rilascio. Test minimali negli step (D25), suite completa solo allo Step 8.
+> Stato esecuzione: **Step 1–8 completati** (`0edf3dd`, `c9dee31`, `8469116`, `26a5f9d`, `11c9bb8`, `cdd9d30`; Fase 1 pushata in `80c7910`). **Step 9** verifica visiva/Playwright in corso; **Step 10** changelog aggiornato. QA Fase 2: 52 file / 617 test verdi, build e gate tutti verdi. Push finale su `origin/master` dopo la verifica visiva.
 
 ---
 
@@ -15,11 +15,11 @@
 | Branch | `master` (tracking `origin/master`) |
 | Remote | `https://github.com/jakephobia/lookout.git` |
 | Dev server | **http://localhost:5187** (5173 occupata da altra app) |
-| Baseline | 34 file di test, **370 test verdi**; dopo Step 1: 38 file di test, **433 test verdi**; typecheck/lint/build/gate CI OK |
+| Baseline | 34 file di test, **370 test verdi**; dopo Step 1: 38 file / 433 test; dopo Step 8 (QA Fase 2): **52 file / 617 test verdi**; typecheck/lint/build/gate CI OK |
 | Node/npm | Ambiente locale attuale: Node v22.23.5 / npm 10.9.4 (baseline originale: v26.12.1 / 11.20.0) |
 | Debito noto | `app/package-lock.json` disallineato: **risolto** nel commit `57d4df8` |
 | Fasi | Fase 1 = 9 richieste + 6 aggiunte seconda tornata (W1–W6, W20); Fase 2 = 15 proposte accettate (W7–W19) |
-| Roadmap | **10 step** paralleli (Step 1–6 fatti, Fase 1 pushata; Step 7 in corso) |
+| Roadmap | **10 step** paralleli (Step 1–8 fatti; Step 9 verifica in corso; Step 10 changelog fatto; push finale atteso) |
 | Orchestrazione | Agenti sugli **stessi modelli del CTO** (scelti in CTO, nessun override Muse); revisione e gate all'orchestratore |
 
 ---
@@ -134,6 +134,17 @@ Rendere l'editor più rapido, coerente e adatto a chi non è tecnico, con un out
 - Controlli D25: typecheck, lint, tokens, policy verdi; test mirati storage/versioni/preflight/export/page-settings/state-contract/App-shell verdi; golden export aggiornati intenzionalmente. Committato.
 - Pausa utente prima dello Step 7 (W15 + W18 + W19).
 - Step 7 avviato: W15 + W18 + W19 in parallelo.
+
+**Stato Step 7 (completato — commit `cdd9d30`):**
+- W15: modal "Apri progetto" (ricerca, tag, duplica, rinomina, elimina con conferma, import/download), niente dropdown progetto in header, migrazione tag sicura e senza perdita dati.
+- W18: simulazione "Outlook Desktop" approssimata con disclaimer, avvisi coerenti col validator, fallback immagini, export reale invariato.
+- W19: budget Gmail (~102 KB) con contatore HTML/immagini, suggerimenti, solo avvisi non bloccanti, peso asset da `blob.size`.
+- Controlli D25: typecheck, lint, tokens, policy verdi; test mirati verdi; committato.
+
+**Stato Step 8 (QA Fase 2 — completato):**
+- Suite completa unica: **52 file, 617 test verdi**; build OK; tokens, policy, guard, size, audit prod OK; nessun fix richiesto.
+- Step 9 avviato: verifica visiva/Playwright su :5187 (checklist Sezione 11) in parallelo allo Step 10 (changelog).
+- Step 10: voce 2026-12-14 aggiunta in `CHANGELOG.md` (contenuto Fase 1 + Fase 2, nulla di esistente rimosso).
 
 ---
 
@@ -267,10 +278,10 @@ Ogni brief di workstream include queste regole; non vanno ripetute diversamente.
 | **4** | Fase 2 | **W7** Icone + design system · **W11** Onboarding + checklist · **W16** Font fallback (anticipato, 3) | Step 3 | W7: componenti/DS/`ui.css`; W11: `App.tsx` + `Onboarding.tsx` + storage checklist; W16: `compiler/cssRules.ts` + golden; nessun overlap | **FATTO** — gate verdi (42 file, 514 test), commit `8469116` |
 | **5** | Fase 2 | **W9** Topbar/tema chiaro · **W8** Livelli · **W10** Format painter · **W13** Export pack · **W17** Blocchi Outlook-safe · **W21** Pulizia emoji-icona · **D24** pannello laterale (7) | Step 4 (W7, W11, W16) | File disgiunti; W9 unico proprietario di `App.tsx`/`Topbar`/`main.css`/`design-tokens.css`; W17 crea test nuovi, non tocca i golden W16; W21 solo componenti residui | **FATTO** — controlli minimi verdi, commit `26a5f9d` |
 | **6** | Fase 2 | **W12** Autosave/versioni · **W14** Pre-flight/guardrail (2) | Step 5 (W9, W13) e Step 4 (W7, W11) | W12: storage/`App.tsx`/`Topbar`; W14: export/`preflight`/`htmlBuilder`/`PageSettingsPanel`; disgiunti | **FATTO** — controlli D25 verdi, commit `11c9bb8` |
-| **7** | Fase 2 | **W15** Gestione progetti · **W18** Simulatore Outlook · **W19** Budget Gmail (3) | Step 6 (W12, W14) | W15: storage/`App.tsx`; W18: `ExportPreviewModal`; W19: `preflight`/`ExportPanel`/asset; W19 non tocca `storage/types.ts` (peso da `blob.size`) | gate → commit `feat: gestione progetti, simulatore Outlook e budget Gmail` |
-| **8** | Fase 2 QA | Orchestratore + fix mirati con agenti | Step 4–7 | Tutti i test/snapshot | Suite completa (2× se ci sono fix), review diff, gate Sezione 9, commit fix, **push `master`** |
-| **9** | Verifica finale | Team UI/QA (Playwright/visual su :5187, se disponibile) + orchestratore | Step 8 | Solo lettura/test; fix minimi solo se documentati | Checklist Sezione 11, `rtk npm run test:e2e` opzionale su Windows, verifica 1280×720 e 1024 px, esito documentato |
-| **10** | Rilascio | Orchestratore (+ `changelog-generator`) | Step 9 | Solo docs/changelog/registro | Changelog utente, registro aggiornato, tag/push finale, riepilogo all'utente |
+| **7** | Fase 2 | **W15** Gestione progetti · **W18** Simulatore Outlook · **W19** Budget Gmail (3) | Step 6 (W12, W14) | W15: storage/`App.tsx`; W18: `ExportPreviewModal`; W19: `preflight`/`ExportPanel`/asset; W19 non tocca `storage/types.ts` (peso da `blob.size`) | **FATTO** — controlli D25 verdi, commit `cdd9d30` |
+| **8** | Fase 2 QA | Orchestratore + fix mirati con agenti | Step 4–7 | Tutti i test/snapshot | **FATTO** — 52 file / 617 test, build e gate verdi, zero fix; push dopo Step 9 |
+| **9** | Verifica finale | Team UI/QA (Playwright/visual su :5187) + orchestratore | Step 8 | Solo lettura/test; fix minimi solo se documentati | In corso: checklist Sezione 11 su 1280×720 e 1024×768, `test:e2e` opzionale |
+| **10** | Rilascio | Orchestratore (+ `changelog-generator`) | Step 9 | Solo docs/changelog/registro | Changelog fatto; registro aggiornato, push finale e riepilogo all'utente |
 
 ### 6.2 Perché questa sequenza
 
@@ -787,6 +798,8 @@ Accettate il 2026-12-14. Scartate: PR-04, PR-06, PR-07, PR-08, PR-15.
 | 2026-12-14 | Step 5 completato (W9 bis, W8, W10, W13, W17, W21, D24): commit `26a5f9d`; controlli D25 verdi. Step 6 avviato (W12 + W14 in parallelo) |
 | 2026-12-14 | Step 6 completato (W12, W14): commit `11c9bb8`; controlli D25 verdi. Pausa utente prima dello Step 7 |
 | 2026-12-14 | Step 7 avviato: W15 (gestione progetti), W18 (simulatore Outlook), W19 (budget Gmail) in parallelo |
+| 2026-12-14 | Step 7 completato (W15, W18, W19): commit `cdd9d30`; controlli D25 verdi |
+| 2026-12-14 | Step 8 QA Fase 2: 52 file / 617 test verdi, build/tokens/policy/guard/size/audit OK; Step 10 changelog 2026-12-14 aggiunto; Step 9 verifica visiva avviata |
 | — | Esecuzione fase 1 (in corso: Step 2–3 da eseguire) |
 | — | Esecuzione fase 2 (da avviare: Step 4–10) |
 | — | Pausa utente a fine Fase 1 (dopo Step 3) |
