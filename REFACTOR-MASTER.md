@@ -2,7 +2,7 @@
 
 > Documento unico di orchestrazione per il refactoring dell'editor LOOKOUT.
 > Riscritto il 2026-12-14 con roadmap di implementazione a 10 step pensata per massimizzare la parallelizzazione agentica. Sostituisce `DOCS/REFACTOR-MASTER.md` (rimosso) e, per la parte editor UI, `DOCS/PIANO-RIFATTURA-UI.md` (resta come storico).
-> Stato esecuzione: **Step 1 completato** (commit `0edf3dd`). **Step 2 quasi chiuso**: W1 (shell/Topbar, senza mini barra strumenti), W4 (etichette D17) e W20 (zoom scalato, altezza pagina, griglia orizzontale con snap) sono in revisione finale; mancano gate completi, review e commit dello Step 2. Step 3–10 da eseguire. Pausa utente prevista a fine Fase 1 (dopo Step 3).
+> Stato esecuzione: **Step 1 completato** (commit `0edf3dd`). **Step 2 completato** (commit `c9dee31`): shell senza mini barra, etichette semplici, zoom scalato, altezza pagina e griglia orizzontale con snap; gate verdi e 491 test. Resta lo **Step 3** (QA integrazione Fase 1, gate completi, push). Poi pausa utente a fine Fase 1, come richiesto.
 
 ---
 
@@ -19,7 +19,7 @@
 | Node/npm | Ambiente locale attuale: Node v22.23.5 / npm 10.9.4 (baseline originale: v26.12.1 / 11.20.0) |
 | Debito noto | `app/package-lock.json` disallineato: **risolto** nel commit `57d4df8` |
 | Fasi | Fase 1 = 9 richieste + 6 aggiunte seconda tornata (W1–W6, W20); Fase 2 = 15 proposte accettate (W7–W19) |
-| Roadmap | **10 step** paralleli (Step 1 fatto; Step 2 in corso: W1 + W4 + W20); picco di 6 agenti nello Step 5 |
+| Roadmap | **10 step** paralleli (Step 1–2 fatti; Step 3 QA prossimo); picco di 6 agenti nello Step 5 |
 | Orchestrazione | Agenti sugli **stessi modelli del CTO** (scelti in CTO, nessun override Muse); revisione e gate all'orchestratore |
 
 ---
@@ -98,11 +98,11 @@ Rendere l'editor più rapido, coerente e adatto a chi non è tecnico, con un out
 - `view.snapEnabled` sostituisce il vecchio `snap`; `safeOutlook` è `true` anche nello stato iniziale.
 - Nota: il pre-commit hook esegue Prettier + ESLint + guard + policy + suite completa (`npm run test`), quindi un commit può durare 2–3 minuti.
 
-**Stato Step 2 (quasi chiuso):**
-- W1 (Shell/Topbar): inspector destro rimosso, azioni Anteprima/Impostazioni/Esporta a destra (D20), X sul pannello laterale (D21), **mini barra strumenti eliminata** (D16, dietrofront utente); controlli element solo nel pannello Proprietà. Non committato.
-- W4 (Proprietà/PageSettings): etichette in italiano semplice senza nomi tecnici né duplicati (D17). Non committato.
-- W20: zoom che scala canvas/pagina senza clipping (D18), maniglia altezza pagina con clamp sull'ultimo elemento e tastiera (D19), griglia con righe orizzontali a 20 px e snap Y (D22). Non committato.
-- Restano solo i gate completi, la review del diff e il commit dello Step 2 (non ancora eseguiti). La QA/push resta nello Step 3.
+**Stato Step 2 (completato — commit `c9dee31`):**
+- W1 (Shell/Topbar): inspector destro rimosso, azioni Anteprima/Impostazioni/Esporta a destra (D20), X sul pannello laterale (D21), **mini barra strumenti eliminata** (D16, dietrofront utente); controlli element solo nel pannello Proprietà.
+- W4 (Proprietà/PageSettings): etichette in italiano semplice senza nomi tecnici né duplicati (D17).
+- W20: zoom che scala canvas/pagina senza clipping (D18), maniglia altezza pagina con clamp sull'ultimo elemento e tastiera (D19), griglia con righe orizzontali a 20 px e snap Y (D22).
+- Gate eseguiti: typecheck, lint, 40 file / **491 test**, build, tokens, policy, guard, size, audit: tutti verdi. Diff revisionato e committato. La QA/push finale di Fase 1 resta nello Step 3.
 
 ---
 
@@ -735,6 +735,7 @@ Accettate il 2026-12-14. Scartate: PR-04, PR-06, PR-07, PR-08, PR-15.
 | 2026-12-14 | Seconda tornata richieste utente integrate (D16–D21, W20): toolbar solo Seleziona, etichette semplici, zoom scalato con pagina, maniglia altezza pagina, azioni header a destra, X sul pannello; Step 2 ampliato a W1+W4+W20 |
 | 2026-12-14 | Step 2: W1 e W4 implementati dagli agenti (non committati) e da riallineare a D16–D21; W20 da avviare |
 | 2026-12-14 | Dietrofront mini barra: rimossa del tutto (D16 aggiornata); controlli solo nel pannello Proprietà. Aggiunta griglia orizzontale a 20 px con snap Y (D22, W20) |
+| 2026-12-14 | Step 2 completato (W1, W4, W20): commit `c9dee31`; gate verdi (40 file, 491 test, build, tokens, policy, guard, size, audit). Prossimo Step 3: QA Fase 1 + push |
 | — | Esecuzione fase 1 (in corso: Step 2–3 da eseguire) |
 | — | Esecuzione fase 2 (da avviare: Step 4–10) |
 | — | Pausa utente a fine Fase 1 (dopo Step 3) |
