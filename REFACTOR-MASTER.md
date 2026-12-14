@@ -846,3 +846,14 @@ Obiettivo: nessuna eccezione visiva non motivata tra controlli dello stesso tipo
 - Header/footer di pannelli e modal con padding coerenti; etichette con stessa gerarchia tipografica.
 - Numeri variabili con `tabular-nums`; tutti i controlli solo tema chiaro (D23).
 - Verifica con Playwright: misurare le altezze computed dei gruppi di controlli (topbar, drawer Proprietà, righe Livelli, footer modal export) e correggere le differenze; screenshot a 1280×720 e 1024×768.
+
+---
+
+## 18. Resize libero per singolo elemento (richiesta utente 2026-12-14)
+
+- Aggiungere un'opzione per elemento **"Blocca proporzioni"** (default attivo per compatibilità, disattivabile) nelle impostazioni dell'elemento (pannello Proprietà, scheda Layout), con checkbox/switch accessibile e aggiornamento via store (undo incluso).
+- Con opzione attiva: il resize da angoli mantiene le proporzioni (comportamento attuale).
+- Con opzione disattivata: si può modificare solo larghezza o solo altezza (anche da angoli e maniglie laterali) senza vincolo di proporzioni; i campi Larghezza/Altezza restano indipendenti.
+- Persistenza nel modello elemento (`lockAspectRatio`/`preserveAspectRatio` opzionale, default true per elementi esistenti), nessuna migrazione distruttiva; escluso dal format painter (non è stile tipografico/colore/bordo).
+- Il Transformer Konva usa `keepRatio` coerente con l'elemento selezionato (selezione singola usa il flag; selezione multipla: vincolo attivo solo se tutte le selezionate lo hanno attivo, altrimenti libero).
+- Test minimi: typecheck + test mirato su store/transformer se necessario; verifica Playwright: con lock attivo angolo mantiene ratio; con lock disattivo si cambia solo larghezza o solo altezza.
