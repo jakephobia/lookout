@@ -2,7 +2,7 @@
 
 > Documento unico di orchestrazione per il refactoring dell'editor LOOKOUT.
 > Riscritto il 2026-12-14 con roadmap di implementazione a 10 step pensata per massimizzare la parallelizzazione agentica. Sostituisce `DOCS/REFACTOR-MASTER.md` (rimosso) e, per la parte editor UI, `DOCS/PIANO-RIFATTURA-UI.md` (resta come storico).
-> Stato esecuzione: **Step 1–8 completati** (`0edf3dd`, `c9dee31`, `8469116`, `26a5f9d`, `11c9bb8`, `cdd9d30`; Fase 1 pushata in `80c7910`). **Step 9** verifica visiva/Playwright in corso; **Step 10** changelog aggiornato. QA Fase 2: 52 file / 617 test verdi, build e gate tutti verdi. Push finale su `origin/master` dopo la verifica visiva.
+> Stato esecuzione: **Step 1–10 completati** (`0edf3dd`, `c9dee31`, `8469116`, `26a5f9d`, `11c9bb8`, `cdd9d30`, fix/dedupe/refinement `73b87fe`; Fase 1 pushata in `80c7910`). QA finale: **52 file / 628 test verdi**, build e gate tutti verdi. Fix post-verifica Step 9, deduplica UI (sez. 16), uniformità grafica (sez. 17) e resize libero per elemento (sez. 18) completati. Push finale su `origin/master`; prossimi: 5 prove export/Outlook (sez. 19).
 
 ---
 
@@ -15,11 +15,11 @@
 | Branch | `master` (tracking `origin/master`) |
 | Remote | `https://github.com/jakephobia/lookout.git` |
 | Dev server | **http://localhost:5187** (5173 occupata da altra app) |
-| Baseline | 34 file di test, **370 test verdi**; dopo Step 1: 38 file / 433 test; dopo Step 8 (QA Fase 2): **52 file / 617 test verdi**; typecheck/lint/build/gate CI OK |
+| Baseline | 34 file di test, **370 test verdi**; dopo Step 1: 38 file / 433 test; dopo Step 8: 52 file / 617 test; **QA finale chiusura: 52 file / 628 test verdi**; typecheck/lint/build/gate CI OK |
 | Node/npm | Ambiente locale attuale: Node v22.23.5 / npm 10.9.4 (baseline originale: v26.12.1 / 11.20.0) |
 | Debito noto | `app/package-lock.json` disallineato: **risolto** nel commit `57d4df8` |
 | Fasi | Fase 1 = 9 richieste + 6 aggiunte seconda tornata (W1–W6, W20); Fase 2 = 15 proposte accettate (W7–W19) |
-| Roadmap | **10 step** paralleli (Step 1–8 fatti; Step 9 verifica in corso; Step 10 changelog fatto; push finale atteso) |
+| Roadmap | **10 step completati**; fix post-Step 9, deduplica, uniformità e resize libero inclusi; in avvio le 5 prove export/Outlook (sez. 19) |
 | Orchestrazione | Agenti sugli **stessi modelli del CTO** (scelti in CTO, nessun override Muse); revisione e gate all'orchestratore |
 
 ---
@@ -285,8 +285,8 @@ Ogni brief di workstream include queste regole; non vanno ripetute diversamente.
 | **6** | Fase 2 | **W12** Autosave/versioni · **W14** Pre-flight/guardrail (2) | Step 5 (W9, W13) e Step 4 (W7, W11) | W12: storage/`App.tsx`/`Topbar`; W14: export/`preflight`/`htmlBuilder`/`PageSettingsPanel`; disgiunti | **FATTO** — controlli D25 verdi, commit `11c9bb8` |
 | **7** | Fase 2 | **W15** Gestione progetti · **W18** Simulatore Outlook · **W19** Budget Gmail (3) | Step 6 (W12, W14) | W15: storage/`App.tsx`; W18: `ExportPreviewModal`; W19: `preflight`/`ExportPanel`/asset; W19 non tocca `storage/types.ts` (peso da `blob.size`) | **FATTO** — controlli D25 verdi, commit `cdd9d30` |
 | **8** | Fase 2 QA | Orchestratore + fix mirati con agenti | Step 4–7 | Tutti i test/snapshot | **FATTO** — 52 file / 617 test, build e gate verdi, zero fix; push dopo Step 9 |
-| **9** | Verifica finale | Team UI/QA (Playwright/visual su :5187) + orchestratore | Step 8 | Solo lettura/test; fix minimi solo se documentati | In corso: checklist Sezione 11 su 1280×720 e 1024×768, `test:e2e` opzionale |
-| **10** | Rilascio | Orchestratore (+ `changelog-generator`) | Step 9 | Solo docs/changelog/registro | Changelog fatto; registro aggiornato, push finale e riepilogo all'utente |
+| **9** | Verifica finale | Team UI/QA (Playwright/visual su :5187) + orchestratore | Step 8 | Solo lettura/test; fix minimi solo se documentati | **FATTO** — verifica + fix A/B/C + deduplica + uniformità + resize libero (commit `73b87fe`) |
+| **10** | Rilascio | Orchestratore (+ `changelog-generator`) | Step 9 | Solo docs/changelog/registro | **FATTO** — changelog 2026-12-14, registro aggiornato, push finale su `origin/master` |
 
 ### 6.2 Perché questa sequenza
 
@@ -805,6 +805,11 @@ Accettate il 2026-12-14. Scartate: PR-04, PR-06, PR-07, PR-08, PR-15.
 | 2026-12-14 | Step 7 avviato: W15 (gestione progetti), W18 (simulatore Outlook), W19 (budget Gmail) in parallelo |
 | 2026-12-14 | Step 7 completato (W15, W18, W19): commit `cdd9d30`; controlli D25 verdi |
 | 2026-12-14 | Step 8 QA Fase 2: 52 file / 617 test verdi, build/tokens/policy/guard/size/audit OK; Step 10 changelog 2026-12-14 aggiunto; Step 9 verifica visiva avviata |
+| 2026-12-14 | Step 9 verifica Playwright: trovati 5 difetti (salva nuovo no-op, layout 1024, budget Gmail nel modal, nomi livelli, zoom ≥140%); fixati con 3 agenti e verificati |
+| 2026-12-14 | Deduplica UI (sez. 16): header senza menu, solo icone + Gestisci progetti/Nuovo/Salva + Impostazioni mail/Anteprima ed esporta; versioni e gestione progetto nel modal; etichette chiare export; rimossi duplicati in Proprietà; elimina livello uniforme; flusso unico immagine via Asset; etichette griglia chiarite; ProjectBar rimosso |
+| 2026-12-14 | Uniformità grafica (sez. 17): token controllo xs/sm/md e misure allineate (topbar 28px, pannelli 32px, livelli 26px, footer 32px, checkbox 16px, dialog 32px) |
+| 2026-12-14 | Resize libero per elemento (sez. 18): checkbox "Blocca proporzioni" default ON, keepRatio Konva coerente, persistenza/undo |
+| 2026-12-14 | QA finale chiusura: typecheck/lint/lint puliti, 52 file / 628 test verdi, build/tokens/policy/guard/size/audit OK; commit `73b87fe`; push completo su `origin/master` |
 | — | Esecuzione fase 1 (in corso: Step 2–3 da eseguire) |
 | — | Esecuzione fase 2 (da avviare: Step 4–10) |
 | — | Pausa utente a fine Fase 1 (dopo Step 3) |
