@@ -84,6 +84,12 @@ const DESIGN_PROPS = new Set([
 ]);
 
 const EFFECTS_PROPS = new Set(['rotation', 'visible', 'locked']);
+const HIDDEN_UI_PROPS: Partial<
+  Record<TabId, ReadonlySet<keyof CanvasElement>>
+> = {
+  layout: new Set(['zIndex']),
+  effects: new Set(['visible', 'locked']),
+};
 const NUMERIC_PROPS = new Set([
   'width',
   'height',
@@ -318,6 +324,7 @@ const PROPERTY_LABELS: Partial<Record<keyof CanvasElement, string>> = {
   lineHeight: 'Interlinea',
   letterSpacing: 'Spaziatura lettere',
   fit: 'Adattamento immagine',
+  preserveAspectRatio: 'Blocca proporzioni',
 };
 
 function getPropertyLabel(property: keyof CanvasElement): string {
@@ -851,7 +858,11 @@ export function PropertiesPanel({ element }: PropertiesPanelProps) {
     if (!element) {
       return [];
     }
+    const hiddenProps = HIDDEN_UI_PROPS[activeTab];
     return byTab[activeTab].filter(mapping => {
+      if (hiddenProps?.has(mapping.elementProperty)) {
+        return false;
+      }
       if (!mapping.appliesTo) {
         return true;
       }
@@ -1127,19 +1138,44 @@ export function PropertiesPanel({ element }: PropertiesPanelProps) {
 
         {activeTab === 'layout' && (
           <>
-            {positionMappings.length > 0 && (
-              <InspectorSection
-                title="Posizione e dimensioni"
-                id="inspector-position"
-              >
-                {positionMappings.map(renderMappingRow)}
-              </InspectorSection>
-            )}
-            {positionMappings.length === 0 && (
-              <p style={NOTE_STYLE}>
-                Nessuna proprietà di posizione per questo elemento.
-              </p>
-            )}
+            <InspectorSection
+              title="Posizione e dimensioni"
+              id="inspector-position"
+            >
+              {positionMappings.length > 0 ? (
+                positionMappings.map(renderMappingRow)
+              ) : (
+                <p style={NOTE_STYLE}>
+                  Nessuna proprietà di posizione per questo elemento.
+                </p>
+              )}
+              <div style={ROW_STYLE}>
+                <label
+                  htmlFor="element-property-preserveAspectRatio"
+                  className="ui-field-label"
+                >
+                  {getPropertyLabel('preserveAspectRatio')}
+                </label>
+                <input
+                  id="element-property-preserveAspectRatio"
+                  data-testid="element-property-preserveAspectRatio"
+                  type="checkbox"
+                  aria-label={getPropertyLabel('preserveAspectRatio')}
+                  checked={element.preserveAspectRatio !== false}
+                  onChange={event =>
+                    updateElement(element.id, {
+                      preserveAspectRatio: event.target.checked,
+                    })
+                  }
+                  disabled={disabled}
+                  className="ui-checkbox"
+                />
+                <p style={NOTE_STYLE}>
+                  Se disattivo puoi cambiare solo la larghezza o solo
+                  l&apos;altezza.
+                </p>
+              </div>
+            </InspectorSection>
             {element.type === 'CONTAINER' && (
               <InspectorSection
                 title="Spaziatura interna"
@@ -1166,6 +1202,9 @@ export function PropertiesPanel({ element }: PropertiesPanelProps) {
                 Nessun effetto disponibile per questo elemento.
               </p>
             )}
+            <p style={NOTE_STYLE}>
+              Visibilità e blocco si gestiscono dal pannello Livelli.
+            </p>
           </>
         )}
 

@@ -46,6 +46,12 @@ export interface CanvasElement {
   opacity: number;
   locked: boolean;
   visible: boolean;
+  /**
+   * Mantiene le proporzioni durante il resize (default true).
+   * Campo opzionale: assente/undefined equivale a true per compatibilità
+   * con gli elementi esistenti.
+   */
+  preserveAspectRatio?: boolean;
   parentId?: string;
   content?: string;
   fontFamily?: string;

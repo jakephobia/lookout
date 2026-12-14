@@ -33,6 +33,8 @@ export function ZoomGridPill() {
 
   const zoomOut = () => setZoom(clampZoom(zoom - ZOOM_STEP));
   const zoomIn = () => setZoom(clampZoom(zoom + ZOOM_STEP));
+  const resetZoom = () => setZoom(1);
+  const atActualSize = Math.round(zoom * 100) === 100;
 
   return (
     <div
@@ -58,6 +60,13 @@ export function ZoomGridPill() {
         icon="plus"
         iconSize={PILL_ICON_SIZE}
         onClick={zoomIn}
+      />
+      <IconButton
+        label="Riporta zoom al 100%"
+        icon="refresh"
+        iconSize={PILL_ICON_SIZE}
+        onClick={resetZoom}
+        disabled={atActualSize}
       />
       <Button
         variant="ghost"

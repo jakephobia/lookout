@@ -451,7 +451,27 @@ describe('LayersPanel — livelli avanzati', () => {
       container,
       'container-1',
     ).querySelector<HTMLButtonElement>('[aria-label="Elimina livello"]');
-    expect(containerDelete?.disabled).toBe(true);
+    expect(containerDelete?.disabled).toBe(false);
+    act(() => {
+      containerDelete?.click();
+    });
+    expect(
+      useProjectStore.getState().elements.find(el => el.id === 'container-1'),
+    ).toBeUndefined();
+    expect(
+      useProjectStore.getState().elements.find(el => el.id === 'child-1')
+        ?.parentId,
+    ).toBeUndefined();
+    act(() => {
+      useProjectStore.getState().undo();
+    });
+    expect(
+      useProjectStore.getState().elements.find(el => el.id === 'container-1'),
+    ).toBeDefined();
+    expect(
+      useProjectStore.getState().elements.find(el => el.id === 'child-1')
+        ?.parentId,
+    ).toBe('container-1');
 
     const childDelete = rowById(
       container,

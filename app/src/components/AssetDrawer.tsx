@@ -593,7 +593,9 @@ export function AssetDrawer({
               return [item, ...previous];
             });
           } catch (uploadError) {
-            setError(toErrorMessage(uploadError, 'Errore durante l’upload.'));
+            setError(
+              toErrorMessage(uploadError, 'Errore durante il caricamento.'),
+            );
           }
         }
       } catch (repoError) {

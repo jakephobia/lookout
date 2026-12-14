@@ -22,8 +22,6 @@ import {
 import type { CanvasElement } from '../store/types';
 import { useProjectStore } from '../store/useProjectStore';
 import { DRAG_TYPE } from '../hooks/useElementDrag';
-import type { Asset } from '../storage/types';
-import { AssetUploader } from './AssetUploader';
 import { Button, Icon, type IconName } from './ui';
 
 const CATEGORY_CHEVRON_SIZE = 16;
@@ -164,32 +162,24 @@ function renderToolboxItemCard(
   );
 }
 
-function renderImageUploadItem(
+function renderAssetLibraryItem(
   item: ToolboxItem,
   activeId: string | null,
-  onImageUpload: (uploadItem: ToolboxItem) => void,
-  uploadingItemId: string | null,
+  onOpenAssetLibrary: (assetItem: ToolboxItem) => void,
 ) {
-  const isUploading = uploadingItemId === item.id;
-  const isActive = activeId === item.id;
-
   return (
     <Button
       key={item.id}
       variant="secondary"
       className="ui-upload-card"
-      data-active={isActive}
-      onClick={() => onImageUpload(item)}
-      disabled={isUploading}
-      aria-label={`Carica immagine per ${item.label}`}
+      data-active={activeId === item.id}
+      onClick={() => onOpenAssetLibrary(item)}
+      aria-label={`Apri libreria asset per ${item.label}`}
     >
       <span className="ui-upload-card__icon">
-        <Icon name="attach" />
+        <Icon name={getItemIconName(item.shapeType, item.type)} />
       </span>
       <span className="ui-upload-card__label">{item.label}</span>
-      {isUploading && (
-        <span className="ui-upload-card__status">Caricamento…</span>
-      )}
     </Button>
   );
 }
@@ -199,8 +189,7 @@ interface ToolboxCategoryProps {
   items: ToolboxItem[];
   onAdd: (item: ToolboxItem) => void;
   activeId: string | null;
-  onImageUpload?: (item: ToolboxItem) => void;
-  uploadingItemId?: string | null;
+  onOpenAssetLibrary: (item: ToolboxItem) => void;
 }
 
 function ToolboxCategory({
@@ -208,8 +197,7 @@ function ToolboxCategory({
   items,
   onAdd,
   activeId,
-  onImageUpload,
-  uploadingItemId,
+  onOpenAssetLibrary,
 }: ToolboxCategoryProps) {
   // D6: tutte le categorie sono chiuse di default.
   const [isOpen, setIsOpen] = useState<boolean>(false);
@@ -274,20 +262,13 @@ function ToolboxCategory({
           style={{ padding: '8px' }}
         >
           {items.map(item => {
-            // Gli elementi immagine (IMAGE) passano attraverso l'uploader asset
-            // invece di essere aggiunti direttamente: l'utente sceglie un file,
-            // l'asset viene dedup per hash e l'URL oggetto viene impostato su src.
+            // Gli elementi immagine aprono la libreria Asset: l'upload avviene
+            // lì (dedup per hash) e l'inserimento passa da assetId.
             if (
               item.type === 'IMAGE' &&
-              onImageUpload &&
               ['image', 'gif', 'svg'].includes(item.shapeType ?? '')
             ) {
-              return renderImageUploadItem(
-                item,
-                activeId,
-                onImageUpload,
-                uploadingItemId ?? null,
-              );
+              return renderAssetLibraryItem(item, activeId, onOpenAssetLibrary);
             }
             return renderToolboxItemCard(item, onAdd, activeId);
           })}
@@ -326,11 +307,15 @@ function nextBlockPosition(
   return { x, y: Math.round(lowestBottom + BLOCK_MARGIN) };
 }
 
-export function Toolbox({ onAdd }: { onAdd: (item: ToolboxItem) => void }) {
+interface ToolboxProps {
+  onAdd: (item: ToolboxItem) => void;
+  /** Apre la libreria Asset condivisa (upload + inserimento con assetId). */
+  onOpenAssetLibrary?: () => void;
+}
+
+export function Toolbox({ onAdd, onOpenAssetLibrary }: ToolboxProps) {
   const categories = toolboxCategories();
   const [activeId, setActiveId] = useState<string | null>(null);
-  const [uploadingItem, setUploadingItem] = useState<ToolboxItem | null>(null);
-  const [uploadError, setUploadError] = useState<string | null>(null);
 
   const handleAdd = useCallback(
     (item: ToolboxItem) => {
@@ -361,37 +346,17 @@ export function Toolbox({ onAdd }: { onAdd: (item: ToolboxItem) => void }) {
     [onAdd],
   );
 
-  const handleImageUpload = useCallback((item: ToolboxItem) => {
-    setActiveId(item.id);
-    setUploadingItem(item);
-    setUploadError(null);
-  }, []);
-
-  const handleAssetReady = useCallback(
-    (_asset: Asset, objectUrl: string) => {
-      if (!uploadingItem) {
+  const handleOpenAssetLibrary = useCallback(
+    (item: ToolboxItem) => {
+      setActiveId(item.id);
+      if (onOpenAssetLibrary) {
+        onOpenAssetLibrary();
         return;
       }
-      const itemWithSrc: ToolboxItem = {
-        ...uploadingItem,
-        defaults: { ...uploadingItem.defaults, src: objectUrl },
-      };
-      setActiveId(uploadingItem.id);
-      onAdd(itemWithSrc);
-      setUploadingItem(null);
-      setUploadError(null);
+      onAdd(item);
     },
-    [onAdd, uploadingItem],
+    [onAdd, onOpenAssetLibrary],
   );
-
-  const handleUploadError = useCallback((message: string) => {
-    setUploadError(message);
-  }, []);
-
-  const handleCancelUpload = useCallback(() => {
-    setUploadingItem(null);
-    setUploadError(null);
-  }, []);
 
   return (
     <aside
@@ -427,35 +392,10 @@ export function Toolbox({ onAdd }: { onAdd: (item: ToolboxItem) => void }) {
             items={items}
             onAdd={handleAdd}
             activeId={activeId}
-            onImageUpload={handleImageUpload}
-            uploadingItemId={uploadingItem?.id ?? null}
+            onOpenAssetLibrary={handleOpenAssetLibrary}
           />
         );
       })}
-      {uploadingItem && (
-        <AssetUploader
-          onAssetReady={handleAssetReady}
-          onUploadError={handleUploadError}
-          onCancel={handleCancelUpload}
-          label="Seleziona immagine"
-        />
-      )}
-      {uploadError && (
-        <p
-          role="alert"
-          style={{
-            margin: 0,
-            padding: 'var(--space-2)',
-            fontSize: 'var(--text-xs)',
-            color: 'var(--safe-red-text)',
-            backgroundColor: 'var(--safe-red-bg)',
-            border: '1px solid var(--safe-red)',
-            borderRadius: 'var(--radius-sm)',
-          }}
-        >
-          {uploadError}
-        </p>
-      )}
     </aside>
   );
 }

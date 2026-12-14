@@ -3,7 +3,7 @@
  * Pulsante flottante di aiuto in basso a sinistra e popover non modale con
  * l'elenco delle scorciatoie da tastiera realmente attive.
  *
- * Fonte di verità: components/ShortcutListener.tsx (Ctrl+Z/Y/D, Canc, G, W, P)
+ * Fonte di verità: components/ShortcutListener.tsx (Ctrl+Z/Y/D, Canc, G, W)
  * e canvas/CanvasStage.tsx (Spazio per il pan). Le azioni copy/paste e
  * riordino livelli esistono nello store ma NON sono collegate a tastiera,
  * quindi non vengono elencate per non promettere comportamenti inesistenti.
@@ -35,7 +35,7 @@ const SHORTCUT_GROUPS: readonly ShortcutGroup[] = [
     items: [
       { label: 'Annulla', keys: ['Ctrl', 'Z'] },
       { label: 'Ripeti', keys: ['Ctrl', 'Y'] },
-      { label: 'Duplica selezione', keys: ['Ctrl', 'D'] },
+      { label: 'Duplica elemento', keys: ['Ctrl', 'D'] },
       { label: 'Elimina selezione', keys: ['Canc'] },
     ],
   },
@@ -44,7 +44,6 @@ const SHORTCUT_GROUPS: readonly ShortcutGroup[] = [
     items: [
       { label: 'Mostra o nascondi griglia', keys: ['G'] },
       { label: 'Mostra o nascondi wireframe', keys: ['W'] },
-      { label: 'Attiva o disattiva anteprima', keys: ['P'] },
       { label: 'Sposta la vista', keys: ['Spazio'], hint: 'trascina' },
       { label: 'Chiudi pannelli e dialoghi', keys: ['Esc'] },
     ],

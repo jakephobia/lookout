@@ -27,12 +27,13 @@
 
 /* Pulsanti ------------------------------------------------------------- */
 .ui-button {
+  box-sizing: border-box;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: var(--space-2);
   border: var(--border-width-1) solid transparent;
-  border-radius: var(--radius-md);
+  border-radius: var(--control-radius);
   font: inherit;
   font-weight: var(--font-weight-semibold);
   line-height: 1.2;
@@ -44,12 +45,14 @@
 }
 
 .ui-button--sm {
-  padding: var(--space-1) var(--space-2);
+  height: var(--control-height-sm);
+  padding: 0 var(--space-2);
   font-size: var(--text-xs);
 }
 
 .ui-button--md {
-  padding: var(--space-2) var(--space-4);
+  height: var(--control-height-md);
+  padding: 0 var(--space-4);
   font-size: var(--text-sm);
 }
 
@@ -114,16 +117,19 @@
 
 /* Pulsanti icona ------------------------------------------------------- */
 .ui-icon-button {
+  box-sizing: border-box;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  min-width: var(--space-8);
-  min-height: var(--space-8);
+  width: var(--control-height-md);
+  height: var(--control-height-md);
+  min-width: var(--control-height-md);
+  min-height: var(--control-height-md);
   padding: 0;
   color: var(--color-primary-700);
   background-color: transparent;
   border: var(--border-width-1) solid transparent;
-  border-radius: var(--radius-sm);
+  border-radius: var(--control-radius);
   cursor: pointer;
   outline-offset: 2px;
   transition:
@@ -137,7 +143,6 @@
 .ui-icon-button--outline {
   background-color: var(--color-neutral-0);
   border-color: var(--color-primary-200);
-  border-radius: var(--radius-md);
 }
 
 .ui-icon-button--outline:hover:not(:disabled) {
@@ -167,20 +172,23 @@
   box-sizing: border-box;
   color: var(--color-primary-900);
   background-color: var(--color-neutral-0);
-  border: var(--border-width-1) solid var(--color-primary-300);
-  border-radius: var(--radius-md);
+  border: var(--border-width-1) solid var(--control-border-color);
+  border-radius: var(--control-radius);
   font: inherit;
+  line-height: 1.2;
   outline-offset: 2px;
   transition: var(--transition-border), var(--transition-bg);
 }
 
 .ui-input--sm {
-  padding: var(--space-1) var(--space-2);
+  height: var(--control-height-sm);
+  padding: 0 var(--space-2);
   font-size: var(--text-xs);
 }
 
 .ui-input--md {
-  padding: var(--space-1) var(--space-2);
+  height: var(--control-height-md);
+  padding: 0 var(--space-3);
   font-size: var(--text-sm);
 }
 
@@ -188,12 +196,16 @@
   width: 100%;
 }
 
+.ui-input[type='number'] {
+  font-variant-numeric: tabular-nums;
+}
+
 .ui-input:hover:not(:disabled) {
-  border-color: var(--color-primary-400);
+  border-color: var(--control-border-color-hover);
 }
 
 .ui-input:focus-visible {
-  border-color: var(--state-focus);
+  border-color: var(--control-focus-color);
 }
 
 .ui-input:disabled {
@@ -230,13 +242,16 @@
 }
 
 .ui-select {
+  box-sizing: border-box;
   width: auto;
-  padding: var(--space-1) var(--space-6) var(--space-1) var(--space-2);
+  height: var(--control-height-md);
+  padding: 0 var(--space-6) 0 var(--space-3);
   color: var(--color-primary-900);
   background-color: var(--color-neutral-0);
-  border: var(--border-width-1) solid var(--color-primary-300);
-  border-radius: var(--radius-md);
+  border: var(--border-width-1) solid var(--control-border-color);
+  border-radius: var(--control-radius);
   font: inherit;
+  line-height: 1.2;
   cursor: pointer;
   appearance: none;
   outline-offset: 2px;
@@ -244,10 +259,14 @@
 }
 
 .ui-select--sm {
+  height: var(--control-height-sm);
+  padding-left: var(--space-2);
   font-size: var(--text-xs);
 }
 
 .ui-select--md {
+  height: var(--control-height-md);
+  padding-left: var(--space-3);
   font-size: var(--text-sm);
 }
 
@@ -256,11 +275,11 @@
 }
 
 .ui-select:hover:not(:disabled) {
-  border-color: var(--color-primary-400);
+  border-color: var(--control-border-color-hover);
 }
 
 .ui-select:focus-visible {
-  border-color: var(--state-focus);
+  border-color: var(--control-focus-color);
 }
 
 .ui-select:disabled {
@@ -278,16 +297,25 @@
 
 /* Controllo segmentato ------------------------------------------------- */
 .ui-segmented {
+  box-sizing: border-box;
   display: inline-flex;
   align-items: stretch;
   overflow: hidden;
   background-color: var(--color-neutral-0);
   border: var(--border-width-1) solid var(--color-primary-200);
-  border-radius: var(--radius-lg);
+  border-radius: var(--control-radius);
 }
 
 .ui-segmented--full {
   width: 100%;
+}
+
+.ui-segmented--sm {
+  min-height: var(--control-height-sm);
+}
+
+.ui-segmented--md {
+  min-height: var(--control-height-md);
 }
 
 .ui-segmented button {
@@ -301,6 +329,7 @@
   border: none;
   font: inherit;
   font-weight: var(--font-weight-semibold);
+  line-height: 1.2;
   white-space: nowrap;
   cursor: pointer;
   outline-offset: -2px;
@@ -308,12 +337,14 @@
 }
 
 .ui-segmented--sm button {
-  padding: var(--space-1) var(--space-2);
+  min-height: calc(var(--control-height-sm) - var(--border-width-2));
+  padding: 0 var(--space-2);
   font-size: var(--text-xs);
 }
 
 .ui-segmented--md button {
-  padding: var(--space-1) var(--space-3);
+  min-height: calc(var(--control-height-md) - var(--border-width-2));
+  padding: 0 var(--space-3);
   font-size: var(--text-sm);
 }
 
@@ -340,7 +371,29 @@
 }
 
 .ui-segmented--tabs {
-  border-radius: var(--radius-md);
+  border-radius: var(--control-radius);
+}
+
+/* Nei pannelli i segmentati compatti seguono l'altezza dei campi */
+aside[aria-label^='Pannello Propriet'] .ui-segmented--sm {
+  min-height: var(--control-height-md);
+}
+
+aside[aria-label^='Pannello Propriet'] .ui-segmented--sm button {
+  min-height: calc(var(--control-height-md) - var(--border-width-2));
+}
+
+/* Barra superiore e pillola zoom: IconButton della stessa taglia dei bottoni */
+.lookout-topbar .ui-icon-button,
+.lookout-zoom-grid-pill .ui-icon-button {
+  width: var(--control-height-sm);
+  height: var(--control-height-sm);
+  min-width: var(--control-height-sm);
+  min-height: var(--control-height-sm);
+}
+
+.lookout-zoom-grid-pill .ui-icon-button {
+  border-radius: var(--radius-pill);
 }
 
 /* Slider --------------------------------------------------------------- */
@@ -386,10 +439,19 @@
 
 /* Piccoli controlli ---------------------------------------------------- */
 .ui-checkbox {
-  width: auto;
+  box-sizing: border-box;
+  flex-shrink: 0;
+  width: var(--control-checkbox-size);
+  height: var(--control-checkbox-size);
   margin: 0;
   accent-color: var(--color-accent-600);
+  cursor: pointer;
   outline-offset: 2px;
+}
+
+.ui-checkbox:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
 }
 
 .ui-swatch {
@@ -425,21 +487,39 @@
 }
 
 /* Livelli -------------------------------------------------------------- */
+.ui-layer-select,
+[data-layer-id] .ui-icon-button {
+  width: var(--layer-control-size);
+  height: var(--layer-control-size);
+  min-width: var(--layer-control-size);
+  min-height: var(--layer-control-size);
+  padding: 0;
+}
+
 .ui-layer-select {
   display: inline-flex;
   flex-shrink: 0;
   align-items: center;
   justify-content: center;
-  width: var(--space-8);
-  height: var(--space-8);
-  min-width: var(--space-8);
-  min-height: var(--space-8);
-  padding: 0;
   color: var(--color-neutral-0);
   background-color: var(--color-neutral-0);
-  border: var(--border-width-1) solid var(--color-primary-300);
-  border-radius: var(--radius-md);
+  border: var(--border-width-1) solid var(--control-border-color);
+  border-radius: var(--control-radius);
   cursor: pointer;
+}
+
+[data-layer-id] .ui-select {
+  height: var(--layer-control-size);
+  min-height: var(--layer-control-size);
+  padding-top: 0;
+  padding-bottom: 0;
+}
+
+.ui-layer-search .ui-icon-button {
+  width: var(--control-height-sm);
+  height: var(--control-height-sm);
+  min-width: var(--control-height-sm);
+  min-height: var(--control-height-sm);
 }
 
 .ui-layer-select[data-selected='true'] {
@@ -506,7 +586,7 @@
 
 /* Pillola zoom, griglia e aggancio ------------------------------------- */
 .ui-pill-button {
-  padding: var(--space-1) var(--space-2);
+  padding: 0 var(--space-2);
   color: var(--color-primary-700);
   background-color: transparent;
   border: var(--border-width-1) solid var(--color-primary-200);

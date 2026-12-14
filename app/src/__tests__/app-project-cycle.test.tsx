@@ -190,16 +190,16 @@ async function openProjectFromManager(
 ) {
   const openManagerButton = Array.from(
     container.querySelectorAll('button'),
-  ).find(button => button.textContent?.trim() === 'Apri progetto');
+  ).find(button => button.textContent?.trim() === 'Gestisci progetti');
   if (!openManagerButton) {
-    throw new Error('pulsante Apri progetto non trovato');
+    throw new Error('pulsante Gestisci progetti non trovato');
   }
   act(() => {
     (openManagerButton as HTMLButtonElement).click();
   });
   const dialog = container.querySelector('[role="dialog"][aria-modal="true"]');
   if (!dialog) {
-    throw new Error('modal Apri progetto non trovato');
+    throw new Error('modal gestione progetti non trovato');
   }
   const projectRow = Array.from(dialog.querySelectorAll('button')).find(
     button => button.textContent?.includes(projectName),
@@ -214,13 +214,13 @@ async function openProjectFromManager(
     '[role="dialog"][aria-modal="true"]',
   );
   if (!dialogAfterSelect) {
-    throw new Error('modal Apri progetto chiuso inaspettatamente');
+    throw new Error('modal gestione progetti chiuso inaspettatamente');
   }
   const openSelectedButton = Array.from(
     dialogAfterSelect.querySelectorAll('button'),
-  ).find(button => button.textContent?.trim() === 'Apri progetto');
+  ).find(button => button.textContent?.trim() === 'Apri selezionato');
   if (!openSelectedButton) {
-    throw new Error('pulsante Apri progetto selezionato non trovato');
+    throw new Error('pulsante Apri selezionato non trovato');
   }
   await act(async () => {
     (openSelectedButton as HTMLButtonElement).click();
@@ -228,15 +228,38 @@ async function openProjectFromManager(
   });
 }
 
+function openProjectManager(container: HTMLElement): HTMLElement {
+  const openManagerButton = Array.from(
+    container.querySelectorAll('button'),
+  ).find(button => button.textContent?.trim() === 'Gestisci progetti');
+  if (!openManagerButton) {
+    throw new Error('pulsante Gestisci progetti non trovato');
+  }
+  act(() => {
+    (openManagerButton as HTMLButtonElement).click();
+  });
+  const dialog = container.querySelector(
+    '[role="dialog"][aria-modal="true"]',
+  ) as HTMLElement | null;
+  if (!dialog) {
+    throw new Error('modal gestione progetti non trovato');
+  }
+  return dialog;
+}
+
 function typeRename(container: HTMLElement, value: string) {
   const input = container.querySelector(
-    'input#project-rename',
+    '#project-manager-name',
   ) as HTMLInputElement | null;
   if (!input) {
     throw new Error('input rinomina non trovato');
   }
   act(() => {
-    input.value = value;
+    const setter = Object.getOwnPropertyDescriptor(
+      window.HTMLInputElement.prototype,
+      'value',
+    )?.set;
+    setter?.call(input, value);
     input.dispatchEvent(new Event('input', { bubbles: true }));
   });
 }
@@ -393,8 +416,9 @@ describe('ciclo progetto (new/open/rename/delete/import)', () => {
       useProjectStore.getState().updateElement('proj-a-el', { x: 5 });
     });
 
-    typeRename(mountedContainer, 'Progetto Rinomato');
-    await clickButtonAsync(mountedContainer, 'Rinomina');
+    const dialog = openProjectManager(mountedContainer);
+    typeRename(dialog, 'Progetto Rinomato');
+    await clickButtonAsync(dialog, 'Rinomina');
 
     expect(mocks.saveProject).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -415,7 +439,8 @@ describe('ciclo progetto (new/open/rename/delete/import)', () => {
 
     await mountApp();
 
-    await clickButtonAsync(mountedContainer, 'Elimina');
+    const dialog = openProjectManager(mountedContainer);
+    await clickButtonAsync(dialog, 'Elimina');
 
     expect(mocks.deleteProject).toHaveBeenCalledWith('proj-a');
     const state = useProjectStore.getState();
@@ -433,6 +458,7 @@ describe('ciclo progetto (new/open/rename/delete/import)', () => {
 
     await mountApp();
 
+    openProjectManager(mountedContainer);
     await importFile(mountedContainer, file);
 
     await vi.waitFor(() =>
@@ -453,6 +479,7 @@ describe('ciclo progetto (new/open/rename/delete/import)', () => {
 
     await mountApp();
 
+    openProjectManager(mountedContainer);
     await importFile(mountedContainer, badFile);
 
     // Il FileReader è asincrono: attende che l'alert di errore sia montato.
@@ -463,6 +490,53 @@ describe('ciclo progetto (new/open/rename/delete/import)', () => {
     });
     expect(mocks.saveProject).not.toHaveBeenCalled();
     expect(useProjectStore.getState().currentProject).toBeNull();
+  });
+
+  it('salvare un nuovo progetto draft crea e persiste un Project reale', async () => {
+    mocks.listProjects.mockResolvedValue([]);
+
+    await mountApp();
+
+    act(() => {
+      clickButton(mountedContainer, 'Nuovo');
+    });
+    expect(useProjectStore.getState().currentProject).toBeNull();
+
+    act(() => {
+      useProjectStore.getState().addElement(makeElement('el-draft'));
+    });
+    await clickButtonAsync(mountedContainer, 'Salva');
+
+    expect(mocks.saveProject).toHaveBeenCalledWith(
+      expect.objectContaining({
+        id: expect.any(String),
+        name: 'Progetto senza titolo',
+        tag: '',
+        data: expect.objectContaining({
+          elements: expect.arrayContaining([
+            expect.objectContaining({ id: 'el-draft' }),
+          ]),
+          assets: [],
+          presets: [],
+        }),
+        createdAt: expect.any(String),
+        updatedAt: expect.any(String),
+      }),
+    );
+    const state = useProjectStore.getState();
+    expect(state.currentProject).not.toBeNull();
+    expect(state.currentProject?.name).toBe('Progetto senza titolo');
+    expect(state.dirty).toBe(false);
+    expect(
+      mountedContainer.querySelector('[data-testid="autosave-status"]')
+        ?.textContent,
+    ).toMatch(/^Salvato alle \d{2}:\d{2}$/);
+
+    await clickButtonAsync(mountedContainer, 'Gestisci progetti');
+    const dialog = mountedContainer.querySelector(
+      '[role="dialog"][aria-modal="true"]',
+    );
+    expect(dialog?.textContent).toContain('Progetto senza titolo');
   });
 
   it('salvare dopo una modifica pulisce dirty', async () => {

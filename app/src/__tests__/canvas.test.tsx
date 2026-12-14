@@ -2,7 +2,11 @@ import React, { act } from 'react';
 import ReactDOM from 'react-dom/client';
 import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest';
 import { useProjectStore } from '../store/useProjectStore';
-import { CanvasLayer, getTransformPatch } from '../canvas/CanvasLayer';
+import {
+  CanvasLayer,
+  getTransformPatch,
+  shouldKeepAspectRatio,
+} from '../canvas/CanvasLayer';
 import { CanvasStage } from '../canvas/CanvasStage';
 import type { CanvasElement, ElementType, PageSettings } from '../store/types';
 
@@ -468,5 +472,35 @@ describe('CanvasLayer', () => {
   it('produces a stable render snapshot', () => {
     renderCanvas();
     expect(container.innerHTML).toMatchSnapshot();
+  });
+});
+
+describe('shouldKeepAspectRatio', () => {
+  it('default true quando il campo è assente o true', () => {
+    expect(shouldKeepAspectRatio([makeElement('a')])).toBe(true);
+    expect(
+      shouldKeepAspectRatio([makeElement('a', { preserveAspectRatio: true })]),
+    ).toBe(true);
+  });
+
+  it('selezione singola libera se preserveAspectRatio è false', () => {
+    expect(
+      shouldKeepAspectRatio([makeElement('a', { preserveAspectRatio: false })]),
+    ).toBe(false);
+  });
+
+  it('selezione multipla vincola solo se tutte hanno il vincolo attivo', () => {
+    expect(
+      shouldKeepAspectRatio([
+        makeElement('a', { preserveAspectRatio: true }),
+        makeElement('b'),
+      ]),
+    ).toBe(true);
+    expect(
+      shouldKeepAspectRatio([
+        makeElement('a', { preserveAspectRatio: true }),
+        makeElement('b', { preserveAspectRatio: false }),
+      ]),
+    ).toBe(false);
   });
 });

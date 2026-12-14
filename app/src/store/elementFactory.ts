@@ -74,6 +74,7 @@ function baseElement(
     scaleY: 1,
     locked: false,
     visible: true,
+    preserveAspectRatio: true,
     fill: theme.fill,
     stroke: theme.stroke,
     strokeWidth: 1,

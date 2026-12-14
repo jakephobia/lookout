@@ -1,6 +1,7 @@
 import { create, type SetState } from 'zustand';
 import { v4 as uuidv4 } from 'uuid';
 import { ProjectRepository } from '../storage/projectRepository';
+import { CURRENT_PROJECT_VERSION } from '../storage/migrations';
 import type { Project } from '../storage/types';
 import {
   buildElementMap,
@@ -1319,21 +1320,51 @@ export const useProjectStore = create<ProjectStore>((set, get) => ({
 
   saveProject: async () => {
     const state = get();
-    const current = state.currentProject;
-    if (!current) {
-      return;
+    const now = new Date().toISOString();
+    const existing = state.currentProject;
+    let draftCreated = false;
+    // Un progetto nuovo/draft non ha ancora un record persistito: al primo
+    // salvataggio creiamo un Project reale così sessione, lista progetti e
+    // cronologia versioni restano coerenti.
+    const base: Project = existing ?? {
+      id: uuidv4(),
+      name: 'Progetto senza titolo',
+      version: CURRENT_PROJECT_VERSION,
+      tag: '',
+      data: {
+        elements: state.elements,
+        page: state.page,
+        assets: [],
+        presets: [],
+      },
+      createdAt: now,
+      updatedAt: now,
+      dirty: false,
+    };
+    if (!existing) {
+      draftCreated = true;
+      projectRepository.setCurrentProject(base);
+      set({ currentProject: base });
     }
     const project: Project = {
-      ...current,
+      ...base,
       data: {
-        ...current.data,
+        ...base.data,
         elements: state.elements,
         page: state.page,
       },
-      updatedAt: new Date().toISOString(),
+      updatedAt: now,
       dirty: false,
     };
-    await projectRepository.saveProject(project);
+    try {
+      await projectRepository.saveProject(project);
+    } catch (error) {
+      if (draftCreated && get().currentProject?.id === project.id) {
+        projectRepository.setCurrentProject(null);
+        set({ currentProject: null });
+      }
+      throw error;
+    }
     // Sincronizza solo se il progetto salvato è ancora quello corrente:
     // un cambio progetto nel frattempo non deve essere sovrascritto.
     if (get().currentProject?.id === project.id) {

@@ -232,7 +232,7 @@ export function AssetUploader({
         }
       } catch (err) {
         const message =
-          err instanceof Error ? err.message : 'Errore durante l’upload.';
+          err instanceof Error ? err.message : 'Errore durante il caricamento.';
         setError(message);
         onUploadError?.(message);
         // Revoca l'URL oggetto in caso di errore
@@ -270,7 +270,7 @@ export function AssetUploader({
 
   return (
     <section
-      aria-label="Upload immagine"
+      aria-label="Carica immagine"
       style={{
         display: 'flex',
         flexDirection: 'column',

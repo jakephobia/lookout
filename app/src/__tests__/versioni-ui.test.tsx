@@ -260,11 +260,11 @@ describe('versioni progetto (App)', () => {
 
     await mountApp(project);
 
-    const fileTrigger = document.querySelector(
-      '.lookout-topbar-menu-trigger',
-    ) as HTMLElement | null;
-    expect(fileTrigger).not.toBeNull();
-    click(fileTrigger!);
+    const projectsButton = Array.from(document.querySelectorAll('button')).find(
+      button => button.textContent?.trim() === 'Gestisci progetti',
+    );
+    expect(projectsButton).toBeTruthy();
+    click(projectsButton!);
     const versionsButton = Array.from(document.querySelectorAll('button')).find(
       button => button.textContent?.trim() === 'Versioni progetto',
     );

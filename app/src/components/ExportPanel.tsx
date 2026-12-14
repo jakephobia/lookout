@@ -9,18 +9,13 @@
  * tab Visuale/Codice, switch Desktop/Mobile, copia, salvataggio,
  * diagnostica e conferma esplicita per output UNSAFE.
  * Con safeOutlook attivo ed errori bloccanti l'export è fermo:
- * trigger disabilitato, callout con frasi semplici, copia/salvataggio
- * bloccati anche nella modale (isExportBlocked / getFriendlyIssue).
+ * copia/salvataggio bloccati anche nella modale (isExportBlocked).
+ * La UI duplicata del vecchio pannello è stata rimossa: unica sorgente UI
+ * è la modale ExportPreviewModal (D25 / post-Step 9).
  * Solo design token `var(--*)`: nessun colore hardcoded.
  */
 
-import {
-  useCallback,
-  useEffect,
-  useRef,
-  useState,
-  type CSSProperties,
-} from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useProjectStore } from '../store/useProjectStore';
 import { buildLayoutTree } from '../compiler/layoutTreeBuilder';
 import { buildEmailLayoutTree } from '../compiler/emailLayoutTreeBuilder';
@@ -29,7 +24,6 @@ import {
   validateHtmlString,
   validateOutlookCompatibility,
   getGlobalStatus,
-  getFriendlyIssue,
   isExportBlocked,
 } from '../compiler/safeOutlookValidator';
 import { applyVmlFallback } from '../compiler/vmlFallback';
@@ -44,187 +38,17 @@ import {
 } from '../utils/exportPack';
 import {
   evaluateGmailBudget,
-  formatByteSize,
   isPreflightExportBlocked,
   runPreflight,
   type GmailBudgetReport,
   type PreflightIssue,
 } from '../utils/preflight';
 import { ExportPreviewModal } from './ExportPreviewModal';
-import { Button, Icon, type IconName } from './ui';
 
 const EMPTY_ISSUES: ValidationIssue[] = [];
 const EMPTY_PREFLIGHT_ISSUES: readonly PreflightIssue[] = [];
-const EXPORT_ICON_SIZE = 16;
-const BUDGET_ICON_SIZE = 14;
 const PACK_ERROR_MESSAGE =
   'Impossibile preparare il pacchetto export. Riprova.';
-
-interface PackFileOption {
-  kind: ExportPackFileKind;
-  label: string;
-  ariaLabel: string;
-  icon: IconName;
-}
-
-const PACK_FILE_OPTIONS: readonly PackFileOption[] = [
-  {
-    kind: 'html',
-    label: 'HTML',
-    ariaLabel: 'Scarica HTML con immagini incluse',
-    icon: 'download',
-  },
-  {
-    kind: 'eml',
-    label: 'Email di prova',
-    ariaLabel: 'Scarica email di prova in formato .eml',
-    icon: 'attach',
-  },
-  {
-    kind: 'readme',
-    label: 'Istruzioni',
-    ariaLabel: 'Scarica istruzioni (README.txt)',
-    icon: 'text',
-  },
-];
-
-const sectionStyle: CSSProperties = {
-  padding: 'var(--space-4)',
-  borderBottom: '1px solid var(--color-primary-200)',
-  backgroundColor: 'var(--color-neutral-0)',
-};
-
-const rowStyle: CSSProperties = {
-  display: 'flex',
-  alignItems: 'center',
-  justifyContent: 'space-between',
-  gap: 'var(--space-3)',
-  flexWrap: 'wrap',
-};
-
-const actionsStyle: CSSProperties = {
-  display: 'flex',
-  alignItems: 'center',
-  gap: 'var(--space-2)',
-  flexWrap: 'wrap',
-};
-
-const errorTextStyle: CSSProperties = {
-  marginTop: 'var(--space-2)',
-  color: 'var(--safe-red-text)',
-};
-
-const staleTextStyle: CSSProperties = {
-  marginTop: 'var(--space-2)',
-  color: 'var(--safe-yellow-text)',
-};
-
-const blockedCalloutStyle: CSSProperties = {
-  marginTop: 'var(--space-3)',
-  padding: 'var(--space-3)',
-  fontSize: 'var(--text-sm)',
-  lineHeight: 1.4,
-  color: 'var(--safe-red-text)',
-  backgroundColor: 'var(--safe-red-bg)',
-  border: '1px solid var(--safe-red)',
-  borderRadius: 'var(--radius-md)',
-};
-
-const packSectionStyle: CSSProperties = {
-  marginTop: 'var(--space-3)',
-  padding: 'var(--space-3)',
-  border: '1px solid var(--color-primary-200)',
-  borderRadius: 'var(--radius-md)',
-  backgroundColor: 'var(--color-primary-50)',
-};
-
-const packTitleStyle: CSSProperties = {
-  margin: 0,
-  fontSize: 'var(--text-sm)',
-  fontWeight: 'var(--font-weight-semibold)',
-  color: 'var(--color-primary-900)',
-};
-
-const packHintStyle: CSSProperties = {
-  margin: 'var(--space-1) 0 var(--space-2)',
-  fontSize: 'var(--text-xs)',
-  lineHeight: 1.4,
-  color: 'var(--color-primary-700)',
-};
-
-const packWarningsStyle: CSSProperties = {
-  margin: 'var(--space-2) 0 0',
-  paddingLeft: 'var(--space-5)',
-  fontSize: 'var(--text-xs)',
-  lineHeight: 1.4,
-  color: 'var(--safe-yellow-text)',
-};
-
-const budgetHeaderStyle: CSSProperties = {
-  display: 'flex',
-  alignItems: 'center',
-  justifyContent: 'space-between',
-  gap: 'var(--space-2)',
-  flexWrap: 'wrap',
-};
-
-const budgetLimitStyle: CSSProperties = {
-  fontSize: 'var(--text-xs)',
-  fontWeight: 'var(--font-weight-semibold)',
-  color: 'var(--color-primary-700)',
-  fontVariantNumeric: 'tabular-nums',
-};
-
-const budgetRowsStyle: CSSProperties = {
-  margin: 0,
-  padding: 0,
-  listStyle: 'none',
-  display: 'flex',
-  flexDirection: 'column',
-  gap: 'var(--space-2)',
-};
-
-const budgetRowStyle: CSSProperties = {
-  display: 'grid',
-  gridTemplateColumns: 'minmax(72px, 1fr) auto auto',
-  alignItems: 'center',
-  gap: 'var(--space-2)',
-  padding: 'var(--space-2) var(--space-3)',
-  fontSize: 'var(--text-xs)',
-  color: 'var(--color-primary-900)',
-  backgroundColor: 'var(--color-neutral-0)',
-  border: '1px solid var(--color-primary-200)',
-  borderRadius: 'var(--radius-md)',
-};
-
-const budgetValueStyle: CSSProperties = {
-  fontWeight: 'var(--font-weight-semibold)',
-  fontVariantNumeric: 'tabular-nums',
-};
-
-const budgetStatusStyle: CSSProperties = {
-  display: 'inline-flex',
-  alignItems: 'center',
-  gap: 'var(--space-1)',
-  fontSize: 'var(--text-xs)',
-  fontWeight: 'var(--font-weight-semibold)',
-};
-
-const budgetSuggestionsStyle: CSSProperties = {
-  margin: 'var(--space-2) 0 0',
-  padding: 'var(--space-2) var(--space-3)',
-  fontSize: 'var(--text-xs)',
-  lineHeight: 1.4,
-  color: 'var(--safe-yellow-text)',
-  backgroundColor: 'var(--safe-yellow-bg)',
-  border: '1px solid var(--safe-yellow)',
-  borderRadius: 'var(--radius-md)',
-};
-
-const budgetSuggestionListStyle: CSSProperties = {
-  margin: 'var(--space-1) 0 0',
-  paddingLeft: 'var(--space-5)',
-};
 
 interface CompiledOutput {
   html: string;
@@ -423,160 +247,78 @@ async function copyHtmlToClipboard(html: string): Promise<void> {
   }
 }
 
-interface ExportButtonProps {
-  onClick: () => void;
-  disabled: boolean;
-  busy: boolean;
-  label: string;
-  ariaLabel: string;
-  describedBy?: string;
-}
-
-function ExportButton({
-  onClick,
-  disabled,
-  busy,
-  label,
-  ariaLabel,
-  describedBy,
-}: ExportButtonProps) {
-  return (
-    <Button
-      variant={busy ? 'secondary' : 'primary'}
-      onClick={onClick}
-      disabled={disabled}
-      aria-label={ariaLabel}
-      aria-busy={busy}
-      {...(describedBy ? { 'aria-describedby': describedBy } : {})}
-    >
-      {busy ? (
-        <Icon
-          name="spinner"
-          size={EXPORT_ICON_SIZE}
-          className="ui-icon--spin"
-        />
-      ) : (
-        <Icon name="download" size={EXPORT_ICON_SIZE} />
-      )}
-      <span>{busy ? 'Compilazione…' : label}</span>
-    </Button>
-  );
-}
-
-interface BudgetRowProps {
-  readonly testId: string;
-  readonly label: string;
-  readonly bytes: number;
-  readonly budgetBytes: number;
-  readonly overBudget: boolean;
-}
-
-function BudgetRow({
-  testId,
-  label,
-  bytes,
-  budgetBytes,
-  overBudget,
-}: BudgetRowProps) {
-  const statusColor = overBudget
-    ? 'var(--safe-yellow-text)'
-    : 'var(--safe-green-text)';
-  return (
-    <li style={budgetRowStyle} data-testid={testId}>
-      <span>{label}</span>
-      <span style={budgetValueStyle}>{formatByteSize(bytes)}</span>
-      <span
-        style={{
-          ...budgetStatusStyle,
-          color: statusColor,
-        }}
-      >
-        <Icon name={overBudget ? 'alert' : 'check'} size={BUDGET_ICON_SIZE} />
-        <span>
-          {overBudget ? `Oltre ${formatByteSize(budgetBytes)}` : 'Nel limite'}
-        </span>
-      </span>
-    </li>
-  );
-}
-
-interface GmailBudgetSectionProps {
-  readonly budget: GmailBudgetReport | null;
-}
-
-function GmailBudgetSection({ budget }: GmailBudgetSectionProps) {
-  const budgetLabel = budget ? formatByteSize(budget.budgetBytes) : '102 KB';
-  const unmeasuredLabel =
-    budget && budget.unmeasuredImageCount === 1
-      ? 'Un’immagine non ha un peso misurabile.'
-      : `${budget?.unmeasuredImageCount ?? 0} immagini non hanno un peso misurabile.`;
-  return (
-    <section
-      aria-labelledby="export-gmail-budget-title"
-      data-testid="export-gmail-budget"
-      style={packSectionStyle}
-    >
-      <div style={budgetHeaderStyle}>
-        <p id="export-gmail-budget-title" style={packTitleStyle}>
-          Budget Gmail
-        </p>
-        <span style={budgetLimitStyle}>Limite circa {budgetLabel}</span>
-      </div>
-      <p style={packHintStyle}>
-        Gmail può tagliare le email più grandi del limite. È solo un avviso:
-        l’esportazione non viene bloccata.
-      </p>
-      {budget ? (
-        <>
-          <ul style={budgetRowsStyle} aria-label="Peso dell’email">
-            <BudgetRow
-              testId="gmail-budget-html"
-              label="HTML"
-              bytes={budget.htmlBytes}
-              budgetBytes={budget.budgetBytes}
-              overBudget={budget.htmlOverBudget}
-            />
-            <BudgetRow
-              testId="gmail-budget-images"
-              label="Immagini"
-              bytes={budget.imageBytes}
-              budgetBytes={budget.budgetBytes}
-              overBudget={budget.imagesOverBudget}
-            />
-          </ul>
-          {budget.unmeasuredImageCount > 0 && (
-            <p style={packHintStyle}>{unmeasuredLabel}</p>
-          )}
-          {budget.suggestions.length > 0 && (
-            <div role="note" style={budgetSuggestionsStyle}>
-              <strong>Suggerimenti</strong>
-              <ul style={budgetSuggestionListStyle}>
-                {budget.suggestions.map(suggestion => (
-                  <li key={suggestion}>{suggestion}</li>
-                ))}
-              </ul>
-            </div>
-          )}
-        </>
-      ) : (
-        <p style={packHintStyle}>
-          Esporta per calcolare il peso di HTML e immagini.
-        </p>
-      )}
-    </section>
-  );
-}
-
 interface ExportPanelProps {
   exportSignal?: number;
+  /** Compatibilità con App: la toolbar duplicata non esiste più. */
   showToolbar?: boolean;
 }
 
-/* eslint-disable-next-line complexity */
-export function ExportPanel({
-  exportSignal,
-  showToolbar = true,
-}: ExportPanelProps) {
+interface ExportDerivedState {
+  isStale: boolean;
+  exportBlocked: boolean;
+}
+
+function deriveExportState(
+  output: CompiledOutput | null,
+  elements: CanvasElement[],
+  page: PageSettings,
+): ExportDerivedState {
+  const isStale = Boolean(
+    output && (output.elementsRef !== elements || output.pageRef !== page),
+  );
+  // W6/W14: con safeOutlook attivo (valore usato per l'ultimo output) ed
+  // errori bloccanti (validator Outlook o pre-flight), l'export è fermo
+  // finché il progetto non cambia. Gli avvisi restano informativi.
+  const validatorBlocked = Boolean(
+    output &&
+    !isStale &&
+    isExportBlocked(output.issues, output.pageRef.safeOutlook),
+  );
+  const preflightBlocked = Boolean(
+    output &&
+    !isStale &&
+    isPreflightExportBlocked(output.preflight, output.pageRef.safeOutlook),
+  );
+  return {
+    isStale,
+    exportBlocked: validatorBlocked || preflightBlocked,
+  };
+}
+
+interface PreviewModalData {
+  html: string;
+  status: GlobalStatus;
+  issues: ValidationIssue[];
+  preflightIssues: readonly PreflightIssue[];
+  safeOutlook: boolean;
+  gmailBudget: GmailBudgetReport | null;
+}
+
+function buildPreviewModalData(
+  output: CompiledOutput | null,
+  page: PageSettings,
+): PreviewModalData {
+  if (!output) {
+    return {
+      html: '',
+      status: 'SAFE',
+      issues: EMPTY_ISSUES,
+      preflightIssues: EMPTY_PREFLIGHT_ISSUES,
+      safeOutlook: page.safeOutlook,
+      gmailBudget: null,
+    };
+  }
+  return {
+    html: output.html,
+    status: output.status,
+    issues: output.issues,
+    preflightIssues: output.preflight,
+    safeOutlook: output.pageRef.safeOutlook,
+    gmailBudget: output.budget,
+  };
+}
+
+export function ExportPanel({ exportSignal }: ExportPanelProps) {
   const elements = useProjectStore(state => state.elements);
   const page = useProjectStore(state => state.page);
   const projectName = useProjectStore(
@@ -600,48 +342,8 @@ export function ExportPanel({
     [],
   );
 
-  const isStale = Boolean(
-    output && (output.elementsRef !== elements || output.pageRef !== page),
-  );
-
-  // W6/W14: con safeOutlook attivo (valore usato per l'ultimo output) ed
-  // errori bloccanti (validator Outlook o pre-flight), l'export è fermo
-  // finché il progetto non cambia. Gli avvisi restano informativi.
-  const validatorBlocked = Boolean(
-    output &&
-    !isStale &&
-    isExportBlocked(output.issues, output.pageRef.safeOutlook),
-  );
-  const preflightBlocked = Boolean(
-    output &&
-    !isStale &&
-    isPreflightExportBlocked(output.preflight, output.pageRef.safeOutlook),
-  );
-  const exportBlocked = validatorBlocked || preflightBlocked;
-  const blockingFriendly: Array<{ title: string; suggestion: string }> =
-    exportBlocked && output
-      ? [
-          ...output.issues
-            .filter(issue => issue.type === 'ERROR')
-            .map(issue => {
-              const friendly = getFriendlyIssue(issue);
-              return { title: friendly.title, suggestion: friendly.suggestion };
-            }),
-          ...output.preflight
-            .filter(issue => issue.severity === 'error')
-            .map(issue => ({
-              title: issue.title,
-              suggestion: issue.suggestion,
-            })),
-        ].filter(
-          (friendly, index, list) =>
-            list.findIndex(
-              other =>
-                other.title === friendly.title &&
-                other.suggestion === friendly.suggestion,
-            ) === index,
-        )
-      : [];
+  const { isStale, exportBlocked } = deriveExportState(output, elements, page);
+  const previewData = buildPreviewModalData(output, page);
 
   const handleExport = useCallback(() => {
     if (elements.length === 0 || busy || exportBlocked) {
@@ -747,12 +449,6 @@ export function ExportPanel({
     setModalOpen(false);
   }, []);
 
-  const handleOpenPreview = useCallback(() => {
-    if (output) {
-      setModalOpen(true);
-    }
-  }, [output]);
-
   const handleGoToIssue = useCallback((issue: PreflightIssue) => {
     setModalOpen(false);
     if (issue.target === 'element' && issue.elementId) {
@@ -769,14 +465,14 @@ export function ExportPanel({
     }, 0);
   }, []);
 
-  const preview = (
+  return (
     <ExportPreviewModal
       open={modalOpen && output !== null}
       onClose={handleClose}
-      html={output?.html ?? ''}
-      status={output?.status ?? 'SAFE'}
-      issues={output?.issues ?? EMPTY_ISSUES}
-      preflightIssues={output?.preflight ?? EMPTY_PREFLIGHT_ISSUES}
+      html={previewData.html}
+      status={previewData.status}
+      issues={previewData.issues}
+      preflightIssues={previewData.preflightIssues}
       onGoToIssue={handleGoToIssue}
       busy={busy}
       isStale={isStale}
@@ -784,140 +480,12 @@ export function ExportPanel({
       onReexport={handleExport}
       onDownload={handleDownload}
       onCopy={handleCopy}
-      safeOutlook={output?.pageRef.safeOutlook ?? page.safeOutlook}
+      safeOutlook={previewData.safeOutlook}
       onDownloadPackFile={handleDownloadPackFile}
       packBusy={packBusy}
       packError={packError}
       packWarnings={packWarnings}
+      gmailBudget={previewData.gmailBudget}
     />
-  );
-
-  // QW1: la barra di export duplicata può essere nascosta; il pulsante
-  // "Esporta HTML" della topbar guida comunque il flusso via `exportSignal`.
-  if (!showToolbar) {
-    return preview;
-  }
-
-  return (
-    <section aria-label="Esportazione HTML Outlook" style={sectionStyle}>
-      <div style={rowStyle}>
-        <div style={actionsStyle}>
-          <ExportButton
-            onClick={handleExport}
-            disabled={elements.length === 0 || busy || exportBlocked}
-            busy={busy}
-            label={output ? 'Riesporta HTML Outlook' : 'Esporta HTML Outlook'}
-            ariaLabel={
-              output ? 'Riesporta HTML Outlook' : 'Esporta HTML Outlook'
-            }
-            {...(exportBlocked
-              ? { describedBy: 'export-panel-blocked-callout' }
-              : {})}
-          />
-          {output && !modalOpen && (
-            <Button variant="secondary" onClick={handleOpenPreview}>
-              Apri anteprima
-            </Button>
-          )}
-        </div>
-      </div>
-      {exportError && !modalOpen && (
-        <p role="alert" style={errorTextStyle}>
-          {exportError}
-        </p>
-      )}
-      {isStale && !modalOpen && (
-        <p role="status" data-testid="export-stale" style={staleTextStyle}>
-          Progetto modificato dopo l’esportazione: riesporta per aggiornare HTML
-          e anteprima.
-        </p>
-      )}
-      {exportBlocked && !modalOpen && (
-        <div
-          role="alert"
-          id="export-panel-blocked-callout"
-          data-testid="export-panel-blocked-callout"
-          style={blockedCalloutStyle}
-        >
-          <strong>Non puoi ancora esportare questa email.</strong>
-          <p style={{ margin: 'var(--space-1) 0 0' }}>
-            Con “Outlook sicuro” attivo, l’esportazione si ferma se ci sono
-            problemi importanti. Sistemali nell’editor e riprova.
-          </p>
-          {blockingFriendly.length > 0 && (
-            <ul
-              style={{
-                margin: 'var(--space-2) 0 0',
-                paddingLeft: 'var(--space-5)',
-              }}
-            >
-              {blockingFriendly.map(friendly => (
-                <li key={`${friendly.title}|${friendly.suggestion}`}>
-                  {friendly.title}{' '}
-                  <span style={{ color: 'var(--color-primary-700)' }}>
-                    {friendly.suggestion}
-                  </span>
-                </li>
-              ))}
-            </ul>
-          )}
-        </div>
-      )}
-
-      <GmailBudgetSection budget={output?.budget ?? null} />
-
-      <div data-testid="export-panel-pack-section" style={packSectionStyle}>
-        <p id="export-panel-pack-title" style={packTitleStyle}>
-          Pacchetto export
-        </p>
-        <p style={packHintStyle}>
-          Scarica i file separatamente: HTML con immagini incluse, email di
-          prova (.eml) e istruzioni (README.txt).
-        </p>
-        <div
-          role="group"
-          aria-labelledby="export-panel-pack-title"
-          aria-busy={packBusy}
-          style={actionsStyle}
-        >
-          {PACK_FILE_OPTIONS.map(option => (
-            <Button
-              key={option.kind}
-              variant="secondary"
-              size="sm"
-              onClick={() => {
-                handleDownloadPackFile(option.kind);
-              }}
-              disabled={!output || isStale || exportBlocked || packBusy}
-              aria-label={option.ariaLabel}
-              {...(exportBlocked
-                ? { 'aria-describedby': 'export-panel-blocked-callout' }
-                : {})}
-            >
-              <Icon
-                name={packBusy ? 'spinner' : option.icon}
-                size={EXPORT_ICON_SIZE}
-                {...(packBusy ? { className: 'ui-icon--spin' } : {})}
-              />
-              <span>{option.label}</span>
-            </Button>
-          ))}
-        </div>
-        {packError && !modalOpen && (
-          <p role="alert" style={errorTextStyle}>
-            {packError}
-          </p>
-        )}
-        {packWarnings.length > 0 && !modalOpen && (
-          <ul aria-label="Avvisi pacchetto export" style={packWarningsStyle}>
-            {packWarnings.map(warning => (
-              <li key={warning}>{warning}</li>
-            ))}
-          </ul>
-        )}
-      </div>
-
-      {preview}
-    </section>
   );
 }

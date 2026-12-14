@@ -118,7 +118,7 @@ export function PageSettingsPanel() {
           }}
         >
           <label htmlFor="page-grid" className="ui-field-label">
-            Griglia
+            Dimensione griglia
           </label>
           <Select
             id="page-grid"

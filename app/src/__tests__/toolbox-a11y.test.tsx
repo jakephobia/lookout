@@ -48,7 +48,7 @@ function mockTokens(): void {
     mockImplementation;
 }
 
-function mountToolbox() {
+function mountToolbox(options?: { onOpenAssetLibrary?: () => void }) {
   mockTokens();
   const container = document.createElement('div');
   document.body.appendChild(container);
@@ -60,6 +60,7 @@ function mountToolbox() {
         onAdd={item => {
           added.push(item.id);
         }}
+        onOpenAssetLibrary={options?.onOpenAssetLibrary}
       />,
     );
   });
@@ -141,7 +142,9 @@ describe('Toolbox — accessibilità e tastiera (Step 3)', () => {
       container.querySelector('[aria-label="Aggiungi Cerchio (Forme)"]'),
     ).toBeNull();
     expect(
-      container.querySelector('[aria-label="Carica immagine per Immagine"]'),
+      container.querySelector(
+        '[aria-label="Apri libreria asset per Immagine"]',
+      ),
     ).toBeNull();
 
     unmount();
@@ -210,6 +213,30 @@ describe('Toolbox — accessibilità e tastiera (Step 3)', () => {
 
     pressKeyOn(cerchio, ' ');
     expect(added).toHaveLength(2);
+
+    unmount();
+  });
+
+  it('la card immagine apre la libreria asset senza upload diretto né elementi', () => {
+    const onOpenAssetLibrary = vi.fn();
+    const { container, added, unmount } = mountToolbox({
+      onOpenAssetLibrary,
+    });
+
+    clickCategoryHeader(container, 'Media');
+    const card = container.querySelector(
+      '[aria-label="Apri libreria asset per Immagine"]',
+    ) as HTMLElement | null;
+    expect(card).not.toBeNull();
+    expect(container.querySelector('input[type="file"]')).toBeNull();
+
+    act(() => {
+      card!.dispatchEvent(
+        new MouseEvent('click', { bubbles: true, cancelable: true }),
+      );
+    });
+    expect(onOpenAssetLibrary).toHaveBeenCalledTimes(1);
+    expect(added).toHaveLength(0);
 
     unmount();
   });

@@ -38,7 +38,9 @@ import {
   type OutlookEffectWarning,
 } from '../utils/outlookSimulator';
 import {
+  formatByteSize,
   isPreflightExportBlocked,
+  type GmailBudgetReport,
   type PreflightIssue,
 } from '../utils/preflight';
 import {
@@ -59,6 +61,7 @@ const PREVIEW_FRAME_HEIGHT = 'clamp(320px, 52dvh, 560px)' as const;
 const DIAGNOSTICS_MAX_HEIGHT = '26dvh' as const;
 const STATUS_ICON_SIZE = 14;
 const ACTION_ICON_SIZE = 16;
+const BUDGET_ICON_SIZE = 14;
 
 type PreviewTab = 'visual' | 'code';
 type PreviewDevice = 'desktop' | 'mobile' | 'outlook-desktop';
@@ -70,6 +73,7 @@ interface PackFileOption {
   kind: ExportPackFileKind;
   label: string;
   ariaLabel: string;
+  title: string;
   icon: IconName;
 }
 
@@ -79,20 +83,23 @@ const EMPTY_PREFLIGHT_ISSUES: readonly PreflightIssue[] = [];
 const PACK_FILE_OPTIONS: readonly PackFileOption[] = [
   {
     kind: 'html',
-    label: 'HTML',
+    label: 'HTML con immagini incluse',
     ariaLabel: 'Scarica HTML con immagini incluse',
+    title: 'Scarica l’HTML con le immagini incorporate nel file',
     icon: 'download',
   },
   {
     kind: 'eml',
     label: 'Email di prova',
     ariaLabel: 'Scarica email di prova in formato .eml',
+    title: 'Scarica un’email di prova pronta da aprire',
     icon: 'attach',
   },
   {
     kind: 'readme',
     label: 'Istruzioni',
     ariaLabel: 'Scarica istruzioni (README.txt)',
+    title: 'Scarica le istruzioni per usare i file del pacchetto',
     icon: 'text',
   },
 ];
@@ -158,8 +165,199 @@ const simulationWarningItemStyle: CSSProperties = {
   borderRadius: 'var(--radius-md)',
 };
 
+const packTitleStyle: CSSProperties = {
+  margin: 0,
+  fontSize: 'var(--text-sm)',
+  fontWeight: 'var(--font-weight-semibold)',
+  color: 'var(--color-primary-900)',
+};
+
+const budgetSectionStyle: CSSProperties = {
+  padding: 'var(--space-3)',
+  border: '1px solid var(--color-primary-200)',
+  borderRadius: 'var(--radius-md)',
+  backgroundColor: 'var(--color-primary-50)',
+};
+
+const budgetHeaderStyle: CSSProperties = {
+  display: 'flex',
+  alignItems: 'center',
+  justifyContent: 'space-between',
+  gap: 'var(--space-2)',
+  flexWrap: 'wrap',
+};
+
+const budgetLimitStyle: CSSProperties = {
+  fontSize: 'var(--text-xs)',
+  fontWeight: 'var(--font-weight-semibold)',
+  color: 'var(--color-primary-700)',
+  fontVariantNumeric: 'tabular-nums',
+};
+
+const budgetHintStyle: CSSProperties = {
+  margin: 'var(--space-1) 0 var(--space-2)',
+  fontSize: 'var(--text-xs)',
+  lineHeight: 1.4,
+  color: 'var(--color-primary-700)',
+};
+
+const budgetRowsStyle: CSSProperties = {
+  margin: 0,
+  padding: 0,
+  listStyle: 'none',
+  display: 'flex',
+  flexDirection: 'column',
+  gap: 'var(--space-2)',
+};
+
+const budgetRowStyle: CSSProperties = {
+  display: 'grid',
+  gridTemplateColumns: 'minmax(72px, 1fr) auto auto',
+  alignItems: 'center',
+  gap: 'var(--space-2)',
+  padding: 'var(--space-2) var(--space-3)',
+  fontSize: 'var(--text-xs)',
+  color: 'var(--color-primary-900)',
+  backgroundColor: 'var(--color-neutral-0)',
+  border: '1px solid var(--color-primary-200)',
+  borderRadius: 'var(--radius-md)',
+};
+
+const budgetValueStyle: CSSProperties = {
+  fontWeight: 'var(--font-weight-semibold)',
+  fontVariantNumeric: 'tabular-nums',
+};
+
+const budgetStatusStyle: CSSProperties = {
+  display: 'inline-flex',
+  alignItems: 'center',
+  gap: 'var(--space-1)',
+  fontSize: 'var(--text-xs)',
+  fontWeight: 'var(--font-weight-semibold)',
+};
+
+const budgetSuggestionsStyle: CSSProperties = {
+  margin: 'var(--space-2) 0 0',
+  padding: 'var(--space-2) var(--space-3)',
+  fontSize: 'var(--text-xs)',
+  lineHeight: 1.4,
+  color: 'var(--safe-yellow-text)',
+  backgroundColor: 'var(--safe-yellow-bg)',
+  border: '1px solid var(--safe-yellow)',
+  borderRadius: 'var(--radius-md)',
+};
+
+const budgetSuggestionListStyle: CSSProperties = {
+  margin: 'var(--space-1) 0 0',
+  paddingLeft: 'var(--space-5)',
+};
+
 function previewSheetWidth(device: PreviewDevice): string {
   return device === 'mobile' ? MOBILE_PREVIEW_WIDTH : DESKTOP_PREVIEW_WIDTH;
+}
+
+interface BudgetRowProps {
+  readonly testId: string;
+  readonly label: string;
+  readonly bytes: number;
+  readonly budgetBytes: number;
+  readonly overBudget: boolean;
+}
+
+function BudgetRow({
+  testId,
+  label,
+  bytes,
+  budgetBytes,
+  overBudget,
+}: BudgetRowProps) {
+  const statusColor = overBudget
+    ? 'var(--safe-yellow-text)'
+    : 'var(--safe-green-text)';
+  return (
+    <li style={budgetRowStyle} data-testid={testId}>
+      <span>{label}</span>
+      <span style={budgetValueStyle}>{formatByteSize(bytes)}</span>
+      <span
+        style={{
+          ...budgetStatusStyle,
+          color: statusColor,
+        }}
+      >
+        <Icon name={overBudget ? 'alert' : 'check'} size={BUDGET_ICON_SIZE} />
+        <span>
+          {overBudget ? `Oltre ${formatByteSize(budgetBytes)}` : 'Nel limite'}
+        </span>
+      </span>
+    </li>
+  );
+}
+
+interface GmailBudgetSectionProps {
+  readonly budget: GmailBudgetReport | null;
+}
+
+export function GmailBudgetSection({ budget }: GmailBudgetSectionProps) {
+  const budgetLabel = budget ? formatByteSize(budget.budgetBytes) : '102 KB';
+  const unmeasuredLabel =
+    budget && budget.unmeasuredImageCount === 1
+      ? 'Un’immagine non ha un peso misurabile.'
+      : `${budget?.unmeasuredImageCount ?? 0} immagini non hanno un peso misurabile.`;
+  return (
+    <section
+      aria-labelledby="export-gmail-budget-title"
+      data-testid="export-gmail-budget"
+      style={budgetSectionStyle}
+    >
+      <div style={budgetHeaderStyle}>
+        <p id="export-gmail-budget-title" style={packTitleStyle}>
+          Budget Gmail
+        </p>
+        <span style={budgetLimitStyle}>Limite circa {budgetLabel}</span>
+      </div>
+      <p style={budgetHintStyle}>
+        Gmail può tagliare le email più grandi del limite. È solo un avviso:
+        l’esportazione non viene bloccata.
+      </p>
+      {budget ? (
+        <>
+          <ul style={budgetRowsStyle} aria-label="Peso dell’email">
+            <BudgetRow
+              testId="gmail-budget-html"
+              label="HTML"
+              bytes={budget.htmlBytes}
+              budgetBytes={budget.budgetBytes}
+              overBudget={budget.htmlOverBudget}
+            />
+            <BudgetRow
+              testId="gmail-budget-images"
+              label="Immagini"
+              bytes={budget.imageBytes}
+              budgetBytes={budget.budgetBytes}
+              overBudget={budget.imagesOverBudget}
+            />
+          </ul>
+          {budget.unmeasuredImageCount > 0 && (
+            <p style={budgetHintStyle}>{unmeasuredLabel}</p>
+          )}
+          {budget.suggestions.length > 0 && (
+            <div role="note" style={budgetSuggestionsStyle}>
+              <strong>Suggerimenti</strong>
+              <ul style={budgetSuggestionListStyle}>
+                {budget.suggestions.map(suggestion => (
+                  <li key={suggestion}>{suggestion}</li>
+                ))}
+              </ul>
+            </div>
+          )}
+        </>
+      ) : (
+        <p style={budgetHintStyle}>
+          Esporta per calcolare il peso di HTML e immagini.
+        </p>
+      )}
+    </section>
+  );
 }
 
 const STATUS_META: Record<
@@ -285,13 +483,6 @@ const packSectionStyle: CSSProperties = {
   backgroundColor: 'var(--color-neutral-0)',
 };
 
-const packTitleStyle: CSSProperties = {
-  margin: 0,
-  fontSize: 'var(--text-sm)',
-  fontWeight: 'var(--font-weight-semibold)',
-  color: 'var(--color-primary-900)',
-};
-
 const packActionsStyle: CSSProperties = {
   display: 'flex',
   alignItems: 'center',
@@ -316,7 +507,7 @@ function unsafeConfirmTitle(action: PendingUnsafeAction): string {
     return 'Output UNSAFE: copiare comunque l’HTML?';
   }
   if (action === 'download') {
-    return 'Output UNSAFE: salvare comunque l’HTML?';
+    return 'Output UNSAFE: scaricare comunque l’HTML senza immagini?';
   }
   const kind = packKindFromUnsafeAction(action);
   if (kind === 'eml') {
@@ -325,7 +516,7 @@ function unsafeConfirmTitle(action: PendingUnsafeAction): string {
   if (kind === 'readme') {
     return 'Output UNSAFE: scaricare comunque le istruzioni?';
   }
-  return 'Output UNSAFE: scaricare comunque l’HTML?';
+  return 'Output UNSAFE: scaricare comunque l’HTML con immagini incluse?';
 }
 
 function unsafeConfirmButtonLabel(action: PendingUnsafeAction): string {
@@ -858,6 +1049,10 @@ export interface ExportPreviewModalProps {
   packBusy?: boolean;
   packError?: string | null;
   packWarnings?: readonly string[];
+  /** Budget Gmail informativo (HTML + immagini) calcolato all'esportazione. */
+  gmailBudget?: GmailBudgetReport | null;
+  /** Evita duplicati quando il pannello toolbar mostra già il budget. */
+  showGmailBudget?: boolean;
 }
 
 /* eslint-disable-next-line complexity */
@@ -880,6 +1075,8 @@ export function ExportPreviewModal({
   packBusy = false,
   packError = null,
   packWarnings = EMPTY_PACK_WARNINGS,
+  gmailBudget = null,
+  showGmailBudget = true,
 }: ExportPreviewModalProps) {
   const dialogRef = useRef<HTMLDivElement>(null);
   const lastFocusRef = useRef<HTMLElement | null>(null);
@@ -966,8 +1163,8 @@ export function ExportPreviewModal({
     };
   }, [open, onClose]);
 
-  // La conferma UNSAFE è un alertdialog: sposta il focus su "Salva comunque"
-  // per non lasciare il focus su un controllo che sta per cambiare stato.
+  // La conferma UNSAFE è un alertdialog: sposta il focus sul pulsante di
+  // conferma per non lasciarlo su un controllo che sta per cambiare stato.
   useEffect(() => {
     if (pendingUnsafeAction !== null) {
       confirmSaveRef.current?.focus();
@@ -1314,6 +1511,8 @@ export function ExportPreviewModal({
               </div>
             )}
 
+            {showGmailBudget && <GmailBudgetSection budget={gmailBudget} />}
+
             {typeof onDownloadPackFile === 'function' && (
               <section
                 aria-labelledby="export-pack-title"
@@ -1353,8 +1552,9 @@ export function ExportPreviewModal({
                     color: 'var(--color-primary-700)',
                   }}
                 >
-                  Scarica i file separatamente: HTML con immagini incluse, email
-                  di prova (.eml) e istruzioni (README.txt).
+                  Scarica i file separatamente: HTML con immagini incluse
+                  (incorporate nel file), email di prova (.eml) e istruzioni
+                  (README.txt).
                 </p>
                 <div
                   role="group"
@@ -1372,6 +1572,7 @@ export function ExportPreviewModal({
                       }}
                       disabled={packDisabled}
                       aria-label={option.ariaLabel}
+                      title={option.title}
                       {...(exportBlocked
                         ? { 'aria-describedby': 'export-blocked-callout' }
                         : {})}
@@ -1509,13 +1710,14 @@ export function ExportPreviewModal({
                 variant="secondary"
                 onClick={handleDownloadClick}
                 disabled={downloadDisabled}
-                aria-label="Salva HTML"
+                aria-label="Scarica HTML senza immagini"
+                title="Scarica l’HTML senza incorporare le immagini"
                 {...(exportBlocked
                   ? { 'aria-describedby': 'export-blocked-callout' }
                   : {})}
               >
                 <Icon name="download" size={ACTION_ICON_SIZE} />
-                <span>Salva HTML</span>
+                <span>Scarica HTML senza immagini</span>
               </Button>
             </div>
             <Button

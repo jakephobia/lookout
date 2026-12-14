@@ -37,31 +37,34 @@ const LAYER_LABEL_MAX_LENGTH = 22;
 
 const LAYER_ROW_STYLE: CSSProperties = {
   display: 'flex',
-  alignItems: 'center',
-  flexWrap: 'wrap',
+  flexDirection: 'column',
+  alignItems: 'stretch',
   gap: 'var(--space-1)',
   padding: 'var(--space-1)',
   minWidth: 0,
   maxWidth: '100%',
+  width: '100%',
+  boxSizing: 'border-box',
 };
 
 const LAYER_INFO_STYLE: CSSProperties = {
   display: 'flex',
   alignItems: 'center',
   gap: 'var(--space-1)',
-  flex: '1 1 80px',
+  width: '100%',
   minWidth: 0,
+  boxSizing: 'border-box',
 };
 
 const LAYER_ACTIONS_STYLE: CSSProperties = {
   display: 'flex',
   alignItems: 'center',
-  justifyContent: 'flex-end',
+  justifyContent: 'flex-start',
   flexWrap: 'wrap',
   gap: 'var(--space-1)',
-  flex: '0 1 auto',
+  width: '100%',
   minWidth: 0,
-  marginLeft: 'auto',
+  boxSizing: 'border-box',
 };
 
 const LAYER_CONTROL_STYLE: CSSProperties = {
@@ -77,7 +80,7 @@ const LAYER_REORDER_STYLE: CSSProperties = {
   alignItems: 'center',
   gap: '2px',
   flexShrink: 0,
-  flexWrap: 'wrap',
+  flexWrap: 'nowrap',
 };
 
 const LAYER_TYPE_LABELS: Record<ElementType, string> = {
@@ -592,33 +595,33 @@ function LayerRow({
           >
             #{zIndex}
           </span>
-          {element.parentId && parentLabel ? (
+        </div>
+        {element.parentId && parentLabel ? (
+          <div
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: 'var(--space-1)',
+              minWidth: 0,
+              maxWidth: '100%',
+              fontSize: 'var(--text-xs)',
+              color: 'var(--color-primary-500)',
+              opacity: 0.7,
+              whiteSpace: 'nowrap',
+            }}
+          >
+            <Icon name="corner-down-right" size={LAYER_PARENT_ICON_SIZE} />
             <span
               style={{
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: 'var(--space-1)',
                 minWidth: 0,
-                maxWidth: '100%',
-                fontSize: 'var(--text-xs)',
-                color: 'var(--color-primary-500)',
-                opacity: 0.7,
-                whiteSpace: 'nowrap',
+                overflow: 'hidden',
+                textOverflow: 'ellipsis',
               }}
             >
-              <Icon name="corner-down-right" size={LAYER_PARENT_ICON_SIZE} />
-              <span
-                style={{
-                  minWidth: 0,
-                  overflow: 'hidden',
-                  textOverflow: 'ellipsis',
-                }}
-              >
-                {parentLabel}
-              </span>
+              {parentLabel}
             </span>
-          ) : null}
-        </div>
+          </div>
+        ) : null}
         <div style={LAYER_ACTIONS_STYLE}>
           <IconButton
             label={visibilityLabel}
@@ -999,7 +1002,7 @@ export function LayersPanel() {
           downDisabled={availability.downDisabled}
           topDisabled={availability.topDisabled}
           bottomDisabled={availability.bottomDisabled}
-          deleteDisabled={element.locked || childIds.length > 0}
+          deleteDisabled={element.locked}
           isDragging={draggedId === element.id}
           dropPosition={dropPosition}
           onDragStart={handleDragStart}
@@ -1105,6 +1108,7 @@ export function LayersPanel() {
             Cerca livello
           </label>
           <div
+            className="ui-layer-search"
             style={{
               display: 'flex',
               alignItems: 'center',

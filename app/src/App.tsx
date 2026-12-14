@@ -133,6 +133,45 @@ function cloneProjectData(data: ProjectData): ProjectData {
   }
 }
 
+function resolveRestoreBase(
+  current: Project | null,
+  targetVersion: ProjectVersion,
+  projects: Project[],
+  versionsProject: Project | null,
+): Project | null {
+  if (current?.id === targetVersion.projectId) {
+    return current;
+  }
+  return (
+    projects.find(project => project.id === targetVersion.projectId) ??
+    versionsProject ??
+    targetVersion.project
+  );
+}
+
+async function loadRestorableVersion(
+  repo: ProjectRepository,
+  targetVersion: ProjectVersion,
+): Promise<ProjectVersion> {
+  const version = await repo.getProjectVersion(targetVersion.id);
+  if (!version || version.projectId !== targetVersion.projectId) {
+    throw new Error('Versione non trovata');
+  }
+  return version;
+}
+
+function createRestoredProject(
+  latestBase: Project,
+  version: ProjectVersion,
+): Project {
+  return {
+    ...latestBase,
+    data: cloneProjectData(version.project.data),
+    updatedAt: new Date().toISOString(),
+    dirty: false,
+  };
+}
+
 /**
  * Risolve una media query in modo sicuro anche negli ambienti (jsdom)
  * pronti di matchMedia: restituisce false (layout desktop) di default.
@@ -303,7 +342,7 @@ interface DrawerPanelProps {
   selectedElement: CanvasElement | null;
   hasSelection: boolean;
   handleToolboxAdd: (item: ToolboxItem) => void;
-  onOpenPageSettings: () => void;
+  onOpenAssetLibrary: () => void;
   side?: boolean;
 }
 
@@ -314,7 +353,7 @@ function DrawerPanel({
   selectedElement,
   hasSelection,
   handleToolboxAdd,
-  onOpenPageSettings,
+  onOpenAssetLibrary,
   side = false,
 }: DrawerPanelProps) {
   const drawerRef = useRef<HTMLDivElement>(null);
@@ -330,7 +369,7 @@ function DrawerPanel({
     <PropertiesPanel element={selectedElement} />
   ) : (
     <aside aria-label="Pannello Proprieta" style={EMPTY_INSPECTOR_STYLE}>
-      <EmptyStateInspector onOpenPageSettings={onOpenPageSettings} />
+      <EmptyStateInspector />
     </aside>
   );
 
@@ -354,7 +393,10 @@ function DrawerPanel({
           />
         </div>
         {drawer === 'toolbox' ? (
-          <Toolbox onAdd={handleToolboxAdd} />
+          <Toolbox
+            onAdd={handleToolboxAdd}
+            onOpenAssetLibrary={onOpenAssetLibrary}
+          />
         ) : (
           <>
             <LayersPanel />
@@ -389,7 +431,10 @@ function DrawerPanel({
         />
       </div>
       {drawer === 'toolbox' ? (
-        <Toolbox onAdd={handleToolboxAdd} />
+        <Toolbox
+          onAdd={handleToolboxAdd}
+          onOpenAssetLibrary={onOpenAssetLibrary}
+        />
       ) : (
         <>
           <LayersPanel />
@@ -492,6 +537,13 @@ function replaceProjectInList(
     }
     return project;
   });
+}
+
+function upsertProjectInList(projects: Project[], updated: Project): Project[] {
+  if (!projects.some(project => project.id === updated.id)) {
+    return [updated, ...projects];
+  }
+  return replaceProjectInList(projects, updated);
 }
 
 function hasProjectName(projects: Project[], name: string): boolean {
@@ -749,6 +801,7 @@ const App: React.FC = () => {
   const [projectManagerOpen, setProjectManagerOpen] = useState(false);
   const [exportSignal, setExportSignal] = useState(0);
   const [versionsOpen, setVersionsOpen] = useState(false);
+  const [versionsProject, setVersionsProject] = useState<Project | null>(null);
   const [versions, setVersions] = useState<ProjectVersion[]>([]);
   const [versionsLoading, setVersionsLoading] = useState(false);
   const [versionsError, setVersionsError] = useState<string | null>(null);
@@ -822,6 +875,15 @@ const App: React.FC = () => {
   const autosaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const firstDirtyAtRef = useRef<number | null>(null);
 
+  const saveCurrentProject = useCallback(async (): Promise<Project | null> => {
+    await saveProject();
+    const saved = useProjectStore.getState().currentProject;
+    if (saved) {
+      setProjects(previous => upsertProjectInList(previous, saved));
+    }
+    return saved;
+  }, [saveProject]);
+
   const flushAutosave = useCallback(async () => {
     if (autosaveTimerRef.current !== null) {
       clearTimeout(autosaveTimerRef.current);
@@ -831,19 +893,19 @@ const App: React.FC = () => {
       return;
     }
     const state = useProjectStore.getState();
-    if (!state.dirty || !state.currentProject) {
+    if (!state.dirty) {
       return;
     }
     isSavingRef.current = true;
     try {
-      await saveProject();
+      await saveCurrentProject();
     } catch (error) {
       console.warn('Autosave failed', error);
     } finally {
       // eslint-disable-next-line require-atomic-updates
       isSavingRef.current = false;
     }
-  }, [saveProject]);
+  }, [saveCurrentProject]);
 
   useEffect(() => {
     if (!dirty) {
@@ -890,30 +952,36 @@ const App: React.FC = () => {
   const canUndo = useProjectStore(state => state.history.undoStack.length > 0);
   const canRedo = useProjectStore(state => state.history.redoStack.length > 0);
 
-  const handleOpenVersions = useCallback(async () => {
-    const current = useProjectStore.getState().currentProject;
-    setPendingRestore(null);
-    setVersionsOpen(true);
-    setVersionsError(null);
-    setVersionsLoading(true);
-    if (!current) {
-      setVersions([]);
-      setVersionsLoading(false);
-      setVersionsError('Nessun progetto aperto.');
-      return;
-    }
-    await flushAutosave();
-    try {
-      const loadedVersions = await repo.listVersions(current.id);
-      setVersions(loadedVersions);
-    } catch (error) {
-      console.warn('Caricamento versioni non riuscito', error);
-      setVersions([]);
-      setVersionsError('Non è stato possibile caricare le versioni.');
-    } finally {
-      setVersionsLoading(false);
-    }
-  }, [flushAutosave, repo]);
+  const handleOpenVersions = useCallback(
+    async (targetProject?: Project) => {
+      const current = useProjectStore.getState().currentProject;
+      const project = targetProject ?? current;
+      setProjectManagerOpen(false);
+      setPendingRestore(null);
+      setVersionsProject(project);
+      setVersionsOpen(true);
+      setVersionsError(null);
+      setVersionsLoading(true);
+      if (!project) {
+        setVersions([]);
+        setVersionsLoading(false);
+        setVersionsError('Nessun progetto salvato o aperto.');
+        return;
+      }
+      await flushAutosave();
+      try {
+        const loadedVersions = await repo.listVersions(project.id);
+        setVersions(loadedVersions);
+      } catch (error) {
+        console.warn('Caricamento versioni non riuscito', error);
+        setVersions([]);
+        setVersionsError('Non è stato possibile caricare le versioni.');
+      } finally {
+        setVersionsLoading(false);
+      }
+    },
+    [flushAutosave, repo],
+  );
 
   const handleCloseVersionsDialog = useCallback(() => {
     if (restoring) {
@@ -924,6 +992,7 @@ const App: React.FC = () => {
       return;
     }
     setVersionsOpen(false);
+    setVersionsProject(null);
   }, [restoring, pendingRestore]);
 
   const handleConfirmRestore = useCallback(async () => {
@@ -931,33 +1000,37 @@ const App: React.FC = () => {
     if (!targetVersion) {
       return;
     }
-    const current = useProjectStore.getState().currentProject;
-    if (!current) {
-      dispatchToast({ message: 'Nessun progetto aperto', kind: 'error' });
+    const store = useProjectStore.getState();
+    const current = store.currentProject;
+    const isCurrent = current?.id === targetVersion.projectId;
+    const base = resolveRestoreBase(
+      current,
+      targetVersion,
+      projects,
+      versionsProject,
+    );
+    if (!base) {
+      dispatchToast({ message: 'Nessun progetto disponibile', kind: 'error' });
       return;
     }
     setRestoring(true);
     try {
-      // Salva lo stato corrente (creando una versione) prima di sovrascrivere.
-      await useProjectStore.getState().saveProject();
-      const version = await repo.getProjectVersion(targetVersion.id);
-      if (!version || version.projectId !== current.id) {
-        throw new Error('Versione non trovata');
+      if (isCurrent) {
+        // Salva lo stato corrente (creando una versione) prima di sovrascrivere.
+        await store.saveProject();
       }
-      const latestCurrent =
-        useProjectStore.getState().currentProject ?? current;
-      const restoredProject: Project = {
-        ...latestCurrent,
-        data: cloneProjectData(version.project.data),
-        updatedAt: new Date().toISOString(),
-        dirty: false,
-      };
+      const version = await loadRestorableVersion(repo, targetVersion);
+      const latestBase = isCurrent
+        ? (useProjectStore.getState().currentProject ?? current ?? base)
+        : base;
+      const restoredProject = createRestoredProject(latestBase, version);
       await repo.saveProject(restoredProject);
       loadProject(restoredProject);
       startAutosave();
-      setProjects(previous => replaceProjectInList(previous, restoredProject));
+      setProjects(previous => upsertProjectInList(previous, restoredProject));
       setPendingRestore(null);
       setVersionsOpen(false);
+      setVersionsProject(null);
       dispatchToast({ message: 'Versione ripristinata', kind: 'success' });
     } catch (error) {
       console.error('Ripristino versione fallito', error);
@@ -965,7 +1038,14 @@ const App: React.FC = () => {
     } finally {
       setRestoring(false);
     }
-  }, [pendingRestore, repo, loadProject, startAutosave]);
+  }, [
+    pendingRestore,
+    projects,
+    versionsProject,
+    repo,
+    loadProject,
+    startAutosave,
+  ]);
 
   const handleNewProject = useCallback(() => {
     const state = useProjectStore.getState();
@@ -979,7 +1059,9 @@ const App: React.FC = () => {
         return;
       }
     }
-    flushAutosave();
+    if (state.currentProject) {
+      flushAutosave();
+    }
     let pageWidth = 600;
     try {
       pageWidth = readPageWidth();
@@ -1314,9 +1396,15 @@ const App: React.FC = () => {
       if (event.key !== 'Escape') {
         return;
       }
-      // Un dialog modale aperto ha la precedenza: gestisce Esc da solo
-      // (chiude il dialog, non il drawer sottostante).
+      // Un dialog modale o un popover in primo piano ha la precedenza:
+      // gestisce Esc da solo (chiude sé stesso, non il drawer sottostante).
       if (pageSettingsOpen || versionsOpen || projectManagerOpen) {
+        return;
+      }
+      if (assetsOpen) {
+        return;
+      }
+      if (document.querySelector('.lookout-help-popover')) {
         return;
       }
       if (drawer !== null) {
@@ -1328,7 +1416,14 @@ const App: React.FC = () => {
     return () => {
       window.removeEventListener('keydown', onKeyDown);
     };
-  }, [drawer, closeDrawer, pageSettingsOpen, versionsOpen, projectManagerOpen]);
+  }, [
+    drawer,
+    closeDrawer,
+    pageSettingsOpen,
+    versionsOpen,
+    projectManagerOpen,
+    assetsOpen,
+  ]);
 
   const handleToolboxAdd = useCallback((item: ToolboxItem) => {
     const element = buildElementFromToolboxItem(item);
@@ -1368,23 +1463,24 @@ const App: React.FC = () => {
   }, []);
 
   const handlePreview = useCallback(() => {
-    saveProject();
+    saveCurrentProject().catch(error => {
+      console.warn("Salvataggio prima dell'anteprima non riuscito", error);
+    });
     setExportSignal(signal => signal + 1);
-  }, [saveProject]);
-
-  const handleTopbarExport = useCallback(() => {
-    saveProject();
-    setExportSignal(signal => signal + 1);
-  }, [saveProject]);
+  }, [saveCurrentProject]);
 
   const handleSaveAndToast = useCallback(async () => {
     try {
-      await saveProject();
+      const saved = await saveCurrentProject();
+      if (!saved) {
+        dispatchToast({ message: 'Salvataggio non riuscito', kind: 'error' });
+        return;
+      }
       dispatchToast({ message: 'Progetto salvato', kind: 'success' });
     } catch {
       dispatchToast({ message: 'Salvataggio non riuscito', kind: 'error' });
     }
-  }, [saveProject]);
+  }, [saveCurrentProject]);
 
   const handleUndo = useCallback(() => {
     useProjectStore.getState().undo();
@@ -1392,18 +1488,6 @@ const App: React.FC = () => {
 
   const handleRedo = useCallback(() => {
     useProjectStore.getState().redo();
-  }, []);
-
-  const handleToggleGrid = useCallback(() => {
-    useProjectStore.getState().toggleGrid();
-  }, []);
-
-  const handleToggleSnap = useCallback(() => {
-    useProjectStore.getState().toggleSnap();
-  }, []);
-
-  const handleResetZoom = useCallback(() => {
-    useProjectStore.getState().setZoom(1);
   }, []);
 
   const handleOpenPageSettings = useCallback(() => {
@@ -1417,6 +1501,13 @@ const App: React.FC = () => {
   const handleCloseAssets = useCallback(() => {
     setAssetsOpen(false);
   }, []);
+
+  const handleOpenAssetLibrary = useCallback(() => {
+    setAssetsOpen(true);
+    if (narrow) {
+      setDrawer(null);
+    }
+  }, [narrow]);
 
   const handleInsertImage = useCallback((asset: Asset, objectUrl: string) => {
     const element = buildImageElementFromAsset(asset, objectUrl);
@@ -1452,29 +1543,16 @@ const App: React.FC = () => {
             currentProject={currentProject}
             loading={loading}
             dirty={dirty}
-            importError={importError}
             canUndo={canUndo}
             canRedo={canRedo}
             onNew={handleNewProject}
             onOpenProjectManager={handleOpenProjectManager}
-            onRename={handleRenameProject}
-            onDelete={handleDeleteProject}
             onSave={handleSaveAndToast}
-            onImportFile={handleImportProject}
             onUndo={handleUndo}
             onRedo={handleRedo}
             onPreview={handlePreview}
             onOpenPageSettings={handleOpenPageSettings}
-            onExport={handleTopbarExport}
-            gridVisible={view.grid}
-            snapEnabled={view.snapEnabled}
-            zoom={view.zoom}
-            onToggleGrid={handleToggleGrid}
-            onToggleSnap={handleToggleSnap}
-            onResetZoom={handleResetZoom}
-            onDownloadProject={handleDownloadProject}
             savedAt={readSavedAt(currentProject)}
-            onOpenVersions={handleOpenVersions}
           />
 
           <ExportPanel exportSignal={exportSignal} showToolbar={false} />
@@ -1526,7 +1604,7 @@ const App: React.FC = () => {
                       selectedElement={selectedElement}
                       hasSelection={hasSelection}
                       handleToolboxAdd={handleToolboxAdd}
-                      onOpenPageSettings={handleOpenPageSettings}
+                      onOpenAssetLibrary={handleOpenAssetLibrary}
                       side
                     />
                   )}
@@ -1589,7 +1667,7 @@ const App: React.FC = () => {
                   selectedElement={selectedElement}
                   hasSelection={hasSelection}
                   handleToolboxAdd={handleToolboxAdd}
-                  onOpenPageSettings={handleOpenPageSettings}
+                  onOpenAssetLibrary={handleOpenAssetLibrary}
                 />
               </>
             )}
@@ -1598,7 +1676,7 @@ const App: React.FC = () => {
           <Dialog
             open={pageSettingsOpen}
             onClose={() => setPageSettingsOpen(false)}
-            title="Impostazioni pagina"
+            title="Impostazioni mail"
           >
             <PageSettingsPanel />
           </Dialog>
@@ -1629,6 +1707,7 @@ const App: React.FC = () => {
             onDelete={handleDeleteProject}
             onImportFile={handleImportProject}
             onDownloadProject={handleDownloadProject}
+            onOpenVersions={handleOpenVersions}
           />
           <AssetDrawer
             open={assetsOpen}

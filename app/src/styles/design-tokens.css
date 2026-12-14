@@ -142,8 +142,19 @@
     --panel-width-560: 560px;
     /* D24 — drawer sinistro più largo per i controlli dei livelli */
     --panel-width-360: 360px;
+
+    /* Sezione 17 — scala condivisa di controlli e superfici [DECISIONE] */
+    --control-height-xs: 26px;
+    --control-height-sm: 28px;
+    --control-height-md: 32px;
+    --control-radius: var(--radius-md);
+    --control-border-color: var(--color-primary-300);
+    --control-border-color-hover: var(--color-primary-400);
+    --control-focus-color: var(--state-focus);
+    --control-checkbox-size: 16px;
+
     /* D24 — area cliccabile compatta dei controlli di riga livello */
-    --layer-control-size: 26px;
+    --layer-control-size: var(--control-height-xs);
 
     /* Pesi font [DECISIONE] */
     --font-weight-semibold: 600;

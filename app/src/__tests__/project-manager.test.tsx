@@ -183,6 +183,7 @@ describe('ProjectManagerModal', () => {
       onDelete: vi.fn(),
       onImportFile: vi.fn(() => true),
       onDownloadProject: vi.fn(),
+      onOpenVersions: vi.fn(),
       ...overrides,
     };
     act(() => {
@@ -263,7 +264,39 @@ describe('ProjectManagerModal', () => {
     expect(onDelete).toHaveBeenCalledWith('proj-a');
   });
 
-  it('seleziona un progetto e lo apre con il pulsante Apri progetto', async () => {
+  it('apre Versioni progetto per il progetto selezionato e lo disabilita se non ce ne sono', async () => {
+    const onOpenVersions = vi.fn();
+    mountModal(
+      [
+        makeProject('proj-a', 'Campagna', 'Natale'),
+        makeProject('proj-b', 'Newsletter', 'Lavoro'),
+      ],
+      { onOpenVersions },
+    );
+
+    const newsletterRow = Array.from(
+      container.querySelectorAll(
+        'ul[aria-label="Progetti salvati"] > li button',
+      ),
+    ).find(button => button.textContent?.includes('Newsletter'));
+    act(() => {
+      (newsletterRow as HTMLButtonElement).click();
+    });
+    await clickButton(container, 'Versioni progetto');
+    expect(onOpenVersions).toHaveBeenCalledWith(
+      expect.objectContaining({ id: 'proj-b', name: 'Newsletter' }),
+    );
+
+    act(() => {
+      root.unmount();
+    });
+    root = ReactDOM.createRoot(container);
+    mountModal([]);
+    const versionsButton = findButton(container, 'Versioni progetto');
+    expect(versionsButton.disabled).toBe(true);
+  });
+
+  it('seleziona un progetto e lo apre con il pulsante Apri selezionato', async () => {
     const projects = [
       makeProject('proj-a', 'Campagna', 'Natale'),
       makeProject('proj-b', 'Newsletter', 'Lavoro'),
@@ -286,7 +319,7 @@ describe('ProjectManagerModal', () => {
     const dialog = container.querySelector(
       '[role="dialog"][aria-modal="true"]',
     )!;
-    await clickButton(dialog, 'Apri progetto');
+    await clickButton(dialog, 'Apri selezionato');
     expect(onOpen).toHaveBeenCalledWith(
       expect.objectContaining({ id: 'proj-b', name: 'Newsletter' }),
     );
@@ -368,7 +401,7 @@ describe('App — Apri progetto', () => {
     expect(container.querySelector('#project-select')).toBeNull();
 
     const openButton = Array.from(header.querySelectorAll('button')).find(
-      button => button.textContent?.trim() === 'Apri progetto',
+      button => button.textContent?.trim() === 'Gestisci progetti',
     );
     expect(openButton).toBeTruthy();
     expect(openButton!.querySelector('svg')).not.toBeNull();

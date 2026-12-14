@@ -54,6 +54,15 @@ interface TransformableNode {
   height(): number;
 }
 
+export function shouldKeepAspectRatio(
+  elements: readonly CanvasElement[],
+): boolean {
+  return (
+    elements.length > 0 &&
+    elements.every(element => element.preserveAspectRatio !== false)
+  );
+}
+
 export function getTransformPatch(
   node: TransformableNode,
   element?: CanvasElement,
@@ -232,6 +241,13 @@ export function CanvasLayer() {
     // Registrar un nodo muta le ref: nodesVersion forza il ricalcolo.
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [selectedElements, visibleIdSet, nodesVersion],
+  );
+
+  // Vincolo attivo in selezione singola se il flag non è false; in selezione
+  // multipla solo se tutte le selezionate hanno il vincolo attivo.
+  const keepRatio = useMemo(
+    () => shouldKeepAspectRatio(selectedElements),
+    [selectedElements],
   );
 
   const handleElementSelect = useCallback(
@@ -644,6 +660,7 @@ export function CanvasLayer() {
         borderDash={wireframe ? [4, 4] : []}
         rotateAnchorOffset={40}
         flipEnabled={false}
+        keepRatio={keepRatio}
         onTransformEnd={handleTransformEnd}
       />
       {renderSelection()}

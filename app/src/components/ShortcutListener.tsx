@@ -13,10 +13,6 @@ export function ShortcutListener() {
   const deleteElement = useProjectStore(state => state.deleteElement);
   const toggleGrid = useProjectStore(state => state.toggleGrid);
   const toggleWireframe = useProjectStore(state => state.toggleWireframe);
-  const { setPreview, preview } = useProjectStore(state => ({
-    setPreview: state.setPreview,
-    preview: state.view.preview,
-  }));
   const getSelectedElements = useProjectStore(
     state => state.getSelectedElements,
   );
@@ -63,11 +59,6 @@ export function ShortcutListener() {
       if (key === 'w') {
         event.preventDefault();
         toggleWireframe();
-        return;
-      }
-      if (key === 'p') {
-        event.preventDefault();
-        setPreview(!preview);
       }
     };
 
@@ -82,8 +73,6 @@ export function ShortcutListener() {
     deleteElement,
     toggleGrid,
     toggleWireframe,
-    setPreview,
-    preview,
     getSelectedElements,
   ]);
 

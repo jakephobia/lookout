@@ -247,11 +247,11 @@ describe('App shell (Step 3)', () => {
 
     expect(document.querySelector('header h1')).not.toBeNull();
     expect(
-      document.querySelector('[role="group"][aria-label="Ciclo progetto"]'),
+      document.querySelector('[aria-label="Anteprima ed esporta"]'),
     ).not.toBeNull();
     expect(
-      document.querySelector('[aria-label="Esporta HTML"]'),
-    ).not.toBeNull();
+      document.querySelector('[role="group"][aria-label="Ciclo progetto"]'),
+    ).toBeNull();
     // La mini barra strumenti è stata rimossa: i controlli stanno nel
     // pannello Proprietà quando c'è una selezione.
     expect(
@@ -412,14 +412,14 @@ describe('App shell (Step 3)', () => {
     unmount();
   });
 
-  it('dialog Impostazioni pagina: si apre, Esc chiude, focus ripristinato', () => {
+  it('dialog Impostazioni mail: si apre, Esc chiude, focus ripristinato', () => {
     const { root, unmount } = mountApp(false);
     act(() => {
       root.render(<App />);
     });
 
     const trigger = document.querySelector(
-      'button[aria-label="Impostazioni pagina"]',
+      'button[aria-label="Impostazioni mail"]',
     )!;
     click(trigger);
 
@@ -446,14 +446,20 @@ describe('App shell (Step 3)', () => {
     });
 
     expect(
-      document.querySelector('[role="group"][aria-label="Ciclo progetto"]'),
+      document.querySelector('[aria-label="Anteprima ed esporta"]'),
     ).not.toBeNull();
     expect(
-      document.querySelector('[aria-label="Esporta HTML"]'),
+      document.querySelector('button[aria-label="Impostazioni mail"]'),
     ).not.toBeNull();
     expect(
-      document.querySelector('button[aria-label="Impostazioni pagina"]'),
-    ).not.toBeNull();
+      document.querySelector(
+        'header.lookout-topbar button[aria-label="Riporta zoom al 100%"]',
+      ),
+    ).toBeNull();
+    expect(
+      document.querySelector('aside[aria-label="Pannello Proprieta"]')
+        ?.textContent,
+    ).not.toContain('Apri proprietà globali email');
 
     unmount();
   });
@@ -491,11 +497,7 @@ describe('App shell (Step 3)', () => {
     const actionLabels = Array.from(actions.querySelectorAll('button')).map(
       button => button.getAttribute('aria-label'),
     );
-    expect(actionLabels).toEqual([
-      'Anteprima',
-      'Impostazioni pagina',
-      'Esporta HTML',
-    ]);
+    expect(actionLabels).toEqual(['Impostazioni mail', 'Anteprima ed esporta']);
     const brand = header.querySelector('.lookout-topbar-brand')!;
     expect(
       brand.compareDocumentPosition(actions) & Node.DOCUMENT_POSITION_FOLLOWING,
@@ -504,40 +506,30 @@ describe('App shell (Step 3)', () => {
     unmount();
   });
 
-  it('header: gruppi con tendine e azioni sempre visibili (D20, D23)', () => {
+  it('header: niente menu, icone e pulsanti richiesti, titolo non editabile', () => {
     const { root, unmount } = mountApp(false);
     act(() => {
       root.render(<App />);
     });
 
     const header = document.querySelector('header.lookout-topbar')!;
-    const menuTriggers = Array.from(
-      header.querySelectorAll<HTMLButtonElement>(
-        '.lookout-topbar-menu-trigger',
-      ),
-    );
-    expect(menuTriggers.map(button => button.textContent?.trim())).toEqual([
-      'File',
-      'Modifica',
-      'Vista',
-      'Esporta',
-    ]);
-
-    const fileTrigger = menuTriggers[0]!;
-    expect(fileTrigger.getAttribute('aria-expanded')).toBe('false');
-    const filePanelId = fileTrigger.getAttribute('aria-controls')!;
-    const filePanel = document.getElementById(filePanelId)!;
-    expect(filePanel.hasAttribute('hidden')).toBe(true);
     expect(
-      filePanel.querySelector('[role="group"][aria-label="Ciclo progetto"]'),
-    ).not.toBeNull();
+      header.querySelectorAll('.lookout-topbar-menu-trigger'),
+    ).toHaveLength(0);
+    expect(header.querySelector('.lookout-topbar-menu-panel')).toBeNull();
+    for (const menuLabel of ['File', 'Modifica', 'Vista', 'Esporta']) {
+      const trigger = Array.from(header.querySelectorAll('button')).find(
+        button => button.textContent?.trim() === menuLabel,
+      );
+      expect(trigger, `menu ${menuLabel} rimosso`).toBeUndefined();
+    }
 
     const alwaysVisible = [
+      'Gestisci progetti',
       'Nuovo',
       'Salva',
-      'Anteprima',
-      'Impostazioni pagina',
-      'Esporta HTML',
+      'Impostazioni mail',
+      'Anteprima ed esporta',
     ];
     for (const label of alwaysVisible) {
       const button = Array.from(header.querySelectorAll('button')).find(
@@ -549,24 +541,71 @@ describe('App shell (Step 3)', () => {
       expect(button!.closest('[hidden]')).toBeNull();
     }
 
-    click(fileTrigger);
-    expect(fileTrigger.getAttribute('aria-expanded')).toBe('true');
-    expect(filePanel.hasAttribute('hidden')).toBe(false);
-    pressEscape();
-    expect(fileTrigger.getAttribute('aria-expanded')).toBe('false');
-    expect(filePanel.hasAttribute('hidden')).toBe(true);
-    expect(document.activeElement).toBe(fileTrigger);
+    const historyLabels = Array.from(
+      header.querySelectorAll<HTMLButtonElement>(
+        '.lookout-topbar-history button',
+      ),
+    ).map(button => button.getAttribute('aria-label'));
+    expect(historyLabels).toEqual(['Annulla', 'Ripeti']);
 
-    const viewTrigger = menuTriggers.find(
-      button => button.textContent?.trim() === 'Vista',
-    )!;
-    click(viewTrigger);
-    const gridButton = Array.from(
-      header.querySelectorAll<HTMLButtonElement>('.lookout-topbar-menu-item'),
-    ).find(button => button.textContent?.includes('griglia'))!;
-    expect(useProjectStore.getState().view.grid).toBe(false);
-    click(gridButton);
-    expect(useProjectStore.getState().view.grid).toBe(true);
+    expect(header.querySelector('input')).toBeNull();
+    const title = header.querySelector('.lookout-topbar-title');
+    expect(title).not.toBeNull();
+    expect(title?.tagName).toBe('P');
+    expect(title?.textContent?.trim()).toBeTruthy();
+
+    const savedStatus = header.querySelector('[data-testid="autosave-status"]');
+    expect(savedStatus).not.toBeNull();
+    expect(savedStatus?.textContent).toMatch(
+      /^(Salvato alle \d{2}:\d{2}|Non ancora salvato)$/,
+    );
+
+    const pill = document.querySelector('.lookout-zoom-grid-pill')!;
+    expect(
+      pill.querySelector('button[aria-label="Mostra griglia"]'),
+    ).not.toBeNull();
+    expect(pill.querySelector('button[aria-label="Aggancia"]')).not.toBeNull();
+    expect(
+      pill.querySelector('button[aria-label="Riporta zoom al 100%"]'),
+    ).not.toBeNull();
+
+    unmount();
+  });
+
+  it('Esc chiude il drawer laterale quando non ci sono menu topbar', () => {
+    const { root, unmount } = mountApp(false);
+    act(() => {
+      root.render(<App />);
+    });
+
+    expect(document.querySelector('.lookout-drawer')).not.toBeNull();
+    expect(document.querySelector('.lookout-topbar-menu-trigger')).toBeNull();
+
+    pressEscape();
+    expect(document.querySelector('.lookout-drawer')).toBeNull();
+
+    unmount();
+  });
+
+  it('pillola zoom: reset al 100% attivo solo quando lo zoom non è 100%', () => {
+    const { root, unmount } = mountApp(false);
+    act(() => {
+      root.render(<App />);
+    });
+
+    const reset = document.querySelector(
+      'button[aria-label="Riporta zoom al 100%"]',
+    ) as HTMLButtonElement;
+    expect(reset).not.toBeNull();
+    expect(reset.disabled).toBe(true);
+
+    click(document.querySelector('button[aria-label="Zoom avanti"]')!);
+    expect(useProjectStore.getState().view.zoom).toBeCloseTo(1.1);
+    expect(reset.disabled).toBe(false);
+
+    click(reset);
+    expect(useProjectStore.getState().view.zoom).toBe(1);
+    expect(reset.disabled).toBe(true);
 
     unmount();
   });
@@ -666,11 +705,11 @@ describe('App shell (Step 3)', () => {
     ).toBeNull();
 
     const previewButton = header.querySelector(
-      'button[aria-label="Anteprima"]',
+      'button[aria-label="Anteprima ed esporta"]',
     )!;
     expect(previewButton.getAttribute('role')).toBeNull();
     expect(previewButton.getAttribute('title')).toBeTruthy();
-    expect(previewButton.textContent?.trim()).toBe('Anteprima');
+    expect(previewButton.textContent?.trim()).toBe('Anteprima ed esporta');
 
     const exportPanel = document.querySelector('[data-testid="export-panel"]')!;
     expect(exportPanel.getAttribute('data-export-signal')).toBe('0');

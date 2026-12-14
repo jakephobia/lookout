@@ -38,6 +38,7 @@ export interface ProjectManagerModalProps {
   onDelete: (id: string) => Promise<void> | void;
   onImportFile: (file: File) => Promise<boolean> | boolean;
   onDownloadProject: (project: Project) => void;
+  onOpenVersions?: (project: Project) => void;
 }
 
 const SECTION_STYLE: CSSProperties = {
@@ -318,7 +319,7 @@ function ModalFooter({ canOpen, working, onClose, onOpen }: ModalFooterProps) {
         onClick={onOpen}
         disabled={!canOpen || working}
       >
-        Apri progetto
+        Apri selezionato
       </Button>
     </div>
   );
@@ -454,6 +455,22 @@ function ProjectEditor({
   );
 }
 
+function projectDisplayName(project: Project | null): string {
+  return project?.name ?? '';
+}
+
+function projectDisplayTag(project: Project | null): string {
+  return (project?.tag ?? '').trim();
+}
+
+function resolveErrorMessage(
+  localError: string | null,
+  actionError: string | null,
+  importError: string | null,
+): string | null {
+  return localError ?? actionError ?? importError;
+}
+
 export function ProjectManagerModal({
   open,
   projects,
@@ -469,15 +486,19 @@ export function ProjectManagerModal({
   onDelete,
   onImportFile,
   onDownloadProject,
+  onOpenVersions,
 }: ProjectManagerModalProps) {
-  const initial = initialSelection(projects, currentProject);
   const [query, setQuery] = useState('');
   const [tagFilter, setTagFilter] = useState(ALL_TAGS_VALUE);
   const [selectedId, setSelectedId] = useState<string | null>(
-    initial?.id ?? null,
+    () => initialSelection(projects, currentProject)?.id ?? null,
   );
-  const [nameDraft, setNameDraft] = useState(initial?.name ?? '');
-  const [tagDraft, setTagDraft] = useState((initial?.tag ?? '').trim());
+  const [nameDraft, setNameDraft] = useState(() =>
+    projectDisplayName(initialSelection(projects, currentProject)),
+  );
+  const [tagDraft, setTagDraft] = useState(() =>
+    projectDisplayTag(initialSelection(projects, currentProject)),
+  );
   const [working, setWorking] = useState(false);
   const [localError, setLocalError] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -527,8 +548,8 @@ export function ProjectManagerModal({
     return projects.find(project => project.id === selectedId) ?? null;
   }, [projects, selectedId]);
 
-  const selectedName = selectedProject?.name ?? '';
-  const selectedTag = (selectedProject?.tag ?? '').trim();
+  const selectedName = projectDisplayName(selectedProject);
+  const selectedTag = projectDisplayTag(selectedProject);
 
   useEffect(() => {
     const stillVisible =
@@ -627,6 +648,13 @@ export function ProjectManagerModal({
     }
   };
 
+  const handleOpenVersionsSelected = (): void => {
+    if (!selectedProject || !onOpenVersions) {
+      return;
+    }
+    onOpenVersions(selectedProject);
+  };
+
   const handleImportClick = (): void => {
     fileInputRef.current?.click();
   };
@@ -660,7 +688,11 @@ export function ProjectManagerModal({
     runImport(file);
   };
 
-  const errorMessage = localError ?? actionError ?? importError;
+  const errorMessage = resolveErrorMessage(
+    localError,
+    actionError,
+    importError,
+  );
 
   return (
     <Dialog open={open} onClose={onClose} title="Apri progetto">
@@ -701,6 +733,20 @@ export function ProjectManagerModal({
           >
             <Icon name="plus" size={14} />
             Importa progetto…
+          </Button>
+          <Button
+            variant="secondary"
+            size="sm"
+            onClick={handleOpenVersionsSelected}
+            disabled={!selectedProject || working || !onOpenVersions}
+            title={
+              selectedProject
+                ? 'Apri le versioni salvate del progetto selezionato'
+                : 'Nessun progetto salvato selezionato'
+            }
+          >
+            <Icon name="refresh" size={14} />
+            Versioni progetto
           </Button>
           <input
             ref={fileInputRef}
