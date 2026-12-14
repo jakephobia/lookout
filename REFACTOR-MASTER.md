@@ -832,3 +832,17 @@ Accettate il 2026-12-14. Scartate: PR-04, PR-06, PR-07, PR-08, PR-15.
 - A10: rimosse da Proprietà le checkbox Visibile/Bloccato (si gestiscono dai Livelli).
 - A11: rimosso da Proprietà il campo numerico Livello (ordine solo dai Livelli).
 - D etichette: "Apri progetto" header → "Gestisci progetti" (nel modal "Apri selezionato"); redo → "Ripeti"; rimossa scorciatoia P non usata (view.preview senza effetto); "Salva tag"/"Salva HTML" espliciti; Help "Duplica elemento"; "Carica immagine" unificato.
+
+---
+
+## 17. Uniformità grafica trasversale (richiesta utente 2026-12-14)
+
+Obiettivo: nessuna eccezione visiva non motivata tra controlli dello stesso tipo/contesto. Regole:
+- Stessa altezza per i controlli nella stessa barra/riga: bottoni e IconButton topbar tutti alla stessa altezza; campi Input/Select/NumericInput dei pannelli alla stessa altezza; controlli riga Livelli tutti 28px o 26px coerenti.
+- Bottoni primari/secondari/ghost: stessi padding, radius, font-size/weight, gap icona-testo; icone otticamente centrate e stessa dimensione.
+- Input/Select/Slider/checkbox: bordo, radius, altezza e focus ring coerenti tra Proprietà, Impostazioni pagina, Export, Modali.
+- Token condivisi per le altezze di controllo (es. `--control-height-sm/md`) in design-tokens.css, usati da ui.css/main.css; nessun valore magico sparso se esiste il token.
+- Spaziature coerenti con i token `--space-*`; niente box a filo dei bordi, niente doppi bordi, niente controlli che escono dal contenitore.
+- Header/footer di pannelli e modal con padding coerenti; etichette con stessa gerarchia tipografica.
+- Numeri variabili con `tabular-nums`; tutti i controlli solo tema chiaro (D23).
+- Verifica con Playwright: misurare le altezze computed dei gruppi di controlli (topbar, drawer Proprietà, righe Livelli, footer modal export) e correggere le differenze; screenshot a 1280×720 e 1024×768.
