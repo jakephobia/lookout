@@ -128,4 +128,69 @@ describe('Post-build export HTML validation (Phase 10)', () => {
     expect(html).not.toContain('<script');
     expect(html).toContain('&lt;script');
   });
+
+  it('forza il tema chiaro di default con meta, colori e fallback ogsc/Gmail', () => {
+    const project = makeProject([makeElement()]);
+    const html = applyVmlFallback(
+      buildHtml(buildEmailLayoutTree(buildLayoutTree(project))),
+    );
+
+    expect(html).toContain('<meta name="color-scheme" content="light only" />');
+    expect(html).toContain(
+      '<meta name="supported-color-schemes" content="light only" />',
+    );
+    expect(html).toContain(':root { color-scheme: only light; }');
+    expect(html).toContain('class="lk-force-light"');
+    expect(html).toContain('[data-ogsc] body.lk-force-light');
+    expect(html).toContain('[data-ogsb] body.lk-force-light');
+    expect(html).toContain('u + .lk-force-light');
+    expect(html).toContain('#MessageViewBody .lk-force-light');
+    expect(html).not.toMatch(/prefers-color-scheme\s*:\s*dark/i);
+
+    const htmlIssues = validateHtmlString(html);
+    expect(
+      htmlIssues.filter(
+        issue =>
+          issue.code === 'TAG_NOT_ALLOWED' ||
+          issue.code === 'ATTRIBUTE_NOT_ALLOWED',
+      ),
+    ).toHaveLength(0);
+  });
+
+  it('rispetta forceLightTheme:false senza meta color-scheme né fallback tema', () => {
+    const project = makeProject([makeElement()]);
+    const page = { ...project.data.page, forceLightTheme: false };
+    const html = applyVmlFallback(
+      buildHtml(buildEmailLayoutTree(buildLayoutTree(project)), page),
+    );
+
+    expect(html).not.toContain('name="color-scheme"');
+    expect(html).not.toContain('name="supported-color-schemes"');
+    expect(html).not.toContain('color-scheme: only light');
+    expect(html).not.toContain('lk-force-light');
+    expect(html).not.toContain('[data-ogsc]');
+  });
+
+  it('aggiunge un colore solido di riserva agli sfondi con gradiente', () => {
+    const container = makeElement({
+      id: 'container-gradient',
+      type: 'CONTAINER',
+      width: 300,
+      height: 120,
+      fill: 'linear-gradient(90deg, #f1f5f9, #e2e8f0)',
+      cornerRadius: 12,
+    });
+    const project = makeProject([container]);
+    const html = applyVmlFallback(
+      buildHtml(buildEmailLayoutTree(buildLayoutTree(project))),
+    );
+
+    expect(html).toContain('background-image:linear-gradient');
+    expect(html).toContain('background-color:#f1f5f9');
+    expect(
+      validateHtmlString(html).filter(
+        issue => issue.code === 'ATTRIBUTE_NOT_ALLOWED',
+      ),
+    ).toHaveLength(0);
+  });
 });

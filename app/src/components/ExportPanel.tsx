@@ -42,10 +42,16 @@ import {
   type ExportPackFile,
   type ExportPackFileKind,
 } from '../utils/exportPack';
+import {
+  isPreflightExportBlocked,
+  runPreflight,
+  type PreflightIssue,
+} from '../utils/preflight';
 import { ExportPreviewModal } from './ExportPreviewModal';
 import { Button, Icon, type IconName } from './ui';
 
 const EMPTY_ISSUES: ValidationIssue[] = [];
+const EMPTY_PREFLIGHT_ISSUES: readonly PreflightIssue[] = [];
 const EXPORT_ICON_SIZE = 16;
 const PACK_ERROR_MESSAGE =
   'Impossibile preparare il pacchetto export. Riprova.';
@@ -154,6 +160,7 @@ interface CompiledOutput {
   html: string;
   status: GlobalStatus;
   issues: ValidationIssue[];
+  preflight: PreflightIssue[];
   elementsRef: CanvasElement[];
   pageRef: PageSettings;
 }
@@ -173,6 +180,7 @@ function buildProject(elements: CanvasElement[], page: PageSettings): Project {
 function compileProject(
   elements: CanvasElement[],
   page: PageSettings,
+  assetBytesById: Readonly<Record<string, number>> = {},
 ): CompiledOutput {
   const project = buildProject(elements, page);
   const layoutTree = buildLayoutTree(project);
@@ -182,13 +190,53 @@ function compileProject(
     ...validateOutlookCompatibility(project),
     ...validateHtmlString(html),
   ];
+  const preflight = runPreflight({
+    elements,
+    page,
+    html,
+    assetBytesById,
+  });
   return {
     html,
     status: getGlobalStatus(issues),
     issues,
+    preflight,
     elementsRef: elements,
     pageRef: page,
   };
+}
+
+async function resolveAssetBytes(
+  elements: CanvasElement[],
+): Promise<Record<string, number>> {
+  const wanted = new Set<string>();
+  for (const element of elements) {
+    if (element.type === 'IMAGE' && element.assetId) {
+      wanted.add(element.assetId);
+    }
+  }
+  if (wanted.size === 0) {
+    return {};
+  }
+  try {
+    const repo = await new ProjectRepository().getAssetsRepo();
+    if (!repo) {
+      return {};
+    }
+    const sizes: Record<string, number> = {};
+    for (const asset of repo.listAssets()) {
+      if (wanted.has(asset.id) && asset.blob) {
+        sizes[asset.id] = asset.blob.size;
+      }
+    }
+    return sizes;
+  } catch (error) {
+    console.warn(
+      'Impossibile leggere il peso degli asset per il pre-flight',
+      error,
+    );
+    return {};
+  }
 }
 
 /**
@@ -381,26 +429,43 @@ export function ExportPanel({
     output && (output.elementsRef !== elements || output.pageRef !== page),
   );
 
-  // W6: con safeOutlook attivo (valore usato per l'ultimo output) ed
-  // errori bloccanti, l'export è fermo finché il progetto non cambia.
-  const exportBlocked = Boolean(
+  // W6/W14: con safeOutlook attivo (valore usato per l'ultimo output) ed
+  // errori bloccanti (validator Outlook o pre-flight), l'export è fermo
+  // finché il progetto non cambia. Gli avvisi restano informativi.
+  const validatorBlocked = Boolean(
     output &&
     !isStale &&
     isExportBlocked(output.issues, output.pageRef.safeOutlook),
   );
-  const blockingFriendly =
+  const preflightBlocked = Boolean(
+    output &&
+    !isStale &&
+    isPreflightExportBlocked(output.preflight, output.pageRef.safeOutlook),
+  );
+  const exportBlocked = validatorBlocked || preflightBlocked;
+  const blockingFriendly: Array<{ title: string; suggestion: string }> =
     exportBlocked && output
-      ? output.issues
-          .filter(issue => issue.type === 'ERROR')
-          .map(issue => getFriendlyIssue(issue))
-          .filter(
-            (friendly, index, list) =>
-              list.findIndex(
-                other =>
-                  other.title === friendly.title &&
-                  other.suggestion === friendly.suggestion,
-              ) === index,
-          )
+      ? [
+          ...output.issues
+            .filter(issue => issue.type === 'ERROR')
+            .map(issue => {
+              const friendly = getFriendlyIssue(issue);
+              return { title: friendly.title, suggestion: friendly.suggestion };
+            }),
+          ...output.preflight
+            .filter(issue => issue.severity === 'error')
+            .map(issue => ({
+              title: issue.title,
+              suggestion: issue.suggestion,
+            })),
+        ].filter(
+          (friendly, index, list) =>
+            list.findIndex(
+              other =>
+                other.title === friendly.title &&
+                other.suggestion === friendly.suggestion,
+            ) === index,
+        )
       : [];
 
   const handleExport = useCallback(() => {
@@ -411,19 +476,22 @@ export function ExportPanel({
     setExportError(null);
     // Un frame per permettere alla UI di mostrare lo stato busy.
     exportTimer.current = window.setTimeout(() => {
-      try {
-        setOutput(compileProject(elements, page));
-        setPackError(null);
-        setPackWarnings([]);
-        setModalOpen(true);
-      } catch (error) {
-        console.error('Export failed:', error);
-        setOutput(null);
-        setModalOpen(false);
-        setExportError('Impossibile compilare l’HTML Outlook. Riprova.');
-      } finally {
-        setBusy(false);
-      }
+      resolveAssetBytes(elements)
+        .then(assetBytesById => {
+          setOutput(compileProject(elements, page, assetBytesById));
+          setPackError(null);
+          setPackWarnings([]);
+          setModalOpen(true);
+        })
+        .catch((error: unknown) => {
+          console.error('Export failed:', error);
+          setOutput(null);
+          setModalOpen(false);
+          setExportError('Impossibile compilare l’HTML Outlook. Riprova.');
+        })
+        .finally(() => {
+          setBusy(false);
+        });
     }, 0);
   }, [elements, page, busy, exportBlocked]);
 
@@ -510,6 +578,22 @@ export function ExportPanel({
     }
   }, [output]);
 
+  const handleGoToIssue = useCallback((issue: PreflightIssue) => {
+    setModalOpen(false);
+    if (issue.target === 'element' && issue.elementId) {
+      useProjectStore.getState().selectElement(issue.elementId);
+      return;
+    }
+    // Problema di pagina: apriamo il pannello Impostazioni pagina tramite il
+    // trigger della topbar (lo stato del Dialog vive in App.tsx).
+    window.setTimeout(() => {
+      const trigger = document.querySelector<HTMLButtonElement>(
+        '.lookout-topbar-pagesettings, button[aria-label="Impostazioni pagina"]',
+      );
+      trigger?.click();
+    }, 0);
+  }, []);
+
   const preview = (
     <ExportPreviewModal
       open={modalOpen && output !== null}
@@ -517,6 +601,8 @@ export function ExportPanel({
       html={output?.html ?? ''}
       status={output?.status ?? 'SAFE'}
       issues={output?.issues ?? EMPTY_ISSUES}
+      preflightIssues={output?.preflight ?? EMPTY_PREFLIGHT_ISSUES}
+      onGoToIssue={handleGoToIssue}
       busy={busy}
       isStale={isStale}
       errorMessage={exportError}

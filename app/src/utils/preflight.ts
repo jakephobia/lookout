@@ -1,0 +1,444 @@
+/* LOOKOUT — Pre-flight check (Fase 2, W14).
+ *
+ * Controlli leggeri e puri eseguiti prima dell'export:
+ * - immagini senza descrizione (alt obbligatorio);
+ * - pulsanti con link vuoto o "#";
+ * - contrasto testo/sfondo insufficiente (WCAG AA);
+ * - immagini pesanti (data URI o dimensione asset nota);
+ * - dimensione dell'HTML generato.
+ *
+ * Il blocco dell'export resta demandato al chiamante: si blocca SOLO con
+ * safeOutlook attivo e almeno un errore bloccante (`severity: 'error'`).
+ * Gli avvisi restano informativi. I messaggi sono in italiano semplice (D17).
+ */
+
+import type { CanvasElement, PageSettings } from '../store/types';
+import { hexToRgb, parseColorToHex, type RgbColor } from './color';
+import {
+  buildElementMap,
+  getElementAncestors,
+  getVisibleElements,
+} from './elementTree';
+
+export type PreflightSeverity = 'error' | 'warning';
+
+export type PreflightIssueCode =
+  | 'MISSING_ALT'
+  | 'EMPTY_LINK'
+  | 'LOW_CONTRAST'
+  | 'HEAVY_IMAGE'
+  | 'HTML_TOO_LARGE';
+
+export interface PreflightIssue {
+  /** Chiave stabile per liste React e test. */
+  readonly id: string;
+  readonly code: PreflightIssueCode;
+  readonly severity: PreflightSeverity;
+  readonly title: string;
+  readonly suggestion: string;
+  /** Elemento da selezionare; null per problemi di pagina/progetto. */
+  readonly elementId: string | null;
+  /** Azione "Vai al problema": seleziona un elemento o apre il pannello pagina. */
+  readonly target: 'element' | 'page';
+}
+
+export const PREFLIGHT_THRESHOLDS = {
+  /** Rapporto minimo WCAG AA per testo normale. */
+  minContrastRatio: 4.5,
+  /** Rapporto minimo WCAG AA per testo grande. */
+  minLargeTextContrastRatio: 3,
+  /** Soglia testo grande in px (18pt). */
+  largeTextFontSize: 24,
+  /** Soglia testo grande in grassetto in px (14pt). */
+  largeBoldTextFontSize: 18.5,
+  /** Peso considerato grassetto. */
+  boldFontWeight: 600,
+  /** Peso massimo consigliato per singola immagine (300 KB). */
+  maxImageBytes: 300 * 1024,
+  /** Dimensione massima consigliata dell'HTML esportato (500 KB). */
+  maxHtmlBytes: 500 * 1024,
+} as const;
+
+export interface RunPreflightInput {
+  readonly elements: readonly CanvasElement[];
+  readonly page: PageSettings;
+  /** HTML appena compilato, se disponibile, per il controllo dimensione. */
+  readonly html?: string;
+  /** Peso in byte degli asset locali, indicizzato per id asset/immagine. */
+  readonly assetBytesById?: Readonly<Record<string, number>>;
+}
+
+const DEFAULT_TEXT_COLOR = '#000000';
+const DEFAULT_BUTTON_FILL = '#ffffff';
+const DEFAULT_PAGE_BACKGROUND = '#ffffff';
+const DEFAULT_FONT_SIZE = 16;
+const DEFAULT_FONT_WEIGHT = 400;
+const CHANNEL_MAX = 255;
+const LUMINANCE_THRESHOLD = 0.03928;
+const LUMINANCE_OFFSET = 0.055;
+const LUMINANCE_DIVISOR = 1.055;
+const LUMINANCE_EXPONENT = 2.4;
+const LUMINANCE_LINEAR_DIVISOR = 12.92;
+const RED_LUMINANCE = 0.2126;
+const GREEN_LUMINANCE = 0.7152;
+const BLUE_LUMINANCE = 0.0722;
+const CONTRAST_BIAS = 0.05;
+const BASE64_BLOCK = 3;
+const BASE64_DIVISOR = 4;
+const BASE64_PAD_ONE = 1;
+const BASE64_PAD_TWO = 2;
+const BYTES_PER_KILOBYTE = 1024;
+
+function parseColor(value: string | undefined): RgbColor | null {
+  if (!value) {
+    return null;
+  }
+  const hex = parseColorToHex(value);
+  return hex ? hexToRgb(hex) : null;
+}
+
+function nonTransparentColor(value: string | undefined): RgbColor | null {
+  if (!value || value.trim().toLowerCase() === 'transparent') {
+    return null;
+  }
+  return parseColor(value);
+}
+
+function linearChannel(channel: number): number {
+  const normalized = Math.min(1, Math.max(0, channel / CHANNEL_MAX));
+  return normalized <= LUMINANCE_THRESHOLD
+    ? normalized / LUMINANCE_LINEAR_DIVISOR
+    : Math.pow(
+        (normalized + LUMINANCE_OFFSET) / LUMINANCE_DIVISOR,
+        LUMINANCE_EXPONENT,
+      );
+}
+
+function relativeLuminance(color: RgbColor): number {
+  return (
+    RED_LUMINANCE * linearChannel(color.r) +
+    GREEN_LUMINANCE * linearChannel(color.g) +
+    BLUE_LUMINANCE * linearChannel(color.b)
+  );
+}
+
+/**
+ * Rapporto di contrasto WCAG tra due colori (1–21).
+ * Restituisce null se almeno un colore non è interpretabile.
+ */
+export function getContrastRatio(
+  foreground: string | undefined,
+  background: string | undefined,
+): number | null {
+  const fg = parseColor(foreground);
+  const bg = parseColor(background);
+  if (!fg || !bg) {
+    return null;
+  }
+  const lumA = relativeLuminance(fg);
+  const lumB = relativeLuminance(bg);
+  const lighter = Math.max(lumA, lumB);
+  const darker = Math.min(lumA, lumB);
+  return (lighter + CONTRAST_BIAS) / (darker + CONTRAST_BIAS);
+}
+
+function elementExportText(element: CanvasElement): string {
+  if (element.type === 'BUTTON') {
+    return element.label || element.text || element.content || '';
+  }
+  return element.text || element.content || '';
+}
+
+function resolveBackground(
+  element: CanvasElement,
+  elementMap: Map<string, CanvasElement>,
+  page: PageSettings,
+): RgbColor | null {
+  if (element.type === 'BUTTON') {
+    return (
+      nonTransparentColor(element.fill) ??
+      parseColor(DEFAULT_BUTTON_FILL) ??
+      null
+    );
+  }
+  const ownFill = nonTransparentColor(element.fill);
+  if (ownFill && element.type === 'SHAPE') {
+    return ownFill;
+  }
+  for (const ancestor of getElementAncestors(element, elementMap)) {
+    if (ancestor.type !== 'CONTAINER') {
+      continue;
+    }
+    const ancestorFill = nonTransparentColor(ancestor.fill);
+    if (ancestorFill) {
+      return ancestorFill;
+    }
+  }
+  return (
+    parseColor(page.backgroundColor) ?? parseColor(DEFAULT_PAGE_BACKGROUND)
+  );
+}
+
+function isLargeText(element: CanvasElement): boolean {
+  const fontSize = element.fontSize ?? DEFAULT_FONT_SIZE;
+  if (fontSize >= PREFLIGHT_THRESHOLDS.largeTextFontSize) {
+    return true;
+  }
+  const weight = element.fontWeight;
+  const numericWeight =
+    typeof weight === 'number'
+      ? weight
+      : typeof weight === 'string' && /^\d+$/.test(weight)
+        ? Number.parseInt(weight, 10)
+        : weight === 'bold'
+          ? PREFLIGHT_THRESHOLDS.boldFontWeight
+          : DEFAULT_FONT_WEIGHT;
+  return (
+    numericWeight >= PREFLIGHT_THRESHOLDS.boldFontWeight &&
+    fontSize >= PREFLIGHT_THRESHOLDS.largeBoldTextFontSize
+  );
+}
+
+function contrastIssue(
+  element: CanvasElement,
+  elementMap: Map<string, CanvasElement>,
+  page: PageSettings,
+): PreflightIssue | null {
+  if (
+    element.type !== 'TEXT' &&
+    element.type !== 'SHAPE' &&
+    element.type !== 'BUTTON'
+  ) {
+    return null;
+  }
+  if (elementExportText(element).trim() === '') {
+    return null;
+  }
+  const textColor = element.color ?? DEFAULT_TEXT_COLOR;
+  const background = resolveBackground(element, elementMap, page);
+  if (!background) {
+    return null;
+  }
+  const hexBackground = `#${[background.r, background.g, background.b]
+    .map(channel => channel.toString(16).padStart(2, '0'))
+    .join('')}`;
+  const ratio = getContrastRatio(textColor, hexBackground);
+  if (ratio === null) {
+    return null;
+  }
+  const minimum = isLargeText(element)
+    ? PREFLIGHT_THRESHOLDS.minLargeTextContrastRatio
+    : PREFLIGHT_THRESHOLDS.minContrastRatio;
+  if (ratio >= minimum) {
+    return null;
+  }
+  return {
+    id: `LOW_CONTRAST:${element.id}`,
+    code: 'LOW_CONTRAST',
+    severity: 'warning',
+    title: 'Un testo potrebbe essere difficile da leggere.',
+    suggestion:
+      'Scegli un colore più scuro per il testo o uno sfondo più chiaro.',
+    elementId: element.id,
+    target: 'element',
+  };
+}
+
+function missingAltIssue(element: CanvasElement): PreflightIssue | null {
+  if (element.type !== 'IMAGE') {
+    return null;
+  }
+  if (element.alt && element.alt.trim() !== '') {
+    return null;
+  }
+  return {
+    id: `MISSING_ALT:${element.id}`,
+    code: 'MISSING_ALT',
+    severity: 'error',
+    title: 'Un’immagine non ha una descrizione.',
+    suggestion:
+      'Aggiungi una breve descrizione dell’immagine: serve a chi non può vederla.',
+    elementId: element.id,
+    target: 'element',
+  };
+}
+
+function emptyLinkIssue(element: CanvasElement): PreflightIssue | null {
+  if (element.type !== 'BUTTON') {
+    return null;
+  }
+  const href = (element.href ?? '').trim();
+  if (href !== '' && href !== '#') {
+    return null;
+  }
+  return {
+    id: `EMPTY_LINK:${element.id}`,
+    code: 'EMPTY_LINK',
+    severity: 'error',
+    title: 'Un pulsante non porta da nessuna parte.',
+    suggestion:
+      'Aggiungi un indirizzo che inizi con https:// oppure togli il pulsante.',
+    elementId: element.id,
+    target: 'element',
+  };
+}
+
+/**
+ * Stima i byte di una data URI (base64 o percent-encoded).
+ * Per URL remoti non è possibile conoscere il peso: restituisce null.
+ */
+export function estimateImageBytes(source: string): number | null {
+  if (!source.startsWith('data:')) {
+    return null;
+  }
+  const comma = source.indexOf(',');
+  if (comma < 0) {
+    return source.length;
+  }
+  const metadata = source.slice(0, comma);
+  const payload = source.slice(comma + 1);
+  if (!/;base64/i.test(metadata)) {
+    try {
+      return decodeURIComponent(payload).length;
+    } catch {
+      return payload.length;
+    }
+  }
+  const clean = payload.replace(/\s+/g, '');
+  if (clean === '') {
+    return 0;
+  }
+  const padding = clean.endsWith('==')
+    ? BASE64_PAD_TWO
+    : clean.endsWith('=')
+      ? BASE64_PAD_ONE
+      : 0;
+  return Math.max(
+    0,
+    Math.floor((clean.length * BASE64_BLOCK) / BASE64_DIVISOR) - padding,
+  );
+}
+
+function imageBytes(
+  element: CanvasElement,
+  assetBytesById: Readonly<Record<string, number>>,
+): number | null {
+  if (element.assetId) {
+    const assetBytes = assetBytesById[element.assetId];
+    if (typeof assetBytes === 'number' && Number.isFinite(assetBytes)) {
+      return assetBytes;
+    }
+  }
+  const source = element.src || element.imageSrc || '';
+  if (!source) {
+    return null;
+  }
+  return estimateImageBytes(source);
+}
+
+function heavyImageIssue(
+  element: CanvasElement,
+  assetBytesById: Readonly<Record<string, number>>,
+): PreflightIssue | null {
+  if (element.type !== 'IMAGE') {
+    return null;
+  }
+  const bytes = imageBytes(element, assetBytesById);
+  if (bytes === null || bytes <= PREFLIGHT_THRESHOLDS.maxImageBytes) {
+    return null;
+  }
+  const kilobytes = Math.round(bytes / BYTES_PER_KILOBYTE);
+  return {
+    id: `HEAVY_IMAGE:${element.id}`,
+    code: 'HEAVY_IMAGE',
+    severity: 'warning',
+    title: `Un’immagine è molto pesante (circa ${kilobytes} KB).`,
+    suggestion:
+      'Usa un’immagine più leggera o rimpiccioliscila prima di inserirla.',
+    elementId: element.id,
+    target: 'element',
+  };
+}
+
+export function getHtmlByteSize(html: string): number {
+  return new TextEncoder().encode(html).length;
+}
+
+function htmlSizeIssue(html: string): PreflightIssue | null {
+  const bytes = getHtmlByteSize(html);
+  if (bytes <= PREFLIGHT_THRESHOLDS.maxHtmlBytes) {
+    return null;
+  }
+  const kilobytes = Math.round(bytes / BYTES_PER_KILOBYTE);
+  return {
+    id: 'HTML_TOO_LARGE:page',
+    code: 'HTML_TOO_LARGE',
+    severity: 'warning',
+    title: `L’email è molto grande (circa ${kilobytes} KB).`,
+    suggestion:
+      'Riduci il numero o il peso delle immagini e degli elementi, poi riprova.',
+    elementId: null,
+    target: 'page',
+  };
+}
+
+/**
+ * Esegue tutti i controlli pre-flight sugli elementi visibili.
+ * L'ordine è stabile: elementi nell'ordine del documento, poi dimensione HTML.
+ */
+export function runPreflight({
+  elements,
+  page,
+  html,
+  assetBytesById = {},
+}: RunPreflightInput): PreflightIssue[] {
+  const elementList = Array.from(elements);
+  const elementMap = buildElementMap(elementList);
+  const visibleElements = getVisibleElements(elementList, elementMap);
+  const issues: PreflightIssue[] = [];
+
+  for (const element of visibleElements) {
+    const altIssue = missingAltIssue(element);
+    if (altIssue) {
+      issues.push(altIssue);
+    }
+    const linkIssue = emptyLinkIssue(element);
+    if (linkIssue) {
+      issues.push(linkIssue);
+    }
+    const textContrast = contrastIssue(element, elementMap, page);
+    if (textContrast) {
+      issues.push(textContrast);
+    }
+    const heaviness = heavyImageIssue(element, assetBytesById);
+    if (heaviness) {
+      issues.push(heaviness);
+    }
+  }
+
+  if (typeof html === 'string' && html.length > 0) {
+    const sizeIssue = htmlSizeIssue(html);
+    if (sizeIssue) {
+      issues.push(sizeIssue);
+    }
+  }
+
+  return issues;
+}
+
+/**
+ * L'export è bloccato SOLO quando safeOutlook è attivo e la pre-flight
+ * contiene almeno un errore bloccante. Gli avvisi non bloccano mai.
+ */
+export function isPreflightExportBlocked(
+  issues: readonly PreflightIssue[],
+  safeOutlook: boolean,
+): boolean {
+  return safeOutlook && issues.some(issue => issue.severity === 'error');
+}
+
+export function hasBlockingPreflightIssues(
+  issues: readonly PreflightIssue[],
+): boolean {
+  return issues.some(issue => issue.severity === 'error');
+}

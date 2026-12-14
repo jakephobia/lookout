@@ -49,7 +49,32 @@ export function sanitizeCssForOutlook(
     }
     clean[prop] = isColorCssProperty(prop) ? toOutlookCssColor(value) : value;
   }
-  return clean;
+  return withBackgroundColorFallback(clean);
+}
+
+const BACKGROUND_HEX_PATTERN = /#[0-9a-f]{3,8}\b/i;
+const DEFAULT_IMAGE_BACKGROUND_FALLBACK = '#ffffff';
+
+/**
+ * Guardrail immagini di sfondo (W14): quando un elemento usa
+ * `background-image` (es. gradiente) senza un colore solido di riserva,
+ * aggiunge un `background-color` esplicito derivato dal primo colore del
+ * gradiente. È il fallback sicuro compatibile con la whitelist Outlook-safe
+ * (l'attributo HTML `bgcolor` legacy non è ammesso dal validator).
+ */
+function withBackgroundColorFallback(
+  css: Record<string, string>,
+): Record<string, string> {
+  const backgroundImage = css['background-image'];
+  if (!backgroundImage || css['background-color'] || css.background) {
+    return css;
+  }
+  const firstColor = BACKGROUND_HEX_PATTERN.exec(backgroundImage)?.[0];
+  const fallback = sanitizeCssColor(
+    firstColor ?? DEFAULT_IMAGE_BACKGROUND_FALLBACK,
+    DEFAULT_IMAGE_BACKGROUND_FALLBACK,
+  );
+  return { ...css, 'background-color': fallback };
 }
 
 /**
@@ -399,13 +424,54 @@ function renderContainerTable(container: LayoutNode): string {
   return html;
 }
 
+const FORCE_LIGHT_BODY_CLASS = 'lk-force-light';
+const LIGHT_TEXT_COLOR = '#000000';
+
+interface HtmlPageOptions {
+  width: number;
+  backgroundColor: string;
+  forceLightTheme?: boolean;
+}
+
+function colorSchemeMeta(forceLightTheme: boolean): string {
+  if (!forceLightTheme) {
+    return '';
+  }
+  return '  <meta name="color-scheme" content="light only" />\n  <meta name="supported-color-schemes" content="light only" />\n';
+}
+
+function lightThemeStyle(
+  forceLightTheme: boolean,
+  backgroundColor: string,
+): string {
+  if (!forceLightTheme) {
+    return '';
+  }
+  const safeBackground = escapeHtml(backgroundColor);
+  return `    :root { color-scheme: only light; }
+    body.${FORCE_LIGHT_BODY_CLASS} { background-color: ${safeBackground} !important; color: ${LIGHT_TEXT_COLOR} !important; }
+    [data-ogsc] body.${FORCE_LIGHT_BODY_CLASS}, [data-ogsb] body.${FORCE_LIGHT_BODY_CLASS} { background-color: ${safeBackground} !important; color: ${LIGHT_TEXT_COLOR} !important; }
+    u + .${FORCE_LIGHT_BODY_CLASS}, #MessageViewBody .${FORCE_LIGHT_BODY_CLASS} { background-color: ${safeBackground} !important; }
+`;
+}
+
+function forceLightBodyAttribute(forceLightTheme: boolean): string {
+  return forceLightTheme ? ` class="${FORCE_LIGHT_BODY_CLASS}"` : '';
+}
+
 /**
  * Costruisce l'HTML completo dell'email Outlook-safe a partire dall'albero di layout email.
  * Include doctype HTML5 e conditional comments MSO per VML.
+ *
+ * `forceLightTheme` (default true, W14) aggiunge meta color-scheme,
+ * colori espliciti e fallback stile per Outlook.com (`[data-ogsc]`/`[data-ogsb]`)
+ * e Gmail (`u + .lk-force-light`, `#MessageViewBody`). È un best effort:
+ * Outlook desktop di solito rispetta i colori espliciti, Gmail/Apple possono
+ * comunque invertirli.
  */
 export function buildHtml(
   emailTree: EmailLayoutNode[],
-  page?: { width: number; backgroundColor: string },
+  page?: HtmlPageOptions,
 ): string {
   const tablesHtml = emailTree
     .map(node => renderEmailLayoutNode(node))
@@ -418,6 +484,7 @@ export function buildHtml(
     page?.backgroundColor || '#ffffff',
     '#ffffff',
   );
+  const forceLightTheme = page?.forceLightTheme ?? true;
 
   const html = `<!DOCTYPE html>
 <html lang="it" xmlns:v="urn:schemas-microsoft-com:vml" xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:w="urn:schemas-microsoft-com:office:word">
@@ -425,9 +492,7 @@ export function buildHtml(
   <meta charset="utf-8" />
   <meta http-equiv="X-UA-Compatible" content="IE=edge" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <meta name="color-scheme" content="light only" />
-  <meta name="supported-color-schemes" content="light only" />
-  <title>Lookout Export</title>
+${colorSchemeMeta(forceLightTheme)}  <title>Lookout Export</title>
   <!--[if mso]>
   <style>
     table { border-collapse: collapse; mso-table-lspace: 0pt; mso-table-rspace: 0pt; }
@@ -444,8 +509,7 @@ export function buildHtml(
     body { width: 100%; }
     img { border: 0; outline: none; text-decoration: none; -ms-interpolation-mode: bicubic; }
     table { border-collapse: collapse; }
-    :root { color-scheme: only light; }
-  </style>
+${lightThemeStyle(forceLightTheme, backgroundColor)}  </style>
   <!--[if !mso]><!-->
   <style>
     @media only screen and (max-width: 620px) {
@@ -456,7 +520,7 @@ export function buildHtml(
   </style>
   <!--<![endif]-->
 </head>
-<body style="margin:0;padding:0;background:${escapeHtml(backgroundColor)};width:100% !important;-webkit-text-size-adjust:100%;-ms-text-size-adjust:100%;">
+<body${forceLightBodyAttribute(forceLightTheme)} style="margin:0;padding:0;background:${escapeHtml(backgroundColor)};width:100% !important;-webkit-text-size-adjust:100%;-ms-text-size-adjust:100%;">
   <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0">
     <tr>
       <td align="center" valign="top">

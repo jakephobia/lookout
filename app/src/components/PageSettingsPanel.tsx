@@ -39,6 +39,7 @@ export function PageSettingsPanel() {
   const { page, setPage } = useProjectStore();
   const backgroundHex =
     parseColorToHex(page.backgroundColor) ?? DEFAULT_PAGE_BACKGROUND;
+  const forceLightTheme = page.forceLightTheme ?? true;
 
   const handleGridSizeChange = (event: ChangeEvent<HTMLSelectElement>) => {
     const value = Number(event.currentTarget.value);
@@ -49,6 +50,19 @@ export function PageSettingsPanel() {
 
   const handleSafeOutlookChange = (event: ChangeEvent<HTMLInputElement>) => {
     setPage({ safeOutlook: event.currentTarget.checked });
+  };
+
+  // W14: campo additivo PageSettings.forceLightTheme (default true). Lo store
+  // non ha ancora un'azione dedicata per questo campo: aggiorniamo con una
+  // copia immutabile della pagina, senza mutare lo stato.
+  const handleForceLightThemeChange = (
+    event: ChangeEvent<HTMLInputElement>,
+  ) => {
+    const checked = event.currentTarget.checked;
+    useProjectStore.setState(state => ({
+      page: { ...state.page, forceLightTheme: checked },
+      dirty: true,
+    }));
   };
 
   return (
@@ -141,6 +155,55 @@ export function PageSettingsPanel() {
           >
             Safe Outlook
           </label>
+        </div>
+
+        <div
+          style={{
+            display: 'flex',
+            flexDirection: 'column',
+            gap: 'var(--space-1)',
+          }}
+        >
+          <div
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: 'var(--space-2)',
+            }}
+          >
+            <input
+              id="page-force-light-theme"
+              type="checkbox"
+              checked={forceLightTheme}
+              onChange={handleForceLightThemeChange}
+              aria-describedby="page-force-light-theme-note"
+              className="ui-checkbox"
+            />
+            <label
+              htmlFor="page-force-light-theme"
+              style={{
+                fontSize: 'var(--text-sm)',
+                fontWeight: 'var(--font-weight-semibold)',
+                color: 'var(--color-primary-700)',
+                margin: 0,
+                cursor: 'pointer',
+              }}
+            >
+              Forza tema chiaro nell’email (best effort)
+            </label>
+          </div>
+          <p
+            id="page-force-light-theme-note"
+            style={{
+              margin: 0,
+              fontSize: 'var(--text-xs)',
+              lineHeight: 1.4,
+              color: 'var(--color-primary-500)',
+            }}
+          >
+            Outlook desktop di solito rispetta i colori scelti; Gmail e Apple
+            Mail possono invertirli.
+          </p>
         </div>
       </div>
     </section>

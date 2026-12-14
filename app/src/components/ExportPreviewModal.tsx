@@ -27,6 +27,10 @@ import {
 } from '../compiler/safeOutlookValidator';
 import type { ExportPackFileKind } from '../utils/exportPack';
 import {
+  isPreflightExportBlocked,
+  type PreflightIssue,
+} from '../utils/preflight';
+import {
   Button,
   Icon,
   IconButton,
@@ -59,6 +63,7 @@ interface PackFileOption {
 }
 
 const EMPTY_PACK_WARNINGS: readonly string[] = [];
+const EMPTY_PREFLIGHT_ISSUES: readonly PreflightIssue[] = [];
 
 const PACK_FILE_OPTIONS: readonly PackFileOption[] = [
   {
@@ -475,6 +480,138 @@ function DiagnosticsPanel({ issues }: { issues: ValidationIssue[] }) {
   );
 }
 
+interface PreflightPanelProps {
+  issues: readonly PreflightIssue[];
+  onGoToIssue?: (issue: PreflightIssue) => void;
+}
+
+function PreflightPanel({ issues, onGoToIssue }: PreflightPanelProps) {
+  return (
+    <section
+      aria-labelledby="export-preflight-title"
+      data-testid="export-preflight-panel"
+    >
+      <h3
+        id="export-preflight-title"
+        style={{
+          margin: '0 0 var(--space-2)',
+          fontSize: 'var(--text-sm)',
+          fontWeight: 'var(--font-weight-semibold)',
+          color: 'var(--color-primary-700)',
+        }}
+      >
+        Controlli prima di esportare ({issues.length})
+      </h3>
+      {issues.length === 0 ? (
+        <p
+          style={{
+            margin: 0,
+            display: 'flex',
+            alignItems: 'center',
+            gap: 'var(--space-2)',
+            padding: 'var(--space-3)',
+            fontSize: 'var(--text-sm)',
+            color: 'var(--safe-green-text)',
+            backgroundColor: 'var(--safe-green-bg)',
+            borderRadius: 'var(--radius-md)',
+          }}
+        >
+          <Icon name="check" size={STATUS_ICON_SIZE} />
+          <span>Nessun problema: l’email è pronta per l’esportazione.</span>
+        </p>
+      ) : (
+        <ul
+          style={{
+            margin: 0,
+            padding: 0,
+            listStyle: 'none',
+            display: 'flex',
+            flexDirection: 'column',
+            gap: 'var(--space-2)',
+          }}
+        >
+          {issues.map(issue => {
+            const isError = issue.severity === 'error';
+            const color = isError
+              ? 'var(--safe-red-text)'
+              : 'var(--safe-yellow-text)';
+            const background = isError
+              ? 'var(--safe-red-bg)'
+              : 'var(--safe-yellow-bg)';
+            return (
+              <li
+                key={issue.id}
+                style={{
+                  display: 'flex',
+                  alignItems: 'flex-start',
+                  justifyContent: 'space-between',
+                  gap: 'var(--space-3)',
+                  flexWrap: 'wrap',
+                  padding: 'var(--space-2) var(--space-3)',
+                  backgroundColor: background,
+                  border: `1px solid ${color}`,
+                  borderRadius: 'var(--radius-md)',
+                }}
+              >
+                <div style={{ flex: '1 1 220px', minWidth: 0 }}>
+                  <div
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: 'var(--space-2)',
+                      color,
+                      fontSize: 'var(--text-xs)',
+                      fontWeight: 'var(--font-weight-bold)',
+                    }}
+                  >
+                    <Icon
+                      name={isError ? 'x-circle' : 'alert'}
+                      size={STATUS_ICON_SIZE}
+                    />
+                    <span>{isError ? 'Da sistemare' : 'Da controllare'}</span>
+                  </div>
+                  <p
+                    style={{
+                      margin: 'var(--space-1) 0 0',
+                      fontSize: 'var(--text-sm)',
+                      lineHeight: 1.4,
+                      color: 'var(--color-primary-900)',
+                      fontWeight: 'var(--font-weight-semibold)',
+                    }}
+                  >
+                    {issue.title}
+                  </p>
+                  <p
+                    style={{
+                      margin: 'var(--space-1) 0 0',
+                      fontSize: 'var(--text-sm)',
+                      lineHeight: 1.4,
+                      color: 'var(--color-primary-700)',
+                    }}
+                  >
+                    {issue.suggestion}
+                  </p>
+                </div>
+                {onGoToIssue && (
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    onClick={() => onGoToIssue(issue)}
+                    aria-label={`Vai al problema: ${issue.title}`}
+                  >
+                    <Icon name="arrow-right" size={ACTION_ICON_SIZE} />
+                    <span>Vai al problema</span>
+                  </Button>
+                )}
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </section>
+  );
+}
+
 function deduplicateFriendly(issues: ValidationIssue[]) {
   const seen = new Set<string>();
   const result: ReturnType<typeof getFriendlyIssue>[] = [];
@@ -489,9 +626,28 @@ function deduplicateFriendly(issues: ValidationIssue[]) {
   return result;
 }
 
-function BlockedExportCallout({ issues }: { issues: ValidationIssue[] }) {
-  const blocking = deduplicateFriendly(
+interface BlockedExportCalloutProps {
+  issues: ValidationIssue[];
+  preflightIssues: readonly PreflightIssue[];
+}
+
+function BlockedExportCallout({
+  issues,
+  preflightIssues,
+}: BlockedExportCalloutProps) {
+  const validatorBlocking = deduplicateFriendly(
     issues.filter(issue => issue.type === 'ERROR'),
+  );
+  const preflightBlocking = preflightIssues
+    .filter(issue => issue.severity === 'error')
+    .map(issue => ({ title: issue.title, suggestion: issue.suggestion }));
+  const blocking = [...validatorBlocking, ...preflightBlocking].filter(
+    (friendly, index, list) =>
+      list.findIndex(
+        other =>
+          other.title === friendly.title &&
+          other.suggestion === friendly.suggestion,
+      ) === index,
   );
   return (
     <div
@@ -547,6 +703,10 @@ export interface ExportPreviewModalProps {
   html: string;
   status: GlobalStatus;
   issues: ValidationIssue[];
+  /** Controlli pre-flight (W14): errori bloccanti e avvisi informativi. */
+  preflightIssues?: readonly PreflightIssue[];
+  /** Azione "Vai al problema": seleziona l'elemento o apre il pannello pagina. */
+  onGoToIssue?: (issue: PreflightIssue) => void;
   busy: boolean;
   isStale: boolean;
   errorMessage: string | null;
@@ -569,6 +729,8 @@ export function ExportPreviewModal({
   html,
   status,
   issues,
+  preflightIssues = EMPTY_PREFLIGHT_ISSUES,
+  onGoToIssue,
   busy,
   isStale,
   errorMessage,
@@ -673,7 +835,9 @@ export function ExportPreviewModal({
     return null;
   }
 
-  const exportBlocked = isExportBlocked(issues, safeOutlook);
+  const exportBlocked =
+    isExportBlocked(issues, safeOutlook) ||
+    isPreflightExportBlocked(preflightIssues, safeOutlook);
   const copyDisabled = isStale || exportBlocked;
   const downloadDisabled = isStale || busy || exportBlocked;
   const packDisabled =
@@ -865,7 +1029,10 @@ export function ExportPreviewModal({
             )}
 
             {exportBlocked ? (
-              <BlockedExportCallout issues={issues} />
+              <BlockedExportCallout
+                issues={issues}
+                preflightIssues={preflightIssues}
+              />
             ) : (
               status === 'UNSAFE' && (
                 <div
@@ -1065,6 +1232,11 @@ export function ExportPreviewModal({
                 )}
               </section>
             )}
+
+            <PreflightPanel
+              issues={preflightIssues}
+              onGoToIssue={onGoToIssue}
+            />
 
             <DiagnosticsPanel issues={issues} />
           </div>

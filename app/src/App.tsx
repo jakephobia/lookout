@@ -12,7 +12,12 @@ import {
   ensureDraftOnboardingKey,
   renewDraftOnboardingKey,
 } from './storage/onboardingState';
-import type { Asset, Project } from './storage/types';
+import type {
+  Asset,
+  Project,
+  ProjectData,
+  ProjectVersion,
+} from './storage/types';
 import { getRequiredDesignToken } from './utils/designTokens';
 import { useProjectStore } from './store/useProjectStore';
 import type { CanvasElement, PageSettings } from './store/types';
@@ -41,7 +46,7 @@ import { PropertiesPanel } from './components/PropertiesPanel';
 import { ExportPanel } from './components/ExportPanel';
 import { PageSettingsPanel } from './components/PageSettingsPanel';
 import { Topbar } from './components/Topbar';
-import { Icon, IconButton } from './components/ui';
+import { Button, Icon, IconButton } from './components/ui';
 import { ZoomGridPill } from './components/ZoomGridPill';
 import { useElementDrag } from './hooks/useElementDrag';
 import { DesignTokensProvider } from './design/useDesignTokens';
@@ -100,6 +105,29 @@ function buildImageElementFromAsset(
 
 /** Contenitore dell'inspector vuoto: mantiene il nome accessibile del pannello. */
 const EMPTY_INSPECTOR_STYLE = { width: '100%' } as const;
+
+/** Formatta data e ora locali di una versione in italiano semplice. */
+function formatVersionDate(savedAt: string): string {
+  const date = new Date(savedAt);
+  if (Number.isNaN(date.getTime())) {
+    return 'data sconosciuta';
+  }
+  const day = String(date.getDate()).padStart(2, '0');
+  const month = String(date.getMonth() + 1).padStart(2, '0');
+  const year = date.getFullYear();
+  const hours = String(date.getHours()).padStart(2, '0');
+  const minutes = String(date.getMinutes()).padStart(2, '0');
+  return `${day}/${month}/${year} alle ${hours}:${minutes}`;
+}
+
+/** Copia profonda dei dati progetto per non condividere riferimenti tra versioni. */
+function cloneProjectData(data: ProjectData): ProjectData {
+  try {
+    return JSON.parse(JSON.stringify(data)) as ProjectData;
+  } catch {
+    return data;
+  }
+}
 
 /**
  * Risolve una media query in modo sicuro anche negli ambienti (jsdom)
@@ -394,6 +422,272 @@ function dispatchToast(detail: ToastEventDetail) {
   );
 }
 
+const VERSION_STACK_STYLE: React.CSSProperties = {
+  display: 'flex',
+  flexDirection: 'column',
+  gap: 'var(--space-3)',
+};
+
+const VERSION_ACTIONS_STYLE: React.CSSProperties = {
+  display: 'flex',
+  justifyContent: 'flex-end',
+  gap: 'var(--space-2)',
+};
+
+const VERSION_MUTED_TEXT_STYLE: React.CSSProperties = {
+  margin: 0,
+  fontSize: 'var(--text-sm)',
+  color: 'var(--color-primary-500)',
+};
+
+const VERSION_LIST_STYLE: React.CSSProperties = {
+  listStyle: 'none',
+  margin: 0,
+  padding: 0,
+  display: 'flex',
+  flexDirection: 'column',
+  gap: 'var(--space-2)',
+  maxHeight: '360px',
+  overflowY: 'auto',
+};
+
+const VERSION_ITEM_STYLE: React.CSSProperties = {
+  display: 'flex',
+  alignItems: 'center',
+  justifyContent: 'space-between',
+  gap: 'var(--space-3)',
+  padding: 'var(--space-3)',
+  border: 'var(--border-width-1) solid var(--color-primary-200)',
+  borderRadius: 'var(--radius-lg)',
+};
+
+const VERSION_ITEM_TEXT_STYLE: React.CSSProperties = {
+  display: 'flex',
+  flexDirection: 'column',
+  gap: 'var(--space-1)',
+};
+
+function formatElementCount(count: number): string {
+  return count === 1 ? 'elemento' : 'elementi';
+}
+
+function readSavedAt(project: Project | null): string | null {
+  if (!project) {
+    return null;
+  }
+  return project.updatedAt;
+}
+
+function replaceProjectInList(
+  projects: Project[],
+  updated: Project,
+): Project[] {
+  return projects.map(project => {
+    if (project.id === updated.id) {
+      return updated;
+    }
+    return project;
+  });
+}
+
+interface VersionConfirmPanelProps {
+  pendingRestore: ProjectVersion;
+  restoring: boolean;
+  onCancelRestore: () => void;
+  onConfirmRestore: () => void;
+}
+
+function VersionConfirmPanel({
+  pendingRestore,
+  restoring,
+  onCancelRestore,
+  onConfirmRestore,
+}: VersionConfirmPanelProps) {
+  return (
+    <div style={VERSION_STACK_STYLE}>
+      <p
+        style={{
+          margin: 0,
+          fontSize: 'var(--text-base)',
+          color: 'var(--color-primary-700)',
+        }}
+      >
+        Vuoi ripristinare la versione del{' '}
+        {formatVersionDate(pendingRestore.savedAt)}?
+      </p>
+      <p style={VERSION_MUTED_TEXT_STYLE}>
+        Il progetto attuale verrà salvato prima come versione, così potrai
+        recuperarlo.
+      </p>
+      <div style={VERSION_ACTIONS_STYLE}>
+        <Button
+          variant="ghost"
+          size="sm"
+          onClick={onCancelRestore}
+          disabled={restoring}
+        >
+          Annulla
+        </Button>
+        <Button
+          variant="primary"
+          size="sm"
+          onClick={onConfirmRestore}
+          disabled={restoring}
+        >
+          {restoring ? 'Ripristino in corso…' : 'Ripristina versione'}
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+interface VersionListPanelProps {
+  versions: ProjectVersion[];
+  loading: boolean;
+  error: string | null;
+  onAskRestore: (version: ProjectVersion) => void;
+  onClose: () => void;
+}
+
+function VersionListPanel({
+  versions,
+  loading,
+  error,
+  onAskRestore,
+  onClose,
+}: VersionListPanelProps) {
+  const isEmpty = !loading && !error && versions.length === 0;
+  return (
+    <div style={VERSION_STACK_STYLE}>
+      <p style={VERSION_MUTED_TEXT_STYLE}>
+        Scegli una delle ultime versioni salvate del progetto. Vengono
+        conservate le ultime 10.
+      </p>
+      {loading ? (
+        <p role="status" style={VERSION_MUTED_TEXT_STYLE}>
+          Caricamento versioni…
+        </p>
+      ) : null}
+      {error ? (
+        <p
+          role="alert"
+          style={{
+            margin: 0,
+            fontSize: 'var(--text-sm)',
+            color: 'var(--state-error)',
+          }}
+        >
+          {error}
+        </p>
+      ) : null}
+      {isEmpty ? (
+        <p style={VERSION_MUTED_TEXT_STYLE}>Nessuna versione salvata finora.</p>
+      ) : null}
+      {versions.length > 0 ? (
+        <ul style={VERSION_LIST_STYLE}>
+          {versions.map((version, index) => (
+            <li key={version.id} style={VERSION_ITEM_STYLE}>
+              <div style={VERSION_ITEM_TEXT_STYLE}>
+                <span
+                  style={{
+                    fontSize: 'var(--text-sm)',
+                    fontWeight: 'var(--font-weight-semibold)',
+                    color: 'var(--color-primary-900)',
+                  }}
+                >
+                  {index === 0 ? 'Più recente — ' : ''}
+                  Salvato il {formatVersionDate(version.savedAt)}
+                </span>
+                <span
+                  style={{
+                    fontSize: 'var(--text-xs)',
+                    color: 'var(--color-primary-500)',
+                  }}
+                >
+                  {version.project.data.elements.length}{' '}
+                  {formatElementCount(version.project.data.elements.length)}
+                </span>
+              </div>
+              <Button
+                variant="secondary"
+                size="sm"
+                onClick={() => onAskRestore(version)}
+                aria-label={`Ripristina versione del ${formatVersionDate(version.savedAt)}`}
+              >
+                Ripristina
+              </Button>
+            </li>
+          ))}
+        </ul>
+      ) : null}
+      <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
+        <Button variant="ghost" size="sm" onClick={onClose}>
+          Chiudi
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+interface VersionHistoryDialogProps {
+  open: boolean;
+  pendingRestore: ProjectVersion | null;
+  versions: ProjectVersion[];
+  loading: boolean;
+  error: string | null;
+  restoring: boolean;
+  onClose: () => void;
+  onAskRestore: (version: ProjectVersion) => void;
+  onCancelRestore: () => void;
+  onConfirmRestore: () => void;
+}
+
+function VersionHistoryDialog({
+  open,
+  pendingRestore,
+  versions,
+  loading,
+  error,
+  restoring,
+  onClose,
+  onAskRestore,
+  onCancelRestore,
+  onConfirmRestore,
+}: VersionHistoryDialogProps) {
+  return (
+    <Dialog
+      open={open}
+      onClose={onClose}
+      title={
+        pendingRestore ? 'Ripristinare questa versione?' : 'Versioni progetto'
+      }
+    >
+      <section
+        aria-label={
+          pendingRestore ? 'Conferma ripristino' : 'Versioni progetto'
+        }
+      >
+        {pendingRestore ? (
+          <VersionConfirmPanel
+            pendingRestore={pendingRestore}
+            restoring={restoring}
+            onCancelRestore={onCancelRestore}
+            onConfirmRestore={onConfirmRestore}
+          />
+        ) : (
+          <VersionListPanel
+            versions={versions}
+            loading={loading}
+            error={error}
+            onAskRestore={onAskRestore}
+            onClose={onClose}
+          />
+        )}
+      </section>
+    </Dialog>
+  );
+}
+
 const App: React.FC = () => {
   const {
     page,
@@ -416,6 +710,14 @@ const App: React.FC = () => {
   const [loading, setLoading] = useState(true);
   const [importError, setImportError] = useState<string | null>(null);
   const [exportSignal, setExportSignal] = useState(0);
+  const [versionsOpen, setVersionsOpen] = useState(false);
+  const [versions, setVersions] = useState<ProjectVersion[]>([]);
+  const [versionsLoading, setVersionsLoading] = useState(false);
+  const [versionsError, setVersionsError] = useState<string | null>(null);
+  const [pendingRestore, setPendingRestore] = useState<ProjectVersion | null>(
+    null,
+  );
+  const [restoring, setRestoring] = useState(false);
   const [draftOnboardingKey, setDraftOnboardingKey] = useState<string>(() =>
     ensureDraftOnboardingKey(),
   );
@@ -549,6 +851,83 @@ const App: React.FC = () => {
 
   const canUndo = useProjectStore(state => state.history.undoStack.length > 0);
   const canRedo = useProjectStore(state => state.history.redoStack.length > 0);
+
+  const handleOpenVersions = useCallback(async () => {
+    const current = useProjectStore.getState().currentProject;
+    setPendingRestore(null);
+    setVersionsOpen(true);
+    setVersionsError(null);
+    setVersionsLoading(true);
+    if (!current) {
+      setVersions([]);
+      setVersionsLoading(false);
+      setVersionsError('Nessun progetto aperto.');
+      return;
+    }
+    await flushAutosave();
+    try {
+      const loadedVersions = await repo.listVersions(current.id);
+      setVersions(loadedVersions);
+    } catch (error) {
+      console.warn('Caricamento versioni non riuscito', error);
+      setVersions([]);
+      setVersionsError('Non è stato possibile caricare le versioni.');
+    } finally {
+      setVersionsLoading(false);
+    }
+  }, [flushAutosave, repo]);
+
+  const handleCloseVersionsDialog = useCallback(() => {
+    if (restoring) {
+      return;
+    }
+    if (pendingRestore) {
+      setPendingRestore(null);
+      return;
+    }
+    setVersionsOpen(false);
+  }, [restoring, pendingRestore]);
+
+  const handleConfirmRestore = useCallback(async () => {
+    const targetVersion = pendingRestore;
+    if (!targetVersion) {
+      return;
+    }
+    const current = useProjectStore.getState().currentProject;
+    if (!current) {
+      dispatchToast({ message: 'Nessun progetto aperto', kind: 'error' });
+      return;
+    }
+    setRestoring(true);
+    try {
+      // Salva lo stato corrente (creando una versione) prima di sovrascrivere.
+      await useProjectStore.getState().saveProject();
+      const version = await repo.getProjectVersion(targetVersion.id);
+      if (!version || version.projectId !== current.id) {
+        throw new Error('Versione non trovata');
+      }
+      const latestCurrent =
+        useProjectStore.getState().currentProject ?? current;
+      const restoredProject: Project = {
+        ...latestCurrent,
+        data: cloneProjectData(version.project.data),
+        updatedAt: new Date().toISOString(),
+        dirty: false,
+      };
+      await repo.saveProject(restoredProject);
+      loadProject(restoredProject);
+      startAutosave();
+      setProjects(previous => replaceProjectInList(previous, restoredProject));
+      setPendingRestore(null);
+      setVersionsOpen(false);
+      dispatchToast({ message: 'Versione ripristinata', kind: 'success' });
+    } catch (error) {
+      console.error('Ripristino versione fallito', error);
+      dispatchToast({ message: 'Ripristino non riuscito', kind: 'error' });
+    } finally {
+      setRestoring(false);
+    }
+  }, [pendingRestore, repo, loadProject, startAutosave]);
 
   const handleNewProject = useCallback(() => {
     const state = useProjectStore.getState();
@@ -776,7 +1155,7 @@ const App: React.FC = () => {
       }
       // Un dialog modale aperto ha la precedenza: gestisce Esc da solo
       // (chiude il dialog, non il drawer sottostante).
-      if (pageSettingsOpen) {
+      if (pageSettingsOpen || versionsOpen) {
         return;
       }
       if (drawer !== null) {
@@ -788,7 +1167,7 @@ const App: React.FC = () => {
     return () => {
       window.removeEventListener('keydown', onKeyDown);
     };
-  }, [drawer, closeDrawer, pageSettingsOpen]);
+  }, [drawer, closeDrawer, pageSettingsOpen, versionsOpen]);
 
   const handleToolboxAdd = useCallback((item: ToolboxItem) => {
     const element = buildElementFromToolboxItem(item);
@@ -934,6 +1313,8 @@ const App: React.FC = () => {
             onToggleSnap={handleToggleSnap}
             onResetZoom={handleResetZoom}
             onDownloadProject={handleDownloadProject}
+            savedAt={readSavedAt(currentProject)}
+            onOpenVersions={handleOpenVersions}
           />
 
           <ExportPanel exportSignal={exportSignal} showToolbar={false} />
@@ -1061,6 +1442,18 @@ const App: React.FC = () => {
           >
             <PageSettingsPanel />
           </Dialog>
+          <VersionHistoryDialog
+            open={versionsOpen}
+            pendingRestore={pendingRestore}
+            versions={versions}
+            loading={versionsLoading}
+            error={versionsError}
+            restoring={restoring}
+            onClose={handleCloseVersionsDialog}
+            onAskRestore={setPendingRestore}
+            onCancelRestore={() => setPendingRestore(null)}
+            onConfirmRestore={handleConfirmRestore}
+          />
           <AssetDrawer
             open={assetsOpen}
             onClose={handleCloseAssets}

@@ -33,6 +33,23 @@ const FILE_INPUT_ACCEPT = '.json,.maildesigner';
 
 type TopbarMenuKey = 'file' | 'edit' | 'view' | 'export';
 
+/**
+ * Formatta l'orario locale dell'ultimo salvataggio come HH:MM.
+ * Restituisce null se la data non è valida.
+ */
+export function formatSavedTime(savedAt: string | null): string | null {
+  if (!savedAt) {
+    return null;
+  }
+  const date = new Date(savedAt);
+  if (Number.isNaN(date.getTime())) {
+    return null;
+  }
+  const hours = String(date.getHours()).padStart(2, '0');
+  const minutes = String(date.getMinutes()).padStart(2, '0');
+  return `${hours}:${minutes}`;
+}
+
 export interface TopbarProps {
   currentProject: Project | null;
   projects: Project[];
@@ -59,6 +76,8 @@ export interface TopbarProps {
   onToggleSnap: () => void;
   onResetZoom: () => void;
   onDownloadProject?: () => void;
+  savedAt?: string | null;
+  onOpenVersions?: () => void;
 }
 
 interface TopbarMenuProps {
@@ -141,6 +160,7 @@ interface ProjectFilePanelProps {
   onDelete: (id: string) => void;
   onImportFile: (file: File) => void;
   onDownloadProject?: () => void;
+  onOpenVersions?: () => void;
 }
 
 function ProjectFilePanel({
@@ -153,6 +173,7 @@ function ProjectFilePanel({
   onDelete,
   onImportFile,
   onDownloadProject,
+  onOpenVersions,
 }: ProjectFilePanelProps) {
   const [renameName, setRenameName] = useState(currentProject?.name ?? '');
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -232,6 +253,16 @@ function ProjectFilePanel({
             Scarica progetto
           </Button>
         ) : null}
+        {currentProject && onOpenVersions ? (
+          <Button
+            variant="secondary"
+            size="sm"
+            onClick={onOpenVersions}
+            title="Apri le ultime versioni salvate del progetto"
+          >
+            Versioni progetto
+          </Button>
+        ) : null}
         <input
           ref={fileInputRef}
           type="file"
@@ -309,6 +340,8 @@ export function Topbar({
   onToggleSnap,
   onResetZoom,
   onDownloadProject,
+  savedAt = null,
+  onOpenVersions,
 }: TopbarProps) {
   const [openMenu, setOpenMenu] = useState<TopbarMenuKey | null>(null);
   const menuBarRef = useRef<HTMLDivElement>(null);
@@ -357,6 +390,10 @@ export function Topbar({
   const gridLabel = gridVisible ? 'Nascondi griglia' : 'Mostra griglia';
   const snapLabel = snapEnabled ? 'Disattiva aggancio' : 'Attiva aggancio';
   const zoomPercent = Math.round(zoom * 100);
+  const savedTime = formatSavedTime(savedAt);
+  const savedLabel = savedTime
+    ? `Salvato alle ${savedTime}`
+    : 'Non ancora salvato';
 
   return (
     <header className="lookout-topbar">
@@ -405,6 +442,7 @@ export function Topbar({
             onDelete={onDelete}
             onImportFile={onImportFile}
             onDownloadProject={onDownloadProject}
+            onOpenVersions={onOpenVersions}
           />
         </TopbarMenu>
         <TopbarMenu
@@ -500,6 +538,25 @@ export function Topbar({
         >
           Salva
         </Button>
+        <span
+          className="lookout-topbar-saved"
+          data-testid="autosave-status"
+          role="status"
+          aria-live="polite"
+          title={
+            savedTime
+              ? 'Ultimo salvataggio completato'
+              : 'Il progetto non è ancora stato salvato'
+          }
+          style={{
+            fontSize: 'var(--text-xs)',
+            color: 'var(--color-primary-500)',
+            fontVariantNumeric: 'tabular-nums',
+            whiteSpace: 'nowrap',
+          }}
+        >
+          {savedLabel}
+        </span>
       </div>
 
       {/* Gruppo storico: Undo / Redo */}

@@ -41,6 +41,15 @@ export interface Project {
   updatedAt: string;
 }
 
+export interface ProjectVersion {
+  id: string;
+  projectId: string;
+  /** Timestamp epoch ms, monotono per progetto, usato per l'ordinamento. */
+  createdAt: number;
+  savedAt: string;
+  project: Project;
+}
+
 export interface ProjectStore {
   project: Project | null;
   elements: CanvasElement[];

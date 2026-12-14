@@ -1,11 +1,19 @@
-import { Project, AssetRef } from './types';
-import { openDatabase, type Database } from './db';
+import { v4 as uuidv4 } from 'uuid';
+import { Project, AssetRef, ProjectVersion } from './types';
+import {
+  openDatabase,
+  PROJECT_VERSIONS_STORE,
+  type Database,
+  type IDBObjectStoreLike,
+} from './db';
 import { localStorageFallback } from './localStorageFallback';
 import { lockManager } from './lock';
 import { AssetRepository } from './assetRepository';
 import { tryMigrateProjectRecord } from './migrations';
 
 const INDEXEDDB_AVAILABLE = typeof indexedDB !== 'undefined';
+export const MAX_PROJECT_VERSIONS = 10;
+const VERSION_STORAGE_PREFIX = 'lookout-versions-v1-';
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === 'object';
@@ -43,6 +51,104 @@ export function isProject(value: unknown): value is Project {
     typeof value.updatedAt === 'string' &&
     isProjectData(value.data)
   );
+}
+
+function sortVersionsNewestFirst(versions: ProjectVersion[]): ProjectVersion[] {
+  return [...versions].sort(
+    (first, second) =>
+      second.createdAt - first.createdAt || second.id.localeCompare(first.id),
+  );
+}
+
+function toProjectVersion(value: unknown): ProjectVersion | null {
+  if (!isRecord(value)) {
+    return null;
+  }
+  const { id, projectId, createdAt, savedAt, project } = value;
+  if (
+    typeof id !== 'string' ||
+    typeof projectId !== 'string' ||
+    typeof createdAt !== 'number' ||
+    !Number.isFinite(createdAt) ||
+    typeof savedAt !== 'string'
+  ) {
+    return null;
+  }
+  const migrated = tryMigrateProjectRecord(project);
+  if (migrated === null || !isProject(migrated) || migrated.id !== projectId) {
+    return null;
+  }
+  return { id, projectId, createdAt, savedAt, project: migrated };
+}
+
+function normalizeVersions(
+  rows: unknown[],
+  projectIdFilter?: string,
+): ProjectVersion[] {
+  const versions: ProjectVersion[] = [];
+  for (const row of rows) {
+    const version = toProjectVersion(row);
+    if (
+      version &&
+      (!projectIdFilter || version.projectId === projectIdFilter)
+    ) {
+      versions.push(version);
+    }
+  }
+  return sortVersionsNewestFirst(versions);
+}
+
+function buildProjectVersion(
+  projectId: string,
+  snapshot: Project,
+  latest: ProjectVersion | undefined,
+): ProjectVersion {
+  const now = Date.now();
+  const createdAt = latest ? Math.max(now, latest.createdAt + 1) : now;
+  return {
+    id: `ver-${projectId}-${createdAt}-${uuidv4()}`,
+    projectId,
+    createdAt,
+    savedAt: new Date(createdAt).toISOString(),
+    project: snapshot,
+  };
+}
+
+function getLocalStorageSafe(): Storage | null {
+  try {
+    if (typeof localStorage === 'undefined') {
+      return null;
+    }
+    return localStorage;
+  } catch {
+    return null;
+  }
+}
+
+function readVersionArray(raw: string | null): ProjectVersion[] {
+  if (!raw) {
+    return [];
+  }
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    if (!Array.isArray(parsed)) {
+      return [];
+    }
+    return normalizeVersions(parsed);
+  } catch {
+    return [];
+  }
+}
+
+function readLocalVersionsFromStorage(
+  storage: Storage,
+  projectId: string,
+): ProjectVersion[] {
+  return readVersionArray(
+    storage.getItem(`${VERSION_STORAGE_PREFIX}${projectId}`),
+  )
+    .filter(version => version.projectId === projectId)
+    .slice(0, MAX_PROJECT_VERSIONS);
 }
 
 async function migrateAndPersistProject(
@@ -229,11 +335,215 @@ export class ProjectRepository {
           project as unknown as { [key: string]: unknown; id: string },
         );
       }
+      try {
+        await this.recordVersion(project);
+      } catch (error) {
+        console.warn('Failed to record project version', error);
+      }
       this.lastSavedAtByProject.set(project.id, Date.now());
       this.lastJsonByProject.set(project.id, JSON.stringify(project));
     } finally {
       lockManager.release(project.id);
     }
+  }
+
+  private async readVersionRowsFromStore(
+    store: IDBObjectStoreLike,
+    projectId: string,
+  ): Promise<unknown[]> {
+    if (typeof store.index === 'function') {
+      const index = store.index('projectId');
+      if (index) {
+        return index.getAll(projectId);
+      }
+    }
+    const rows = await store.getAll();
+    return rows.filter(row => isRecord(row) && row.projectId === projectId);
+  }
+
+  private readLocalVersions(projectId: string): ProjectVersion[] {
+    try {
+      const storage = getLocalStorageSafe();
+      if (!storage) {
+        return [];
+      }
+      return readLocalVersionsFromStorage(storage, projectId);
+    } catch (error) {
+      console.warn('Failed to read local project versions', error);
+      return [];
+    }
+  }
+
+  private recordVersionLocally(
+    projectId: string,
+    snapshot: Project,
+    dataJson: string,
+  ): void {
+    try {
+      const storage = getLocalStorageSafe();
+      if (!storage) {
+        return;
+      }
+      const existing = readLocalVersionsFromStorage(storage, projectId);
+      const latest = existing[0];
+      if (latest && JSON.stringify(latest.project.data) === dataJson) {
+        return;
+      }
+      const version = buildProjectVersion(projectId, snapshot, latest);
+      const nextVersions = sortVersionsNewestFirst([
+        version,
+        ...existing,
+      ]).slice(0, MAX_PROJECT_VERSIONS);
+      storage.setItem(
+        `${VERSION_STORAGE_PREFIX}${projectId}`,
+        JSON.stringify(nextVersions),
+      );
+    } catch (error) {
+      console.warn('Failed to record project version in localStorage', error);
+    }
+  }
+
+  private async recordVersion(project: Project): Promise<void> {
+    const snapshot: Project = { ...project, dirty: false };
+    let dataJson = '';
+    try {
+      dataJson = JSON.stringify(snapshot.data);
+    } catch (error) {
+      console.warn('Failed to serialize project version', error);
+      return;
+    }
+    const db = this.db;
+    if (db && db.objectStoreNames.contains(PROJECT_VERSIONS_STORE)) {
+      try {
+        const store = db.objectStore(PROJECT_VERSIONS_STORE);
+        const rows = await this.readVersionRowsFromStore(store, project.id);
+        const existing = normalizeVersions(rows, project.id);
+        const latest = existing[0];
+        if (latest && JSON.stringify(latest.project.data) === dataJson) {
+          return;
+        }
+        const version = buildProjectVersion(project.id, snapshot, latest);
+        await store.put(version);
+        const nextVersions = sortVersionsNewestFirst([version, ...existing]);
+        const versionsToDelete = nextVersions.slice(MAX_PROJECT_VERSIONS);
+        for (const oldVersion of versionsToDelete) {
+          try {
+            await store.delete(oldVersion.id);
+          } catch (error) {
+            console.warn('Failed to prune project version', error);
+          }
+        }
+        return;
+      } catch (error) {
+        console.warn(
+          'Failed to record project version in IndexedDB, using fallback',
+          error,
+        );
+      }
+    }
+    this.recordVersionLocally(project.id, snapshot, dataJson);
+  }
+
+  private findLocalVersionById(versionId: string): ProjectVersion | null {
+    try {
+      const storage = getLocalStorageSafe();
+      if (!storage) {
+        return null;
+      }
+      for (let index = 0; index < storage.length; index += 1) {
+        const key = storage.key(index);
+        if (!key || !key.startsWith(VERSION_STORAGE_PREFIX)) {
+          continue;
+        }
+        const versions = readVersionArray(storage.getItem(key));
+        const found = versions.find(version => version.id === versionId);
+        if (found) {
+          return found;
+        }
+      }
+    } catch (error) {
+      console.warn('Failed to search local project versions', error);
+    }
+    return null;
+  }
+
+  private deleteLocalVersions(projectId: string): void {
+    try {
+      const storage = getLocalStorageSafe();
+      if (storage) {
+        storage.removeItem(`${VERSION_STORAGE_PREFIX}${projectId}`);
+      }
+    } catch (error) {
+      console.warn('Failed to delete local project versions', error);
+    }
+  }
+
+  private async deleteVersionsForProject(projectId: string): Promise<void> {
+    const db = this.db;
+    if (db && db.objectStoreNames.contains(PROJECT_VERSIONS_STORE)) {
+      try {
+        const store = db.objectStore(PROJECT_VERSIONS_STORE);
+        const rows = await this.readVersionRowsFromStore(store, projectId);
+        const versions = normalizeVersions(rows, projectId);
+        for (const version of versions) {
+          try {
+            await store.delete(version.id);
+          } catch (error) {
+            console.warn('Failed to delete project version', error);
+          }
+        }
+      } catch (error) {
+        console.warn('Failed to delete project versions from IndexedDB', error);
+      }
+    }
+    this.deleteLocalVersions(projectId);
+  }
+
+  /**
+   * Elenca le ultime versioni salvate del progetto, dalla più recente.
+   * Restituisce al massimo `MAX_PROJECT_VERSIONS` elementi; un errore dello
+   * store versioni non blocca il chiamante (fallback localStorage).
+   */
+  async listVersions(projectId: string): Promise<ProjectVersion[]> {
+    await this.ready;
+    let indexedDbVersions: ProjectVersion[] = [];
+    const db = this.db;
+    if (db && db.objectStoreNames.contains(PROJECT_VERSIONS_STORE)) {
+      try {
+        const store = db.objectStore(PROJECT_VERSIONS_STORE);
+        const rows = await this.readVersionRowsFromStore(store, projectId);
+        indexedDbVersions = normalizeVersions(rows, projectId);
+      } catch (error) {
+        console.warn('Failed to list project versions from IndexedDB', error);
+      }
+    }
+    const localVersions = this.readLocalVersions(projectId);
+    const mergedById = new Map<string, ProjectVersion>();
+    for (const version of [...indexedDbVersions, ...localVersions]) {
+      mergedById.set(version.id, version);
+    }
+    return sortVersionsNewestFirst(Array.from(mergedById.values())).slice(
+      0,
+      MAX_PROJECT_VERSIONS,
+    );
+  }
+
+  /** Carica una singola versione per id (IndexedDB o fallback localStorage). */
+  async getProjectVersion(versionId: string): Promise<ProjectVersion | null> {
+    await this.ready;
+    const db = this.db;
+    if (db && db.objectStoreNames.contains(PROJECT_VERSIONS_STORE)) {
+      try {
+        const raw = await db.objectStore(PROJECT_VERSIONS_STORE).get(versionId);
+        const version = toProjectVersion(raw);
+        if (version) {
+          return version;
+        }
+      } catch (error) {
+        console.warn('Failed to load project version from IndexedDB', error);
+      }
+    }
+    return this.findLocalVersionById(versionId);
   }
 
   /** Elenca tutti i progetti salvati. */
@@ -296,6 +606,7 @@ export class ProjectRepository {
         const store = this.db.objectStore('projects');
         await store.delete(id);
       }
+      await this.deleteVersionsForProject(id);
     } finally {
       lockManager.release(id);
     }

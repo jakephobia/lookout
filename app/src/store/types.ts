@@ -18,6 +18,11 @@ export interface PageSettings {
   backgroundColor: string;
   gridSize: 5 | 10 | 20;
   safeOutlook: boolean;
+  /**
+   * Forza il tema chiaro nell'email esportata (best effort, W14).
+   * Campo opzionale per i progetti esistenti: il default è true (`?? true`).
+   */
+  forceLightTheme?: boolean;
 }
 
 export interface ViewSettings {

@@ -53,7 +53,7 @@ function expectNoTechnicalLabels(container: HTMLElement): void {
   }
 }
 
-function resetPage() {
+function resetPage(overrides: Partial<PageSettings> = {}) {
   useProjectStore.getState().setProject({
     elements: [],
     page: {
@@ -62,6 +62,7 @@ function resetPage() {
       backgroundColor: '#ffffff',
       gridSize: 10,
       safeOutlook: false,
+      ...overrides,
     },
   });
 }
@@ -78,6 +79,16 @@ function mountPanel() {
     container,
     unmount: () => act(() => root!.unmount()),
   };
+}
+
+function getForceLightCheckbox(container: HTMLElement): HTMLInputElement {
+  const checkbox = container.querySelector<HTMLInputElement>(
+    '#page-force-light-theme',
+  );
+  if (!checkbox) {
+    throw new Error('Checkbox Forza tema chiaro non trovato');
+  }
+  return checkbox;
 }
 
 describe('Page settings (chunk D)', () => {
@@ -157,6 +168,44 @@ describe('Page settings (chunk D)', () => {
     expect(
       document.querySelector('label[for="page-safe-outlook"]'),
     ).not.toBeNull();
+    unmount();
+  });
+
+  it('mostra “Forza tema chiaro” attivo di default anche su progetti esistenti', () => {
+    const { container, unmount } = mountPanel();
+    const checkbox = getForceLightCheckbox(container);
+    expect(checkbox.checked).toBe(true);
+    expect(
+      container.querySelector('label[for="page-force-light-theme"]')
+        ?.textContent,
+    ).toContain('Forza tema chiaro nell’email');
+    const note = document.getElementById('page-force-light-theme-note');
+    expect(note?.textContent).toContain('Outlook desktop');
+    expect(note?.textContent).toContain('Gmail');
+    expect(note?.textContent).toContain('Apple Mail');
+    unmount();
+  });
+
+  it('disattiva Forza tema chiaro aggiornando page e dirty', () => {
+    const { container, unmount } = mountPanel();
+    const checkbox = getForceLightCheckbox(container);
+    act(() => {
+      checkbox.click();
+    });
+    expect(useProjectStore.getState().page.forceLightTheme).toBe(false);
+    expect(useProjectStore.getState().dirty).toBe(true);
+    unmount();
+  });
+
+  it('riattiva Forza tema chiaro quando il progetto aveva il valore false', () => {
+    resetPage({ forceLightTheme: false });
+    const { container, unmount } = mountPanel();
+    const checkbox = getForceLightCheckbox(container);
+    expect(checkbox.checked).toBe(false);
+    act(() => {
+      checkbox.click();
+    });
+    expect(useProjectStore.getState().page.forceLightTheme).toBe(true);
     unmount();
   });
 });
