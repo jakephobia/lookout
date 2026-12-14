@@ -880,3 +880,15 @@ Dopo il push completo della Fase 2, generare 5 email di test self-contained (HTM
 Per ogni test l'utente fornirà screenshot da Outlook Desktop (visualizzazione email aperta, eventuale modalità lettura) e dal client del destinatario. Le differenze attese vanno annotate (es. border-radius non supportato, immagini esterne bloccate, font fallback) e confrontate con le regole del validator/preflight e la matrice `DOCS/preflight-guardrail.md`.
 
 **Stato (2026-12-14):** file generati in `DOCS/outlook-tests/` con la pipeline reale dell'app: `01`–`05` in `.html` e `.eml` + `README.md` con istruzioni/checklist. Esiti validazione: 01 SAFE, 02 PARTIAL (border-radius/opacità), 03 PARTIAL (border-radius/object-fit), 04 SAFE, 05 PARTIAL (border-radius). In attesa degli screenshot da Outlook Desktop e dal destinatario.
+
+### Esito prima prova Outlook Desktop (2026-12-14)
+- Funziona: Test 01 tipografia/allineamenti/pesi; Test 03 immagini, alt fallback e link (confermati funzionanti); struttura blocchi Test 04/05; colori e bordi Test 02.
+- Bug compiler trovati:
+  1. row-grouping univa divider+testo legale del footer (stessa X, |Δy|<=20) → tabella larga ~1024px, blocchi estesi e colonne schiacciate;
+  2. offset X e gap orizzontali/verticali ignorati (colspan su griglia 100px) → forme accostate, pulsanti larghi/sovrapposti, testi compressi;
+  3. divider con bordo td + bordo hr → riquadro invece di linea;
+  4. stili box duplicati tra td e contenuto interno/VML → doppi contorni;
+  5. forme complesse esportate come rettangoli (manca VML).
+- Fix 1–4 applicato: rowGrouping con controllo sovrapposizione orizzontale; width/spacer espliciti e gap verticali con righe spaziatrici; divider solo hr; stili box una sola volta; golden/test aggiornati (114 test compiler verdi).
+- Fix 5 in corso: fallback VML per forme (rect/oval/line/poligoni/stelle/frecce/chevron/ribbon/badge) + whitelist validator.
+- Dopo il fix 5: rigenerare i 5 file in `DOCS/outlook-tests/` e chiedere la seconda prova Outlook Desktop.
