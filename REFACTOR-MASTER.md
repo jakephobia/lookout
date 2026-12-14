@@ -2,7 +2,7 @@
 
 > Documento unico di orchestrazione per il refactoring dell'editor LOOKOUT.
 > Riscritto il 2026-12-14 con roadmap di implementazione a 10 step pensata per massimizzare la parallelizzazione agentica. Sostituisce `DOCS/REFACTOR-MASTER.md` (rimosso) e, per la parte editor UI, `DOCS/PIANO-RIFATTURA-UI.md` (resta come storico).
-> Stato esecuzione: **Step 1 completato** (commit `0edf3dd`). **Step 2 completato** (commit `c9dee31`): shell senza mini barra, etichette semplici, zoom scalato, altezza pagina e griglia orizzontale con snap; gate verdi e 491 test. Resta lo **Step 3** (QA integrazione Fase 1, gate completi, push). Poi pausa utente a fine Fase 1, come richiesto.
+> Stato esecuzione: **Step 1–3 completati** (commit `0edf3dd`, `c9dee31`; Fase 1 pushata in `80c7910`). **Step 4 in corso**: W7 (icone/design system) e W11 (onboarding/checklist) in parallelo, con **W16 (font fallback) anticipato** perché indipendente da W7. Appena W7 è pronto partono W8/W10/W13/W17; W9 attende W11 (file `App.tsx`). Poi Step 6–10.
 
 ---
 
@@ -19,7 +19,7 @@
 | Node/npm | Ambiente locale attuale: Node v22.23.5 / npm 10.9.4 (baseline originale: v26.12.1 / 11.20.0) |
 | Debito noto | `app/package-lock.json` disallineato: **risolto** nel commit `57d4df8` |
 | Fasi | Fase 1 = 9 richieste + 6 aggiunte seconda tornata (W1–W6, W20); Fase 2 = 15 proposte accettate (W7–W19) |
-| Roadmap | **10 step** paralleli (Step 1–2 fatti; Step 3 QA prossimo); picco di 6 agenti nello Step 5 |
+| Roadmap | **10 step** paralleli (Step 1–3 fatti, Fase 1 pushata; Step 4 in corso); picco di 6 agenti nello Step 5 |
 | Orchestrazione | Agenti sugli **stessi modelli del CTO** (scelti in CTO, nessun override Muse); revisione e gate all'orchestratore |
 
 ---
@@ -102,7 +102,8 @@ Rendere l'editor più rapido, coerente e adatto a chi non è tecnico, con un out
 - W1 (Shell/Topbar): inspector destro rimosso, azioni Anteprima/Impostazioni/Esporta a destra (D20), X sul pannello laterale (D21), **mini barra strumenti eliminata** (D16, dietrofront utente); controlli element solo nel pannello Proprietà.
 - W4 (Proprietà/PageSettings): etichette in italiano semplice senza nomi tecnici né duplicati (D17).
 - W20: zoom che scala canvas/pagina senza clipping (D18), maniglia altezza pagina con clamp sull'ultimo elemento e tastiera (D19), griglia con righe orizzontali a 20 px e snap Y (D22).
-- Gate eseguiti: typecheck, lint, 40 file / **491 test**, build, tokens, policy, guard, size, audit: tutti verdi. Diff revisionato e committato. La QA/push finale di Fase 1 resta nello Step 3.
+- Gate eseguiti: typecheck, lint, 40 file / **491 test**, build, tokens, policy, guard, size, audit: tutti verdi. Diff revisionato e committato.
+- Step 3 completato: review finale e **push Fase 1** su `origin/master` (`80c7910`).
 
 ---
 
@@ -231,9 +232,9 @@ Ogni brief di workstream include queste regole; non vanno ripetute diversamente.
 |---|---|---|---|---|---|
 | **1** | Fase 1 | **W3** ColorPicker · **W2** Toolbox · **W5** Griglia · **W6** Export/Preview (4) | Nessuna | File disgiunti | **FATTO** — gate verdi, 433 test, commit `0edf3dd` |
 | **2** | Fase 1 | **W1** Shell/Topbar senza mini barra (revisione D16–D21) · **W4** Proprietà/PageSettings (revisione D17) · **W20** Zoom + altezza pagina + righe orizzontali (3) | Step 1 (file `ColorPicker.tsx` presente) | W1: App/Topbar/useElementDrag/main.css (topbar/drawer); W4: Properties/PageSettings; W20: CanvasStage/CanvasLayer/ElementRenderer/snapping/main.css (canvas/pagina); nessun overlap | gate → commit `feat(ui): shell senza mini barra, etichette semplici, zoom scalato, altezza pagina e griglia orizzontale` |
-| **3** | Fase 1 QA | Orchestratore (revisione deepseek-flash) + fix mirati con agente | Step 1–2 | Tutti i test/snapshot | Gate completi Sezione 9, review diff, fix, commit eventuale, **push `master`**, **PAUSA utente a fine Fase 1** |
-| **4** | Fase 2 | **W7** Icone + design system · **W11** Onboarding + checklist (2) | Step 3 | W7: componenti/DS/`ui.css`; W11: `App.tsx` + nuovo `Onboarding.tsx` + storage checklist; nessun overlap | gate → commit `feat(ui): design system interno e onboarding con checklist` |
-| **5** | Fase 2 | **W9** Topbar/chrome scuro · **W8** Livelli · **W10** Format painter · **W13** Export pack · **W16** Font fallback · **W17** Blocchi Outlook-safe (6) | Step 4 (W7) | File disgiunti; W9 unico proprietario di `App.tsx`/`Topbar`/`main.css`/`design-tokens.css`; W16 unico proprietario dei golden compiler; W17 crea test nuovi | gate → commit `feat(ui): chrome scuro, livelli avanzati, format painter, export pack, font fallback e blocchi Outlook` |
+| **3** | Fase 1 QA | Orchestratore (revisione deepseek-flash) + fix mirati con agente | Step 1–2 | Tutti i test/snapshot | **FATTO** — gate verdi, review diff, **push `master`** (`80c7910`); Fase 1 chiusa |
+| **4** | Fase 2 | **W7** Icone + design system · **W11** Onboarding + checklist · **W16** Font fallback (anticipato, 3) | Step 3 | W7: componenti/DS/`ui.css`; W11: `App.tsx` + `Onboarding.tsx` + storage checklist; W16: `compiler/cssRules.ts` + golden; nessun overlap | gate → commit `feat(ui): design system, onboarding e font fallback Outlook` |
+| **5** | Fase 2 | **W9** Topbar/chrome scuro · **W8** Livelli · **W10** Format painter · **W13** Export pack · **W17** Blocchi Outlook-safe (5) | Step 4 (W7; W16 già fatto in Step 4) | File disgiunti; W9 unico proprietario di `App.tsx`/`Topbar`/`main.css`/`design-tokens.css` e parte solo dopo W11 (App.tsx); W17 crea test nuovi, non tocca i golden W16 | gate → commit `feat(ui): chrome scuro, livelli avanzati, format painter, export pack e blocchi Outlook` |
 | **6** | Fase 2 | **W12** Autosave/versioni · **W14** Pre-flight/guardrail (2) | Step 5 (W9, W13) e Step 4 (W7, W11) | W12: storage/`App.tsx`/`Topbar`; W14: export/`preflight`/`htmlBuilder`/`PageSettingsPanel`; disgiunti | gate → commit `feat: versioni progetto, pre-flight e guardrail export` |
 | **7** | Fase 2 | **W15** Gestione progetti · **W18** Simulatore Outlook · **W19** Budget Gmail (3) | Step 6 (W12, W14) | W15: storage/`App.tsx`; W18: `ExportPreviewModal`; W19: `preflight`/`ExportPanel`/asset; W19 non tocca `storage/types.ts` (peso da `blob.size`) | gate → commit `feat: gestione progetti, simulatore Outlook e budget Gmail` |
 | **8** | Fase 2 QA | Orchestratore + fix mirati con agenti | Step 4–7 | Tutti i test/snapshot | Suite completa (2× se ci sono fix), review diff, gate Sezione 9, commit fix, **push `master`** |
@@ -245,7 +246,8 @@ Ogni brief di workstream include queste regole; non vanno ripetute diversamente.
 - **Step 1 → Step 2:** W1 e W4 importano `ColorPicker` (contratto congelato) ma il file deve esistere per compilare; W2, W3, W5, W6 non si sovrapponevano a nessun altro file. W1 e W4 sono disgiunti tra loro. W20 (zoom + altezza pagina + righe orizzontali con snap) tocca canvas/snapping/main.css (sezioni canvas) e non condivide file con W1/W4: può girare in parallelo alla revisione di W1/W4.
 - **Step 3:** chiusura Fase 1 prima di toccare i componenti condivisi in Fase 2. La QA la tiene l'orchestratore.
 - **Step 4:** W7 tocca molti componenti (Topbar, Toolbox, LayersPanel, PropertiesPanel, PageSettingsPanel, ExportPanel, ExportPreviewModal, ZoomGridPill), quindi non deve avere concorrenti su quei file. W11 non condivide alcun file con W7 (lavora su `App.tsx`, nuovo `Onboarding.tsx` e storage checklist) e può partire in parallelo: riduce la catena `App.tsx` di uno step.
-- **Step 5:** tutti i workstream che dipendono solo da W7 (o dalla chiusura Fase 1) e che non condividono file tra loro: 6 agenti in parallelo.
+- **Step 4/5 overlap (massima velocità):** W16 è indipendente da W7 e parte insieme a W7/W11 nello Step 4. Appena W7 è pronto partono W8/W10/W13/W17; W9 attende W11 (file `App.tsx`). In pratica lo Step 5 si sovrappone in parte allo Step 4.
+- **Step 5:** tutti i workstream che dipendono da W7 e che non condividono file tra loro, in parallelo (fino a 5 agenti).
 - **Step 6:** W12 e W14 chiudono due catene diverse: W12 dipende da W9/W11 su `App.tsx`/storage; W14 dipende da W13 sugli export. File disgiunti.
 - **Step 7:** W15 (dopo W12 su storage/`App.tsx`), W18 e W19 (entrambi dopo W14 su `ExportPreviewModal`/`ExportPanel`/`preflight`) sono su file disgiunti.
 - **Step 8–10:** QA, verifica finale e rilascio sono seriali per definizione e chiudono la roadmap.
@@ -736,6 +738,7 @@ Accettate il 2026-12-14. Scartate: PR-04, PR-06, PR-07, PR-08, PR-15.
 | 2026-12-14 | Step 2: W1 e W4 implementati dagli agenti (non committati) e da riallineare a D16–D21; W20 da avviare |
 | 2026-12-14 | Dietrofront mini barra: rimossa del tutto (D16 aggiornata); controlli solo nel pannello Proprietà. Aggiunta griglia orizzontale a 20 px con snap Y (D22, W20) |
 | 2026-12-14 | Step 2 completato (W1, W4, W20): commit `c9dee31`; gate verdi (40 file, 491 test, build, tokens, policy, guard, size, audit). Prossimo Step 3: QA Fase 1 + push |
+| 2026-12-14 | Step 3 completato: Fase 1 pushata su `origin/master` (`80c7910`). Step 4 avviato con W7+W11+W16 in parallelo (W16 anticipato per overlap) |
 | — | Esecuzione fase 1 (in corso: Step 2–3 da eseguire) |
 | — | Esecuzione fase 2 (da avviare: Step 4–10) |
 | — | Pausa utente a fine Fase 1 (dopo Step 3) |
