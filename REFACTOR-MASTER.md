@@ -808,3 +808,27 @@ Accettate il 2026-12-14. Scartate: PR-04, PR-06, PR-07, PR-08, PR-15.
 | — | Esecuzione fase 1 (in corso: Step 2–3 da eseguire) |
 | — | Esecuzione fase 2 (da avviare: Step 4–10) |
 | — | Pausa utente a fine Fase 1 (dopo Step 3) |
+
+---
+
+## 16. Deduplica UI (decisioni utente 2026-12-14, post Step 9)
+
+**Header/Topbar**
+- Rimuovere i menu File, Modifica, Vista, Esporta dall'header.
+- Restano a sinistra: icone (annulla/ripeti ecc.), pulsanti Apri progetto, Nuovo, Salva.
+- A destra: Impostazioni mail e un unico pulsante "Anteprima ed esporta".
+- Le azioni di gestione progetto (versioni, importa, scarica, rinomina, elimina) vivono nel modal "Apri progetto" / "Gestisci progetti"; il titolo progetto in header non è più un input inerte.
+- Griglia e Aggancia restano nella pillola zoom (+ scorciatoia G); zoom +/- nella pillola con piccola icona per tornare al 100%.
+
+**Altre decisioni**
+- B1: due download HTML rinominati in modo inequivocabile ("HTML senza immagini" / "HTML con immagini incluse").
+- B2: upload immagine unico tramite libreria Asset (le card Media del Toolbox aprono lo stesso flusso e usano assetId).
+- B3: "Elimina livello" e tasto Canc hanno lo stesso comportamento (deleteElement: contenitore eliminato, figli sganciati; disabled solo se bloccato).
+- B4: onboarding invariato.
+- B5: pillola zoom + icona reset 100%; niente comando zoom nel menu Vista (rimosso con i menu).
+- C: altezza pagina resta sia come maniglia sia come campo numerico; etichette griglia chiarite ("Mostra/nascondi griglia" vs "Dimensione griglia"); rimossa la toolbar duplicata/morta di ExportPanel.
+- A1–A3, A5–A8: risolti dalla rimozione dei menu e dalla concentrazione nel modal progetti.
+- A9: CTA duplicata in EmptyStateInspector allineata/rimossa (resta il pulsante header Impostazioni mail).
+- A10: rimosse da Proprietà le checkbox Visibile/Bloccato (si gestiscono dai Livelli).
+- A11: rimosso da Proprietà il campo numerico Livello (ordine solo dai Livelli).
+- D etichette: "Apri progetto" header → "Gestisci progetti" (nel modal "Apri selezionato"); redo → "Ripeti"; rimossa scorciatoia P non usata (view.preview senza effetto); "Salva tag"/"Salva HTML" espliciti; Help "Duplica elemento"; "Carica immagine" unificato.
