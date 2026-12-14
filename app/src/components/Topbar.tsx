@@ -75,7 +75,7 @@ export function Topbar({
       <div className="lookout-topbar-group lookout-topbar-brand">
         <h1 className="lookout-topbar-logo-text">
           <img
-            src="/lookout_LOGO.png"
+            src="./lookout_LOGO.png"
             alt="LOOKOUT"
             className="lookout-topbar-logo"
           />
