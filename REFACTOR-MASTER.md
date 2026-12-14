@@ -48,6 +48,7 @@ Rendere l'editor più rapido, coerente e adatto a chi non è tecnico, con un out
 15. La X di chiusura del pannello laterale sta sul pannello stesso, non nell'header in alto a destra.
 16. Griglia anche con righe orizzontali e snapping verticale, con passo intero a 20 px per la massima compatibilità Outlook.
 17. Interfaccia solo in tema chiaro: nessuna dark mode (D23).
+18. Pannello laterale sinistro più leggibile: etichette rail più piccole, padding interno, scrollbar senza sovrapposizioni, drawer più largo per i controlli dei livelli (D24).
 
 **Fase 2:** le 15 proposte accettate (Sezione 12), da eseguire dopo la chiusura della fase 1.
 
@@ -80,6 +81,7 @@ Rendere l'editor più rapido, coerente e adatto a chi non è tecnico, con un out
 | D21 | Chiusura pannello | La X di chiusura del pannello laterale è sul pannello stesso, non nell'header in alto a destra |
 | D22 | Griglia orizzontale | Griglia anche con righe orizzontali, snap verticale dei bordi superiore/inferiore, passo fisso intero di 20 px (niente subpixel) per compatibilità e resa stabile Outlook; guida orizzontale solo durante il drag agganciato |
 | D23 | Tema UI | **Solo tema chiaro** nell'interfaccia: nessuna dark mode, nessun toggle tema; editor e pannelli chiari, foglio bianco. Sostituisce "chrome scuro" di W9/PR-05 |
+| D24 | Pannello laterale sinistro | Etichette del rail più piccole (Strumenti, Nascondi proprietà e livelli, Asset); padding interno del pannello/drawer così i box non toccano i lati e la scrollbar non si sovrappone alle tab ("Avanzate"); larghezza maggiore del pannello/drawer così i controlli della riga livello (frecce, lucchetto, visibilità, elimina) restano dentro il box |
 
 ---
 
@@ -418,7 +420,7 @@ Prerequisito comune: fase 1 committata (dopo Step 3). Valgono le regole della Se
 
 **File:** `layers/LayersPanel.tsx`, test livelli.
 
-**Requisiti:** drag&drop riordino via `reorderElements`; ricerca; miniatura/colore; **pulsante "Elimina livello"** con `aria-label`, disabilitato se lock o con figli; undo esistente.
+**Requisiti:** drag&drop riordino via `reorderElements`; ricerca; miniatura/colore; **pulsante "Elimina livello"** con `aria-label`, disabilitato se lock o con figli; undo esistente; **D24** riga livello senza overflow orizzontale: tutti i controlli (frecce, lucchetto, visibilità, elimina) dentro il box del drawer largo, con spaziature coerenti su 1280 e 1024 px.
 
 **Accettazione:** elimina con undo; riordino accessibile anche da tastiera; test aggiornati.
 
@@ -426,7 +428,7 @@ Prerequisito comune: fase 1 committata (dopo Step 3). Valgono le regole della Se
 
 **File:** `Topbar.tsx`, `App.tsx`, `main.css`, `design-tokens.css`, test shell.
 
-**Requisiti:** gruppi File/Modifica/Vista/Esporta con overflow; visibili Nuovo/Salva/Anteprima/Esporta; **D20** "Anteprima", "Esporta HTML" e "Impostazioni pagina" restano allineati a destra nell'header (i gruppi a sinistra, le azioni principali a destra); **D17** etichette in italiano semplice anche nei menu/tooltip; **D23 solo tema chiaro**: interfaccia light, nessuna dark mode né toggle tema, foglio bianco; nuovi token dedicati coerenti col tema chiaro.
+**Requisiti:** gruppi File/Modifica/Vista/Esporta con overflow; visibili Nuovo/Salva/Anteprima/Esporta; **D20** "Anteprima", "Esporta HTML" e "Impostazioni pagina" restano allineati a destra nell'header (i gruppi a sinistra, le azioni principali a destra); **D17** etichette in italiano semplice anche nei menu/tooltip; **D23 solo tema chiaro**: interfaccia light, nessuna dark mode né toggle tema, foglio bianco; nuovi token dedicati coerenti col tema chiaro; **D24 pannello laterale**: etichette rail più piccole (Strumenti, Nascondi proprietà e livelli, Asset), padding interno di drawer e lista livelli (box non a filo dei lati, scrollbar che non copre "Avanzate"), drawer più largo (~340–360px) così i controlli della riga livello restano dentro il box; verifica a 1280 e 1024 px.
 
 **Accettazione:** usabile a 1280×720 e 1024 px; tokens-check verde; test aggiornati.
 
@@ -669,6 +671,7 @@ Regola: se un'etichetta ripete il titolo della sezione o è ovvia dal controllo,
 - [ ] Icone SVG ovunque, zero emoji-icona.
 - [ ] Controlli coerenti tra pannelli.
 - [ ] Livelli: ricerca, drag&drop, miniatura, elimina con undo.
+- [ ] Pannello laterale (D24): etichette rail più piccole, padding interno, scrollbar senza coprire "Avanzate", controlli riga livello tutti dentro il box, drawer più largo; verifica 1280 e 1024 px.
 - [ ] Topbar a gruppi e interfaccia solo tema chiaro (nessuna dark mode); layout a 1024 px.
 - [ ] Format painter su più elementi.
 - [ ] Onboarding al primo avvio + checklist.
@@ -759,6 +762,7 @@ Accettate il 2026-12-14. Scartate: PR-04, PR-06, PR-07, PR-08, PR-15.
 | 2026-12-14 | Step 3 completato: Fase 1 pushata su `origin/master` (`80c7910`). Step 4 avviato con W7+W11+W16 in parallelo (W16 anticipato per overlap) |
 | 2026-12-14 | Step 4 completato (W7, W11, W16): commit `8469116`, 42 file / 514 test, gate verdi. Step 5 avviato con W9, W8, W10, W13, W17, W21 (6 agenti paralleli) |
 | 2026-12-14 | Correzione utente D23: interfaccia SOLO tema chiaro, nessuna dark mode; W9 "chrome scuro" sostituito da "tema chiaro" (nessun toggle tema) |
+| 2026-12-14 | Aggiunta D24: rifinitura pannello laterale sinistro (etichette rail più piccole, padding interno, scrollbar senza sovrapposizioni, drawer più largo per i controlli livello) |
 | — | Esecuzione fase 1 (in corso: Step 2–3 da eseguire) |
 | — | Esecuzione fase 2 (da avviare: Step 4–10) |
 | — | Pausa utente a fine Fase 1 (dopo Step 3) |
