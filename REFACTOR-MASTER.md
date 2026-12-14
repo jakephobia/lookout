@@ -82,6 +82,7 @@ Rendere l'editor più rapido, coerente e adatto a chi non è tecnico, con un out
 | D22 | Griglia orizzontale | Griglia anche con righe orizzontali, snap verticale dei bordi superiore/inferiore, passo fisso intero di 20 px (niente subpixel) per compatibilità e resa stabile Outlook; guida orizzontale solo durante il drag agganciato |
 | D23 | Tema UI | **Solo tema chiaro** nell'interfaccia: nessuna dark mode, nessun toggle tema; editor e pannelli chiari, foglio bianco. Sostituisce "chrome scuro" di W9/PR-05 |
 | D24 | Pannello laterale sinistro | Etichette del rail più piccole (Strumenti, Nascondi proprietà e livelli, Asset); padding interno del pannello/drawer così i box non toccano i lati e la scrollbar non si sovrappone alle tab ("Avanzate"); larghezza maggiore del pannello/drawer così i controlli della riga livello (frecce, lucchetto, visibilità, elimina) restano dentro il box |
+| D25 | Test minimali | Durante gli step: solo test necessari e mirati all'area toccata (o typecheck se il cambio è solo tipi/stile). Suite completa SOLO a fine fase (Step 8). Vietato lanciare suite complete a ogni step/commit |
 
 ---
 
@@ -214,10 +215,11 @@ Ogni brief di workstream include queste regole; non vanno ripetute diversamente.
 - Un file ha un solo proprietario per onda/step. Se serve un file non elencato: fermarsi e segnalare, non modificarlo.
 - I file condivisi tra step (matrice in Sezione 6.3) non si toccano mai fuori dal proprio step.
 
-**Verifica minima prima del report**
+**Verifica minima prima del report (D25)**
 - `rtk npx tsc --noEmit` nella app.
-- Test mirati del workstream con `rtk npx vitest run <file...>`.
-- Non lanciare la suite completa: la esegue QA a fine step/onda.
+- Test solo se necessari e mirati al comportamento toccato: `rtk npx vitest run <file stretto...>` (non l'intera cartella di test).
+- Per cambi solo di stile/CSS/layout o etichette senza logica: typecheck (+ eventuale test mirato solo se il comportamento è verificabile a costo basso); niente suite.
+- Non lanciare MAI la suite completa: la esegue QA solo a fine fase (Step 8).
 
 **Formato del report di ritorno**
 1. File toccati (elenco).
@@ -580,16 +582,16 @@ Test nuovi minimi:
 
 ## 10. Protocollo QA e integrazione
 
-1. Fine step/onda: l'orchestratore esegue i gate della Sezione 9.
+1. Fine step/onda: l'orchestratore esegue i controlli minimi (D25: typecheck + test mirati solo se necessari; build/tokens/policy solo se toccati). La suite completa (Sezione 9) si esegue solo a fine fase (Step 8/QA finale).
 2. Fallimenti: prima il fix minimo nel workstream colpevole; poi, se ambiguo, agente `debugger`/`team-qa`.
 3. Snapshot: rigenerare solo quelli attesi (`npx vitest run <test> -u`) e rivedere il diff.
 4. CRLF: se compaiono modifiche solo di fine riga, `git checkout -- app/src/__tests__/__snapshots__`.
 5. Gate verde → commit atomico dello step/onda con messaggio convenzionale.
 6. Push solo a fine fase (Step 3 e Step 8) o a fine step concordata, mai da dentro un workstream.
 
-**Budget dei comandi (onda normale)**
-- Test mirati: illimitati (solo aree toccate; è il ciclo veloce).
-- Suite completa + analisi: 1 (+1 solo se serve un fix al gate, massimo 2), con output compatto e log su file.
+**Budget dei comandi (onda normale) — aggiornato D25**
+- Test mirati: SOLO quelli necessari all'area toccata, una passata; evitare di rilanciare test non collegati al diff.
+- Suite completa + analisi: **0 durante gli step**; 1 (+1 solo se serve un fix al gate, massimo 2) solo a fine fase (Step 8/QA finale), output compatto e log su file.
 - Performance: 0; 1, da sola, solo se l'onda tocca le prestazioni.
 - Foto/snapshot: 0; 1 update + 1 verifica solo se l'aspetto cambia.
 - Prove manuali/device: 0; per ondata/release.
@@ -763,6 +765,7 @@ Accettate il 2026-12-14. Scartate: PR-04, PR-06, PR-07, PR-08, PR-15.
 | 2026-12-14 | Step 4 completato (W7, W11, W16): commit `8469116`, 42 file / 514 test, gate verdi. Step 5 avviato con W9, W8, W10, W13, W17, W21 (6 agenti paralleli) |
 | 2026-12-14 | Correzione utente D23: interfaccia SOLO tema chiaro, nessuna dark mode; W9 "chrome scuro" sostituito da "tema chiaro" (nessun toggle tema) |
 | 2026-12-14 | Aggiunta D24: rifinitura pannello laterale sinistro (etichette rail più piccole, padding interno, scrollbar senza sovrapposizioni, drawer più largo per i controlli livello) |
+| 2026-12-14 | Aggiunta D25: riduzione test — solo test mirati/necessari durante gli step; suite completa solo a fine fase (Step 8) |
 | — | Esecuzione fase 1 (in corso: Step 2–3 da eseguire) |
 | — | Esecuzione fase 2 (da avviare: Step 4–10) |
 | — | Pausa utente a fine Fase 1 (dopo Step 3) |
