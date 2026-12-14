@@ -1,7 +1,7 @@
 # REFACTOR MASTER — LOOKOUT
 
 > Documento unico di orchestrazione per il refactoring dell'editor LOOKOUT.
-> Riscritto il 2026-12-14 con roadmap di implementazione a 10 step pensata per massimizzare la parallelizzazione agentica. Sostituisce `DOCS/REFACTOR-MASTER.md` (rimosso) e, per la parte editor UI, `PIANO-RIFATTURA-UI.md` (resta come storico).
+> Riscritto il 2026-12-14 con roadmap di implementazione a 10 step pensata per massimizzare la parallelizzazione agentica. Sostituisce `DOCS/REFACTOR-MASTER.md` (rimosso) e, per la parte editor UI, `DOCS/PIANO-RIFATTURA-UI.md` (resta come storico).
 > Stato esecuzione: **Step 1 completato** (commit `0edf3dd`). Step 2–10 da eseguire. Pausa utente prevista a fine Fase 1 (dopo Step 3).
 
 ---
