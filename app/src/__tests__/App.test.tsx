@@ -77,6 +77,7 @@ describe('App initial project', () => {
       root.render(<App />);
     });
     expect(useProjectStore.getState().elements).toHaveLength(2);
+    expect(useProjectStore.getState().page.safeOutlook).toBe(true);
 
     act(() => {
       const state = useProjectStore.getState();

@@ -36,7 +36,6 @@ import { PropertiesPanel } from './components/PropertiesPanel';
 import { ExportPanel } from './components/ExportPanel';
 import { PageSettingsPanel } from './components/PageSettingsPanel';
 import { Topbar } from './components/Topbar';
-import { ContextualToolbar } from './components/ContextualToolbar';
 import { ZoomGridPill } from './components/ZoomGridPill';
 import { useElementDrag } from './hooks/useElementDrag';
 import { DesignTokensProvider } from './design/useDesignTokens';
@@ -405,8 +404,6 @@ function dispatchToast(detail: ToastEventDetail) {
   );
 }
 
-// La complessità deriva dai rami di layout della shell (rail/drawer/inspector).
-// eslint-disable-next-line complexity
 const App: React.FC = () => {
   const {
     page,
@@ -458,7 +455,7 @@ const App: React.FC = () => {
             height: 900,
             backgroundColor: theme.background,
             gridSize: 10,
-            safeOutlook: false,
+            safeOutlook: true,
           };
           const project = {
             elements: [
@@ -554,10 +551,6 @@ const App: React.FC = () => {
 
   const canUndo = useProjectStore(state => state.history.undoStack.length > 0);
   const canRedo = useProjectStore(state => state.history.redoStack.length > 0);
-  const { preview, setPreview } = useProjectStore(state => ({
-    preview: state.view.preview,
-    setPreview: state.setPreview,
-  }));
 
   const handleNewProject = useCallback(() => {
     const state = useProjectStore.getState();
@@ -584,7 +577,7 @@ const App: React.FC = () => {
       height: 900,
       backgroundColor: theme.background,
       gridSize: 10,
-      safeOutlook: false,
+      safeOutlook: true,
     };
     setProject({ elements: [], page: pageSettings });
     setCurrentProject(null);
@@ -694,7 +687,7 @@ const App: React.FC = () => {
             height: 900,
             backgroundColor: theme.background,
             gridSize: 10,
-            safeOutlook: false,
+            safeOutlook: true,
           };
           setProject({ elements: [], page: pageSettings });
           setCurrentProject(null);
@@ -753,9 +746,10 @@ const App: React.FC = () => {
   // 2.7 — Breakpoint reattivi
   const narrow = useMatchMedia('(max-width: 1023px)');
 
-  // Sul desktop il drawer parte aperto con la Toolbox; in modalità stretta è chiuso.
+  // Sul desktop il drawer parte aperto su Proprietà e livelli (D5); in
+  // modalità stretta è chiuso.
   const [drawer, setDrawer] = useState<'toolbox' | 'pages' | null>(
-    narrow ? null : 'toolbox',
+    narrow ? null : 'pages',
   );
   const [pageSettingsOpen, setPageSettingsOpen] = useState(false);
   const [assetsOpen, setAssetsOpen] = useState(false);
@@ -801,6 +795,11 @@ const App: React.FC = () => {
     useProjectStore.getState().selectElement(element.id);
   }, []);
 
+  const handlePreview = useCallback(() => {
+    saveProject();
+    setExportSignal(signal => signal + 1);
+  }, [saveProject]);
+
   const handleTopbarExport = useCallback(() => {
     saveProject();
     setExportSignal(signal => signal + 1);
@@ -822,10 +821,6 @@ const App: React.FC = () => {
   const handleRedo = useCallback(() => {
     useProjectStore.getState().redo();
   }, []);
-
-  const handleTogglePreview = useCallback(() => {
-    setPreview(!preview);
-  }, [preview, setPreview]);
 
   const handleOpenPageSettings = useCallback(() => {
     setPageSettingsOpen(true);
@@ -877,7 +872,6 @@ const App: React.FC = () => {
             importError={importError}
             canUndo={canUndo}
             canRedo={canRedo}
-            preview={preview}
             onNew={handleNewProject}
             onOpen={handleOpenProject}
             onRename={handleRenameProject}
@@ -886,7 +880,7 @@ const App: React.FC = () => {
             onImportFile={handleImportProject}
             onUndo={handleUndo}
             onRedo={handleRedo}
-            onTogglePreview={handleTogglePreview}
+            onPreview={handlePreview}
             onOpenPageSettings={handleOpenPageSettings}
             onExport={handleTopbarExport}
             onDownloadProject={handleDownloadProject}
@@ -896,48 +890,56 @@ const App: React.FC = () => {
 
           {/* 2.3 — Main Workspace Row */}
           <div className="lookout-workspace">
-            {/* 2.4 — Left Object Rail (68px) */}
+            {/* Colonna sinistra (desktop): rail + drawer. Nessuna mini barra
+                strumenti: i controlli contestuali stanno nel pannello Proprietà. */}
             {!narrow && (
-              <aside className="lookout-rail" aria-label="Rail oggetti">
-                <DrawerToggle
-                  kind="toolbox"
-                  drawer={drawer}
-                  openDrawer={openDrawer}
-                  rail
-                />
-                <DrawerToggle
-                  kind="pages"
-                  drawer={drawer}
-                  openDrawer={openDrawer}
-                  rail
-                />
-                <button
-                  type="button"
-                  className="lookout-control lookout-rail-button"
-                  data-testid="shell-toggle-assets"
-                  aria-label={
-                    assetsOpen ? 'Chiudi libreria asset' : 'Apri libreria asset'
-                  }
-                  aria-expanded={assetsOpen}
-                  onClick={handleToggleAssets}
-                >
-                  <AssetIcon />
-                  Asset
-                </button>
-              </aside>
-            )}
+              <div className="lookout-left-column">
+                <div className="lookout-left-panels">
+                  {/* 2.4 — Left Object Rail (68px) */}
+                  <aside className="lookout-rail" aria-label="Rail oggetti">
+                    <DrawerToggle
+                      kind="toolbox"
+                      drawer={drawer}
+                      openDrawer={openDrawer}
+                      rail
+                    />
+                    <DrawerToggle
+                      kind="pages"
+                      drawer={drawer}
+                      openDrawer={openDrawer}
+                      rail
+                    />
+                    <button
+                      type="button"
+                      className="lookout-control lookout-rail-button"
+                      data-testid="shell-toggle-assets"
+                      aria-label={
+                        assetsOpen
+                          ? 'Chiudi libreria asset'
+                          : 'Apri libreria asset'
+                      }
+                      aria-expanded={assetsOpen}
+                      onClick={handleToggleAssets}
+                    >
+                      <AssetIcon />
+                      Asset
+                    </button>
+                  </aside>
 
-            {/* Drawer side panel (desktop) — 260-280px */}
-            {!narrow && drawer !== null && (
-              <DrawerPanel
-                drawer={drawer}
-                closeDrawer={closeDrawer}
-                drawerTriggerRef={drawerTriggerRef}
-                selectedElement={selectedElement}
-                handleToolboxAdd={handleToolboxAdd}
-                onOpenPageSettings={handleOpenPageSettings}
-                side
-              />
+                  {/* Drawer side panel (desktop) — 260-280px */}
+                  {drawer !== null && (
+                    <DrawerPanel
+                      drawer={drawer}
+                      closeDrawer={closeDrawer}
+                      drawerTriggerRef={drawerTriggerRef}
+                      selectedElement={selectedElement}
+                      handleToolboxAdd={handleToolboxAdd}
+                      onOpenPageSettings={handleOpenPageSettings}
+                      side
+                    />
+                  )}
+                </div>
+              </div>
             )}
 
             {/* 2.5 — Center Canvas Viewport */}
@@ -976,40 +978,9 @@ const App: React.FC = () => {
                 )}
               </div>
 
-              {/* 2.5 — Contextual Floating Toolbar sopra canvas */}
-              <ContextualToolbar />
-
               {/* 2.5 — Zoom & Grid Pill basso-destra */}
               <ZoomGridPill />
             </div>
-
-            {/* 2.6 — Right Property Inspector (280-300px) */}
-            {!narrow && (
-              <aside
-                className="lookout-inspector"
-                aria-label="Ispettore proprietà"
-              >
-                <header className="lookout-inspector-header">
-                  <h3 className="lookout-inspector-title">Proprietà</h3>
-                </header>
-                <div className="lookout-inspector-body">
-                  {/* Sezioni collassabili (placeholder Fase 3) */}
-                  <LayersPanel />
-                  {selectedElement ? (
-                    <PropertiesPanel element={selectedElement} />
-                  ) : (
-                    <aside
-                      aria-label="Pannello Proprieta"
-                      style={EMPTY_INSPECTOR_STYLE}
-                    >
-                      <EmptyStateInspector
-                        onOpenPageSettings={handleOpenPageSettings}
-                      />
-                    </aside>
-                  )}
-                </div>
-              </aside>
-            )}
 
             {/* Drawer overlay (modalità stretta) */}
             {narrow && drawer !== null && (

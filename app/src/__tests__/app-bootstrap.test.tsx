@@ -241,6 +241,28 @@ describe('App bootstrap (async)', () => {
     const state = useProjectStore.getState();
     expect(state.elements.length).toBeGreaterThanOrEqual(2);
     expect(state.page.width).toBeGreaterThan(0);
+    expect(state.page.safeOutlook).toBe(true);
+  });
+
+  it('creates a new project with safeOutlook enabled by default', async () => {
+    await act(async () => {
+      root.render(<App />);
+      await new Promise(resolve => setTimeout(resolve, 0));
+    });
+
+    const newButton = Array.from(document.querySelectorAll('button')).find(
+      button => button.textContent?.trim() === 'Nuovo',
+    );
+    expect(newButton).toBeTruthy();
+    act(() => {
+      newButton!.dispatchEvent(
+        new MouseEvent('click', { bubbles: true, cancelable: true }),
+      );
+    });
+
+    const state = useProjectStore.getState();
+    expect(state.elements).toHaveLength(0);
+    expect(state.page.safeOutlook).toBe(true);
   });
 
   it('does not seed a demo project when stored data is unreadable', async () => {

@@ -1,13 +1,12 @@
 /* LOOKOUT — Topbar (Fase 3).
  *
  * Header fisso da 52px estratto da App: brand + titolo progetto, ciclo
- * progetto, undo/redo, badge Outlook, anteprima/codice, impostazioni pagina
- * ed esportazione HTML. Componente puramente presentazionale: tutta la
- * logica resta in App tramite callback tipizzate.
+ * progetto, undo/redo, anteprima, impostazioni pagina ed esportazione HTML.
+ * Componente puramente presentazionale: tutta la logica resta in App
+ * tramite callback tipizzate.
  */
 
 import type { Project } from '../storage/types';
-import { OutlookBadge } from './OutlookBadge';
 import { ProjectBar } from './ProjectBar';
 
 export interface TopbarProps {
@@ -18,7 +17,6 @@ export interface TopbarProps {
   importError: string | null;
   canUndo: boolean;
   canRedo: boolean;
-  preview: boolean;
   onNew: () => void;
   onOpen: (project: Project) => void;
   onRename: (id: string, name: string) => void;
@@ -27,7 +25,7 @@ export interface TopbarProps {
   onImportFile: (file: File) => void;
   onUndo: () => void;
   onRedo: () => void;
-  onTogglePreview: () => void;
+  onPreview: () => void;
   onOpenPageSettings: () => void;
   onExport: () => void;
   onDownloadProject?: () => void;
@@ -41,7 +39,6 @@ export function Topbar({
   importError,
   canUndo,
   canRedo,
-  preview,
   onNew,
   onOpen,
   onRename,
@@ -50,7 +47,7 @@ export function Topbar({
   onImportFile,
   onUndo,
   onRedo,
-  onTogglePreview,
+  onPreview,
   onOpenPageSettings,
   onExport,
   onDownloadProject,
@@ -103,6 +100,7 @@ export function Topbar({
           onClick={onUndo}
           disabled={!canUndo}
           aria-label="Annulla"
+          title="Annulla"
         >
           ↩
         </button>
@@ -112,52 +110,39 @@ export function Topbar({
           onClick={onRedo}
           disabled={!canRedo}
           aria-label="Ripristina"
+          title="Ripristina"
         >
           ↪
         </button>
       </div>
       <div className="lookout-topbar-separator" aria-hidden="true" />
 
-      {/* Gruppo compatibilità Outlook */}
-      <div className="lookout-topbar-group lookout-topbar-outlook">
-        <OutlookBadge status={dirty ? 'dirty' : 'default'} />
-      </div>
-      <div className="lookout-topbar-separator" aria-hidden="true" />
-
-      {/* Gruppo Anteprima / Codice */}
-      <div className="lookout-topbar-group lookout-topbar-preview">
+      {/* D20 — Azioni principali allineate a destra */}
+      <div className="lookout-topbar-group lookout-topbar-actions">
         <button
           type="button"
-          className="lookout-topbar-button"
-          role="switch"
-          aria-checked={preview}
-          onClick={onTogglePreview}
+          className="lookout-topbar-button lookout-topbar-preview"
+          onClick={onPreview}
+          aria-label="Anteprima"
+          title="Apri anteprima email"
         >
-          {preview ? 'Codice' : 'Anteprima'}
+          Anteprima
         </button>
-      </div>
-      <div className="lookout-topbar-separator" aria-hidden="true" />
-
-      {/* Gruppo Impostazioni pagina */}
-      <div className="lookout-topbar-group lookout-topbar-pagesettings">
         <button
           type="button"
-          className="lookout-topbar-button"
+          className="lookout-topbar-button lookout-topbar-pagesettings"
           onClick={onOpenPageSettings}
           aria-label="Impostazioni pagina"
+          title="Impostazioni pagina"
         >
           Impostazioni pagina
         </button>
-      </div>
-      <div className="lookout-topbar-separator" aria-hidden="true" />
-
-      {/* Gruppo Esporta HTML (CTA primario) */}
-      <div className="lookout-topbar-group lookout-topbar-export">
         <button
           type="button"
-          className="lookout-topbar-button lookout-topbar-button-primary"
+          className="lookout-topbar-button lookout-topbar-button-primary lookout-topbar-export"
           onClick={onExport}
           aria-label="Esporta HTML"
+          title="Esporta HTML"
         >
           Esporta HTML
         </button>

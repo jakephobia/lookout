@@ -1,13 +1,21 @@
-/* LOOKOUT — Snapping griglia Outlook a 12 colonne (W5).
+/* LOOKOUT — Snapping griglia Outlook (W5 colonne, W20 righe).
  *
  * Contratto congelato (REFACTOR-MASTER Sezione 4):
  * - 12 colonne proporzionali alla larghezza pagina (50 px su 600 px).
  * - Snap del bordo sinistro o destro al confine di colonna più vicino,
- *   entro la soglia (default 6 px); nessuno snap verticale.
+ *   entro la soglia (default 6 px). Lo snap X è indipendente da quello Y.
  * - Il risultato è sempre clampato in [0, pageWidth - width].
+ *
+ * W20 — Righe orizzontali Outlook-safe:
+ * - passo FISSO di 20 px interi (nessuna frazione/subpixel): i client email
+ *   arrotondano le misure a pixel interi, quindi un passo intero evita derive
+ *   di 1 px e rende la resa stabile in Outlook/Word renderer;
+ * - le righe stanno solo sui multipli interi del passo (0, 20, 40, ...):
+ *   un bordo pagina non allineato non diventa una riga fuori griglia.
  */
 
 export const OUTLOOK_COLUMNS = 12;
+export const OUTLOOK_ROW_STEP = 20;
 
 const DEFAULT_SNAP_THRESHOLD = 6;
 
@@ -141,5 +149,112 @@ export function snapElementX(input: SnapElementXInput): SnapElementXResult {
     x: Math.min(maxX, Math.max(0, safeX)),
     guideX: null,
     snapped: false,
+  };
+}
+
+export interface SnapElementYInput {
+  y: number;
+  height: number;
+  pageHeight: number;
+  threshold?: number;
+}
+
+export interface SnapElementYResult {
+  y: number;
+  guideY: number | null;
+  snapped: boolean;
+}
+
+/**
+ * Righe di griglia a passo orizzontale fisso (OUTLOOK_ROW_STEP): 0, 20, 40...
+ * fino all'ultimo multiplo intero <= pageHeight. Nessuna riga fuori passo,
+ * nemmeno sul bordo pagina, per restare coerenti con la resa a pixel interi.
+ */
+export function getRowLines(pageHeight: number): number[] {
+  if (!Number.isFinite(pageHeight) || pageHeight <= 0) {
+    return [];
+  }
+  const safeHeight = Math.floor(pageHeight);
+  const count = Math.floor(safeHeight / OUTLOOK_ROW_STEP) + 1;
+  return Array.from(
+    { length: count },
+    (_, index) => index * OUTLOOK_ROW_STEP,
+  );
+}
+
+interface SnapRowCandidate {
+  y: number;
+  guideY: number;
+  distance: number;
+}
+
+/**
+ * Tiene il candidato migliore: entro soglia, dentro il clamp e con distanza
+ * minore del migliore corrente (a parità vince il primo, cioè il bordo
+ * superiore sulla riga più in alto).
+ */
+function considerRowCandidate(
+  best: SnapRowCandidate | null,
+  candidateY: number,
+  guideY: number,
+  distance: number,
+  threshold: number,
+  maxY: number,
+): SnapRowCandidate | null {
+  if (distance > threshold || candidateY < 0 || candidateY > maxY) {
+    return best;
+  }
+  if (best !== null && distance >= best.distance) {
+    return best;
+  }
+  return { y: candidateY, guideY, distance };
+}
+
+export function snapElementY(input: SnapElementYInput): SnapElementYResult {
+  const { y, height, pageHeight } = input;
+  const threshold = resolveThreshold(input.threshold);
+
+  if (!Number.isFinite(pageHeight) || pageHeight <= 0) {
+    return { y: 0, guideY: null, snapped: false };
+  }
+
+  const safeHeight = Number.isFinite(height) ? Math.max(0, height) : 0;
+  const maxY = Math.max(0, pageHeight - safeHeight);
+  const safeY = Number.isFinite(y) ? y : 0;
+
+  let best: SnapRowCandidate | null = null;
+  // Elemento alto quanto (o più) la pagina: nessun aggancio, resta a y=0
+  // (stessa regola dello snap X per un elemento largo quanto la pagina).
+  if (safeHeight < pageHeight) {
+    for (const line of getRowLines(pageHeight)) {
+      // Bordo superiore sulla riga.
+      best = considerRowCandidate(
+        best,
+        line,
+        line,
+        Math.abs(line - safeY),
+        threshold,
+        maxY,
+      );
+      // Bordo inferiore sulla riga.
+      best = considerRowCandidate(
+        best,
+        line - safeHeight,
+        line,
+        Math.abs(line - (safeY + safeHeight)),
+        threshold,
+        maxY,
+      );
+    }
+  }
+
+  const rawY = best !== null ? best.y : safeY;
+  const clampedY = Math.min(maxY, Math.max(0, rawY));
+
+  // Contratto Outlook: coordinate finali sempre intere.
+  return {
+    y: Math.round(clampedY),
+    guideY: best !== null ? best.guideY : null,
+    snapped: best !== null,
   };
 }

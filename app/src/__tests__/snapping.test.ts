@@ -1,9 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import {
   OUTLOOK_COLUMNS,
+  OUTLOOK_ROW_STEP,
   getColumnLines,
   getColumnWidth,
+  getRowLines,
   snapElementX,
+  snapElementY,
 } from '../utils/snapping';
 
 describe('griglia Outlook a 12 colonne', () => {
@@ -136,6 +139,152 @@ describe('snapElementX', () => {
     expect(snapElementX({ x: 137, width: 100, pageWidth: 480 })).toEqual({
       x: 140,
       guideX: 240,
+      snapped: true,
+    });
+  });
+});
+
+describe('griglia Outlook a righe orizzontali', () => {
+  it('passo orizzontale fisso e intero di 20 px', () => {
+    expect(OUTLOOK_ROW_STEP).toBe(20);
+    expect(Number.isInteger(OUTLOOK_ROW_STEP)).toBe(true);
+  });
+
+  it('linee da 0 a pageHeight inclusa sui multipli del passo', () => {
+    expect(getRowLines(100)).toEqual([0, 20, 40, 60, 80, 100]);
+    const lines = getRowLines(900);
+    expect(lines).toHaveLength(46);
+    expect(lines[0]).toBe(0);
+    expect(lines[lines.length - 1]).toBe(900);
+  });
+
+  it('ogni linea è un multiplo intero del passo', () => {
+    for (const line of getRowLines(910)) {
+      expect(Number.isInteger(line)).toBe(true);
+      expect(line % OUTLOOK_ROW_STEP).toBe(0);
+    }
+  });
+
+  it('pageHeight non multiplo del passo: ultima linea sul multiplo precedente', () => {
+    expect(getRowLines(90)).toEqual([0, 20, 40, 60, 80]);
+    expect(getRowLines(19)).toEqual([0]);
+  });
+
+  it('nessuna linea per pagine non valide', () => {
+    expect(getRowLines(0)).toEqual([]);
+    expect(getRowLines(-20)).toEqual([]);
+    expect(getRowLines(Number.NaN)).toEqual([]);
+  });
+});
+
+describe('snapElementY', () => {
+  it('aggancia il bordo superiore alla riga entro soglia', () => {
+    // Bordo superiore 58 → riga 60 (2 px); il bordo inferiore 165 è fuori.
+    expect(snapElementY({ y: 58, height: 107, pageHeight: 900 })).toEqual({
+      y: 60,
+      guideY: 60,
+      snapped: true,
+    });
+  });
+
+  it('aggancia il bordo inferiore alla riga entro soglia', () => {
+    // Altezza non multipla: il superiore 52 dista 8 dalla riga 60, mentre il
+    // bordo inferiore 159 dista 1 dalla riga 160.
+    expect(snapElementY({ y: 52, height: 107, pageHeight: 900 })).toEqual({
+      y: 53,
+      guideY: 160,
+      snapped: true,
+    });
+  });
+
+  it('segnala aggancio quando un bordo è già sulla riga', () => {
+    expect(snapElementY({ y: 200, height: 100, pageHeight: 900 })).toEqual({
+      y: 200,
+      guideY: 200,
+      snapped: true,
+    });
+  });
+
+  it('fuori soglia non aggancia e non mostra guida', () => {
+    // Residuo 7.4 mod 20 verso l'alto e verso il basso: nessuna riga a <= 6.
+    expect(snapElementY({ y: 27.4, height: 20, pageHeight: 900 })).toEqual({
+      y: 27,
+      guideY: null,
+      snapped: false,
+    });
+  });
+
+  it('rispetta la soglia personalizzata', () => {
+    // Bordo superiore 54 → riga 60 dista 6; bordo inferiore 154 → riga 160
+    // dista 6 (a parità vince il superiore).
+    expect(
+      snapElementY({ y: 54, height: 100, pageHeight: 900, threshold: 6 }),
+    ).toEqual({ y: 60, guideY: 60, snapped: true });
+    expect(
+      snapElementY({ y: 54, height: 100, pageHeight: 900, threshold: 5 }),
+    ).toEqual({ y: 54, guideY: null, snapped: false });
+  });
+
+  it('clampa in alto a 0', () => {
+    expect(snapElementY({ y: -50, height: 100, pageHeight: 900 })).toEqual({
+      y: 0,
+      guideY: null,
+      snapped: false,
+    });
+    // y=-4 è comunque entro soglia dalla riga 0: aggancia a 0.
+    expect(snapElementY({ y: -4, height: 100, pageHeight: 900 })).toEqual({
+      y: 0,
+      guideY: 0,
+      snapped: true,
+    });
+  });
+
+  it('clampa in basso a pageHeight - height', () => {
+    expect(snapElementY({ y: 850, height: 100, pageHeight: 900 })).toEqual({
+      y: 800,
+      guideY: null,
+      snapped: false,
+    });
+  });
+
+  it('restituisce valori finali interi anche con input frazionari', () => {
+    // Bordo inferiore 117.8 → riga 120: y = 120 - 10.3 = 109.7 → 110.
+    expect(snapElementY({ y: 107.5, height: 10.3, pageHeight: 900 })).toEqual({
+      y: 110,
+      guideY: 120,
+      snapped: true,
+    });
+  });
+
+  it('elemento alto quanto (o più) la pagina resta in y=0 senza aggancio', () => {
+    expect(snapElementY({ y: 100, height: 900, pageHeight: 900 })).toEqual({
+      y: 0,
+      guideY: null,
+      snapped: false,
+    });
+    expect(snapElementY({ y: 100, height: 950, pageHeight: 900 })).toEqual({
+      y: 0,
+      guideY: null,
+      snapped: false,
+    });
+  });
+
+  it('pagina non valida: y azzerata, nessun aggancio', () => {
+    expect(snapElementY({ y: 100, height: 100, pageHeight: 0 })).toEqual({
+      y: 0,
+      guideY: null,
+      snapped: false,
+    });
+    expect(
+      snapElementY({ y: 100, height: 100, pageHeight: Number.NaN }),
+    ).toEqual({ y: 0, guideY: null, snapped: false });
+  });
+
+  it('usa le righe della pagina anche se non è multiplo del passo', () => {
+    // pageHeight 90: l'ultima riga è 80.
+    expect(snapElementY({ y: 78, height: 10, pageHeight: 90 })).toEqual({
+      y: 80,
+      guideY: 80,
       snapped: true,
     });
   });

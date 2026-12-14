@@ -1,11 +1,18 @@
-import { Group, Layer, Line, Rect, Transformer } from 'react-konva';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Layer, Line, Rect, Shape, Transformer } from 'react-konva';
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { KonvaEventObject, Node as KonvaNode } from 'konva/lib/Node';
+import type { Context as KonvaContext } from 'konva/lib/Context';
+import type { Shape as KonvaShape } from 'konva/lib/Shape';
 import type { Transformer as KonvaTransformer } from 'konva/lib/shapes/Transformer';
 import { useProjectStore } from '../store/useProjectStore';
 import type { CanvasElement } from '../store/types';
 import { collectDescendantIds, getVisibleElements } from '../utils/elementTree';
-import { getColumnLines, snapElementX } from '../utils/snapping';
+import {
+  getColumnLines,
+  getRowLines,
+  snapElementX,
+  snapElementY,
+} from '../utils/snapping';
 import { useDesignTokens } from '../design/useDesignTokens';
 import {
   ElementRenderer,
@@ -79,36 +86,53 @@ export function getTransformPatch(
   return patch;
 }
 
-interface GridProps {
-  pageWidth: number;
-  pageHeight: number;
+interface GridLinesProps {
+  orientation: 'vertical' | 'horizontal';
+  /** Posizioni delle linee sull'asse perpendicolare (x o y). */
+  lines: number[];
+  /** Lunghezza della linea sull'asse parallelo (altezza o larghezza). */
+  length: number;
   color: string;
 }
 
 /**
- * Colonne Outlook (12, proporzionali alla larghezza pagina): linee
- * verticali invisibili a riposo, mostrate solo con griglia attiva o
- * durante il drag con snap attivo. Nessuna linea orizzontale: lo snap
- * non ha componente verticale.
+ * Disegna l'intera griglia di un orientamento con UNA sola shape Konva:
+ * il `sceneFunc` traccia tutti i segmenti in un unico path, quindi il numero
+ * di nodi resta 1 (niente un nodo per riga/colonna). `memo` evita redraw
+ * finché linee, lunghezza e colore non cambiano.
  */
-function Grid({ pageWidth, pageHeight, color }: GridProps) {
-  const lines = getColumnLines(pageWidth);
-  return (
-    <Group>
-      {lines.map(x => (
-        <Line
-          key={`grid-v-${x}`}
-          points={[x, 0, x, pageHeight]}
-          stroke={color}
-          strokeWidth={1}
-          dash={[6, 4]}
-          opacity={0.5}
-          listening={false}
-        />
-      ))}
-    </Group>
-  );
-}
+const GridLines = memo(
+  ({ orientation, lines, length, color }: GridLinesProps) => {
+    const sceneFunc = useCallback(
+      (context: KonvaContext, shape: KonvaShape) => {
+        context.beginPath();
+        for (const position of lines) {
+          if (orientation === 'vertical') {
+            context.moveTo(position, 0);
+            context.lineTo(position, length);
+          } else {
+            context.moveTo(0, position);
+            context.lineTo(length, position);
+          }
+        }
+        context.strokeShape(shape);
+      },
+      [orientation, lines, length],
+    );
+
+    return (
+      <Shape
+        name={`grid-${orientation}`}
+        sceneFunc={sceneFunc}
+        stroke={color}
+        strokeWidth={1}
+        dash={[6, 4]}
+        opacity={0.5}
+        listening={false}
+      />
+    );
+  },
+);
 
 function effectiveWidth(element: CanvasElement): number {
   if (Number.isFinite(element.scaleX) && element.scaleX !== 0) {
@@ -117,9 +141,17 @@ function effectiveWidth(element: CanvasElement): number {
   return Math.abs(element.width);
 }
 
+function effectiveHeight(element: CanvasElement): number {
+  if (Number.isFinite(element.scaleY) && element.scaleY !== 0) {
+    return Math.abs(element.height * element.scaleY);
+  }
+  return Math.abs(element.height);
+}
+
 interface DragGuideState {
   id: string | null;
   guideX: number | null;
+  guideY: number | null;
 }
 
 export function CanvasLayer() {
@@ -140,6 +172,12 @@ export function CanvasLayer() {
   const tokens = useDesignTokens();
   const { selectionColor, selectionBg, gridColor, canvasBackground } = tokens;
 
+  // Altezza logica della griglia: la pagina, con fallback allo stage solo se
+  // la pagina non è ancora dimensionata.
+  const gridHeight = pageHeight > 0 ? pageHeight : (stage?.height() ?? 0);
+  const columnLines = useMemo(() => getColumnLines(pageWidth), [pageWidth]);
+  const rowLines = useMemo(() => getRowLines(gridHeight), [gridHeight]);
+
   const nodeRefs = useRef<Map<string, KonvaNode>>(new Map());
   const nodeToId = useRef<Map<KonvaNode, string>>(new Map());
   const transformerRef = useRef<KonvaTransformer | null>(null);
@@ -153,6 +191,7 @@ export function CanvasLayer() {
   const [dragGuide, setDragGuide] = useState<DragGuideState>({
     id: null,
     guideX: null,
+    guideY: null,
   });
 
   const registerNode = useCallback((id: string, node: KonvaNode) => {
@@ -213,49 +252,80 @@ export function CanvasLayer() {
   const handleElementDragStart = useCallback(
     (id: string) => {
       if (!snapEnabled) {
-        setDragGuide({ id, guideX: null });
+        setDragGuide({ id, guideX: null, guideY: null });
         return;
       }
       const element = elements.find(el => el.id === id);
       if (!element) {
-        setDragGuide({ id, guideX: null });
+        setDragGuide({ id, guideX: null, guideY: null });
         return;
       }
-      const result = snapElementX({
+      const xResult = snapElementX({
         x: element.x,
         width: effectiveWidth(element),
         pageWidth,
       });
-      setDragGuide({ id, guideX: result.guideX });
+      const yResult = snapElementY({
+        y: element.y,
+        height: effectiveHeight(element),
+        pageHeight,
+      });
+      setDragGuide({
+        id,
+        guideX: xResult.guideX,
+        guideY: yResult.guideY,
+      });
     },
-    [snapEnabled, elements, pageWidth],
+    [snapEnabled, elements, pageWidth, pageHeight],
   );
 
   const handleElementDragMove = useCallback(
-    (id: string, x: number): number | null => {
+    (id: string, x: number, y: number): number | null => {
       if (!snapEnabled) {
-        setDragGuide({ id, guideX: null });
+        setDragGuide({ id, guideX: null, guideY: null });
         return null;
       }
       const element = elements.find(el => el.id === id);
       if (!element) {
-        setDragGuide({ id, guideX: null });
+        setDragGuide({ id, guideX: null, guideY: null });
         return null;
       }
-      const result = snapElementX({
+      // X e Y sono indipendenti: ognuno aggancia al proprio bordo più vicino.
+      const xResult = snapElementX({
         x,
         width: effectiveWidth(element),
         pageWidth,
       });
-      setDragGuide({ id, guideX: result.guideX });
-      return result.x;
+      const yResult = snapElementY({
+        y,
+        height: effectiveHeight(element),
+        pageHeight,
+      });
+      // ElementRenderer applica live solo la X (contratto esistente che
+      // ritorna un numero); la Y agganciata va quindi scritta qui sul nodo.
+      const node = nodeRefs.current.get(id);
+      if (node) {
+        // Per le shape centro-based il nodo espone il centro: riconvertiamo
+        // la top-left agganciata prima di applicarla.
+        node.y(
+          CENTER_BASED_SHAPE_TYPES.has(element.shapeType ?? '')
+            ? yResult.y + element.height / 2
+            : yResult.y,
+        );
+      }
+      setDragGuide({
+        id,
+        guideX: xResult.guideX,
+        guideY: yResult.guideY,
+      });
+      return xResult.x;
     },
-    [snapEnabled, elements, pageWidth],
+    [snapEnabled, elements, pageWidth, pageHeight],
   );
 
   const handleElementDragEnd = useCallback(
     (id: string, x: number, y: number) => {
-      setDragGuide({ id: null, guideX: null });
+      setDragGuide({ id: null, guideX: null, guideY: null });
       if (!snapEnabled) {
         moveElement(id, x, y);
         return;
@@ -265,15 +335,20 @@ export function CanvasLayer() {
         moveElement(id, x, y);
         return;
       }
-      // Solo asse X: nessuno snap verticale, y invariata.
-      const result = snapElementX({
+      // Salva entrambe le coordinate agganciate/clampate.
+      const xResult = snapElementX({
         x,
         width: effectiveWidth(element),
         pageWidth,
       });
-      moveElement(id, result.x, y);
+      const yResult = snapElementY({
+        y,
+        height: effectiveHeight(element),
+        pageHeight,
+      });
+      moveElement(id, xResult.x, yResult.y);
     },
-    [snapEnabled, elements, pageWidth, moveElement],
+    [snapEnabled, elements, pageWidth, pageHeight, moveElement],
   );
 
   const handleTransformEnd = useCallback(() => {
@@ -383,6 +458,9 @@ export function CanvasLayer() {
             if (!node) {
               return false;
             }
+            // Pointer e getClientRect vivono nello stesso spazio schermo
+            // (container dello Stage): lo zoom è già in entrambi, quindi la
+            // selezione resta coerente alla scala.
             return rectsIntersect(selectionRect, node.getClientRect());
           })
           .map(element => element.id);
@@ -423,15 +501,18 @@ export function CanvasLayer() {
   ]);
 
   function renderBackground() {
-    if (!stage) {
+    // W20 (D18) — Lo sfondo pagina usa le dimensioni logiche del foglio: il
+    // canvas è già scalato dallo zoom e non va scalato una seconda volta.
+    if (pageWidth <= 0 || pageHeight <= 0) {
       return null;
     }
     return (
       <Rect
+        name="canvas-background"
         x={0}
         y={0}
-        width={stage.width()}
-        height={stage.height()}
+        width={pageWidth}
+        height={pageHeight}
         fill={canvasBackground}
         listening={false}
       />
@@ -455,27 +536,55 @@ export function CanvasLayer() {
 
   function renderGrid() {
     const isDragging = dragGuide.id !== null;
-    // A riposo le colonne si vedono solo con la griglia attiva; durante
-    // il drag (con snap attivo) compaiono come guide, poi spariscono.
+    // A riposo colonne e righe si vedono solo con la griglia attiva; durante
+    // il drag (con snap attivo) compaiono come riferimento, poi spariscono.
     if ((!grid && !(isDragging && snapEnabled)) || pageWidth <= 0) {
       return null;
     }
-    const height = pageHeight > 0 ? pageHeight : stage ? stage.height() : 0;
-    return <Grid pageWidth={pageWidth} pageHeight={height} color={gridColor} />;
+    return (
+      <>
+        <GridLines
+          orientation="vertical"
+          lines={columnLines}
+          length={gridHeight}
+          color={gridColor}
+        />
+        <GridLines
+          orientation="horizontal"
+          lines={rowLines}
+          length={pageWidth}
+          color={gridColor}
+        />
+      </>
+    );
   }
 
-  function renderSnapGuide() {
-    if (dragGuide.id === null || dragGuide.guideX === null) {
+  function renderSnapGuides() {
+    if (dragGuide.id === null) {
       return null;
     }
-    const height = pageHeight > 0 ? pageHeight : stage ? stage.height() : 0;
+    const width = pageWidth > 0 ? pageWidth : stage ? stage.width() : 0;
     return (
-      <Line
-        points={[dragGuide.guideX, 0, dragGuide.guideX, height]}
-        stroke={selectionColor}
-        strokeWidth={2}
-        listening={false}
-      />
+      <>
+        {dragGuide.guideX !== null && (
+          <Line
+            name="snap-guide-vertical"
+            points={[dragGuide.guideX, 0, dragGuide.guideX, gridHeight]}
+            stroke={selectionColor}
+            strokeWidth={2}
+            listening={false}
+          />
+        )}
+        {dragGuide.guideY !== null && (
+          <Line
+            name="snap-guide-horizontal"
+            points={[0, dragGuide.guideY, width, dragGuide.guideY]}
+            stroke={selectionColor}
+            strokeWidth={2}
+            listening={false}
+          />
+        )}
+      </>
     );
   }
 
@@ -521,7 +630,7 @@ export function CanvasLayer() {
       {renderBackground()}
       {renderGrid()}
       {visibleElements.map(renderElement)}
-      {renderSnapGuide()}
+      {renderSnapGuides()}
       <Transformer
         ref={transformerRef}
         nodes={transformerNodes}

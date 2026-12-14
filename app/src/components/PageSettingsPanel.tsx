@@ -5,7 +5,7 @@
  * Zustand via setPage (con validazione e dirty=true).
  *
  * Solo design token `var(--*)`; nessun colore, font o spaziatura hardcoded.
- * HTML semantico e accessibile: label associati, input type number/color.
+ * HTML semantico e accessibile: label associati, input numerici e ColorPicker.
  * È un pannello indipendente: non modifica PropertiesPanel.
  */
 
@@ -17,6 +17,8 @@ import {
   PAGE_WIDTH_MAX,
   PAGE_WIDTH_MIN,
 } from '../utils/limits';
+import { parseColorToHex } from '../utils/color';
+import { ColorPicker } from './ColorPicker';
 import { NumericInput } from './NumericInput';
 
 const GRID_SIZES: { value: 5 | 10 | 20; label: string }[] = [
@@ -25,12 +27,12 @@ const GRID_SIZES: { value: 5 | 10 | 20; label: string }[] = [
   { value: 20, label: '20 px' },
 ];
 
+const DEFAULT_PAGE_BACKGROUND = '#ffffff';
+
 export function PageSettingsPanel() {
   const { page, setPage } = useProjectStore();
-
-  const handleBackgroundChange = (event: ChangeEvent<HTMLInputElement>) => {
-    setPage({ backgroundColor: event.currentTarget.value });
-  };
+  const backgroundHex =
+    parseColorToHex(page.backgroundColor) ?? DEFAULT_PAGE_BACKGROUND;
 
   const handleGridSizeChange = (event: ChangeEvent<HTMLSelectElement>) => {
     const value = Number(event.currentTarget.value);
@@ -81,38 +83,12 @@ export function PageSettingsPanel() {
           onChange={height => setPage({ height })}
         />
 
-        <div
-          style={{
-            display: 'flex',
-            flexDirection: 'column',
-            gap: 'var(--space-1)',
-          }}
-        >
-          <label
-            htmlFor="page-background"
-            style={{
-              fontSize: 'var(--text-sm)',
-              fontWeight: 600,
-              color: 'var(--color-primary-700)',
-            }}
-          >
-            Colore di sfondo
-          </label>
-          <input
-            id="page-background"
-            type="color"
-            value={page.backgroundColor}
-            onChange={handleBackgroundChange}
-            className="lookout-control"
-            style={{
-              padding: 'var(--space-1) var(--space-3)',
-              border: '1px solid var(--color-primary-400)',
-              borderRadius: 'var(--radius-md)',
-              backgroundColor: 'var(--color-neutral-0)',
-              cursor: 'pointer',
-            }}
-          />
-        </div>
+        <ColorPicker
+          id="page-background"
+          label="Sfondo pagina"
+          value={backgroundHex}
+          onChange={hex => setPage({ backgroundColor: hex })}
+        />
 
         <div
           style={{
@@ -125,7 +101,7 @@ export function PageSettingsPanel() {
             htmlFor="page-grid"
             style={{
               fontSize: 'var(--text-sm)',
-              fontWeight: 600,
+              fontWeight: 'var(--font-weight-semibold)',
               color: 'var(--color-primary-700)',
             }}
           >
@@ -139,7 +115,7 @@ export function PageSettingsPanel() {
             style={{
               fontSize: 'var(--text-sm)',
               padding: 'var(--space-1) var(--space-3)',
-              border: '1px solid var(--color-primary-400)',
+              border: 'var(--border-width-1) solid var(--color-primary-400)',
               borderRadius: 'var(--radius-md)',
               backgroundColor: 'var(--color-neutral-0)',
               color: 'var(--color-primary-900)',
@@ -172,7 +148,7 @@ export function PageSettingsPanel() {
             htmlFor="page-safe-outlook"
             style={{
               fontSize: 'var(--text-sm)',
-              fontWeight: 600,
+              fontWeight: 'var(--font-weight-semibold)',
               color: 'var(--color-primary-700)',
               margin: 0,
               cursor: 'pointer',

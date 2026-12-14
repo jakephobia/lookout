@@ -8,6 +8,9 @@
  * 3. Sul drop, calcola le coordinate canvas (corrette per zoom/pan) e
  *    chiama addElement nello store.
  *
+ * D16: la creazione di elementi con click/drag dalla toolbar è stata
+ * rimossa; gli elementi si inseriscono solo dal pannello strumenti.
+ *
  * Il drag è di tipo "copy" (effetto copia): l'elemento originale resta
  * nella toolbox, una copia viene creata sul canvas.
  */
@@ -38,11 +41,16 @@ export interface CanvasDropContext {
   scaleY: number;
 }
 
+interface CanvasPoint {
+  x: number;
+  y: number;
+}
+
 export function getCanvasDropPoint(
   clientX: number,
   clientY: number,
   context: CanvasDropContext,
-): { x: number; y: number } {
+): CanvasPoint {
   const scaleX = context.scaleX || 1;
   const scaleY = context.scaleY || 1;
   return {

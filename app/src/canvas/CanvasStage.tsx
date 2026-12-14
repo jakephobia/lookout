@@ -15,6 +15,7 @@ import Konva from 'konva';
 import { isEditableTarget } from '../utils/dom';
 import type { CanvasDropContext } from '../hooks/useElementDrag';
 import { useDesignTokens } from '../design/useDesignTokens';
+import { PageHeightHandle } from './PageHeightHandle';
 
 export interface CanvasStagePointerHandlers {
   onStagePointerDown: (e: KonvaEventObject<PointerEvent>) => void;
@@ -64,6 +65,15 @@ export function CanvasStage({
   onDragOver,
   onDrop,
 }: CanvasStageProps) {
+  // W20 (D18) — Lo zoom scala insieme contenuto e foglio: il canvas cresce
+  // con la pagina, la scala resta lo zoom e le coordinate degli elementi
+  // restano logiche (nessun clipping a destra o in basso).
+  const safeZoom = Number.isFinite(zoom) && zoom > 0 ? zoom : 1;
+  // ceil: il canvas non deve mai essere più piccolo del contenuto scalato
+  // (un arrotondamento per difetto taglierebbe una frazione di pixel).
+  const stageWidth = Math.max(1, Math.ceil(width * safeZoom));
+  const stageHeight = Math.max(1, Math.ceil(height * safeZoom));
+
   const stageRef = useRef<KonvaStage | null>(null);
   const [stage, setStage] = useState<Konva.Stage | null>(null);
   const [isPanning, setIsPanning] = useState(false);
@@ -115,11 +125,11 @@ export function CanvasStage({
         top: rect.top,
         stageX: currentStage?.x() ?? 0,
         stageY: currentStage?.y() ?? 0,
-        scaleX: currentStage?.scaleX() ?? zoom,
-        scaleY: currentStage?.scaleY() ?? zoom,
+        scaleX: currentStage?.scaleX() ?? safeZoom,
+        scaleY: currentStage?.scaleY() ?? safeZoom,
       });
     },
-    [onDrop, zoom],
+    [onDrop, safeZoom],
   );
 
   const contextValue = useMemo(
@@ -249,10 +259,10 @@ export function CanvasStage({
             stageRef.current = ref;
             setStage(ref ?? null);
           }}
-          width={width}
-          height={height}
-          scaleX={zoom}
-          scaleY={zoom}
+          width={stageWidth}
+          height={stageHeight}
+          scaleX={safeZoom}
+          scaleY={safeZoom}
           pixelRatio={Math.min(Math.max(window.devicePixelRatio ?? 1, 1), 2)}
           style={{
             backgroundColor: canvasBackground,
@@ -265,6 +275,7 @@ export function CanvasStage({
         >
           {children}
         </Stage>
+        <PageHeightHandle zoom={safeZoom} bottomOffsetPx={stageHeight} />
       </div>
     </CanvasContext.Provider>
   );

@@ -36,17 +36,14 @@ import {
   type CanvasElement,
   type NestingStatus,
 } from '../store/types';
-import {
-  ELEMENT_CSS_MAP,
-  elementToInlineCss,
-  inlineCssString,
-  type CssPropertyMapping,
-} from '../utils/elementCss';
+import { ELEMENT_CSS_MAP, type CssPropertyMapping } from '../utils/elementCss';
+import { parseColorToHex } from '../utils/color';
 import {
   getGlobalStatus,
   validateElement,
 } from '../compiler/safeOutlookValidator';
 import type { GlobalStatus } from '../compiler/types';
+import { ColorPicker } from './ColorPicker';
 import { NumericInput } from './NumericInput';
 import { InspectorSection } from './InspectorSection';
 import { OutlookBadge, type OutlookStatus } from './OutlookBadge';
@@ -88,7 +85,6 @@ const NUMERIC_PROPS = new Set([
   'rotation',
   'strokeWidth',
   'cornerRadius',
-  'opacity',
   'fontSize',
   'lineHeight',
   'letterSpacing',
@@ -220,18 +216,60 @@ const CHECKBOX_STYLE: CSSProperties = {
   outlineOffset: '2px',
 };
 
-const HINT_STYLE: CSSProperties = {
-  marginTop: '2px',
-  fontSize: 'var(--text-xs)',
-  color: 'var(--color-primary-500)',
-};
-
 const NOTE_STYLE: CSSProperties = {
   margin: 0,
   fontSize: 'var(--text-xs)',
   lineHeight: 1.5,
   color: 'var(--color-primary-500)',
 };
+
+const ROW_STYLE: CSSProperties = {
+  marginBottom: 'var(--space-2)',
+};
+
+const SLIDER_HEADER_STYLE: CSSProperties = {
+  display: 'flex',
+  alignItems: 'center',
+  justifyContent: 'space-between',
+  gap: 'var(--space-2)',
+};
+
+const SLIDER_LABEL_STYLE: CSSProperties = {
+  ...FIELD_LABEL_STYLE,
+  marginBottom: 0,
+};
+
+const PERCENT_STYLE: CSSProperties = {
+  fontSize: 'var(--text-xs)',
+  fontWeight: 'var(--font-weight-semibold)',
+  color: 'var(--color-primary-700)',
+  fontVariantNumeric: 'tabular-nums',
+};
+
+const SLIDER_STYLE: CSSProperties = {
+  width: '100%',
+  marginTop: 'var(--space-1)',
+};
+
+const SEGMENTED_STYLE: CSSProperties = {
+  display: 'flex',
+  width: '100%',
+};
+
+function segmentedButtonStyle(
+  isActive: boolean,
+  disabled: boolean,
+): CSSProperties {
+  return {
+    flex: '1 1 0',
+    padding: 'var(--space-1) var(--space-2)',
+    fontSize: 'var(--text-xs)',
+    fontWeight: isActive
+      ? 'var(--font-weight-bold)'
+      : 'var(--font-weight-semibold)',
+    cursor: disabled ? 'not-allowed' : 'pointer',
+  };
+}
 
 interface NumericConfig {
   unit?: string;
@@ -249,11 +287,147 @@ const NUMERIC_CONFIG: Partial<Record<keyof CanvasElement, NumericConfig>> = {
   rotation: { unit: '°', min: 0, max: 360 },
   strokeWidth: { unit: 'px', min: 0 },
   cornerRadius: { unit: 'px', min: 0 },
-  opacity: { min: 0, max: 1, step: 0.05 },
   fontSize: { unit: 'px', min: 1 },
   lineHeight: { min: 0, step: 0.1 },
   letterSpacing: { unit: 'px' },
 };
+
+/* ------------------------------------------------------------------ */
+/* Controlli grafici (W4)                                              */
+/* ------------------------------------------------------------------ */
+
+interface SelectOption {
+  value: string;
+  label: string;
+}
+
+type TextAlignValue = NonNullable<CanvasElement['textAlign']>;
+type FontWeightValue = '400' | '600' | '700';
+
+const EMAIL_FONT_FAMILIES = [
+  'Arial',
+  'Helvetica',
+  'Georgia',
+  'Verdana',
+  'Tahoma',
+  'Times New Roman',
+  'Trebuchet MS',
+  'Courier New',
+  'Segoe UI',
+] as const;
+
+const DEFAULT_FONT_FAMILY = 'Arial';
+const FONT_FAMILY_OPTIONS: readonly SelectOption[] = EMAIL_FONT_FAMILIES.map(
+  font => ({ value: font, label: font }),
+);
+const FONT_FAMILY_SET = new Set<string>(EMAIL_FONT_FAMILIES);
+
+const FONT_WEIGHT_OPTIONS: readonly SelectOption[] = [
+  { value: '400', label: '400' },
+  { value: '600', label: '600' },
+  { value: '700', label: '700' },
+];
+
+const FONT_WEIGHT_ALIASES = new Map<string, FontWeightValue>([
+  ['normal', '400'],
+  ['bold', '700'],
+  ['400', '400'],
+  ['600', '600'],
+  ['700', '700'],
+]);
+
+const TEXT_ALIGN_OPTIONS: readonly {
+  value: TextAlignValue;
+  label: string;
+  ariaLabel: string;
+}[] = [
+  { value: 'left', label: 'Sinistra', ariaLabel: 'Allinea a sinistra' },
+  { value: 'center', label: 'Centro', ariaLabel: 'Allinea al centro' },
+  { value: 'right', label: 'Destra', ariaLabel: 'Allinea a destra' },
+  { value: 'justify', label: 'Giustifica', ariaLabel: 'Giustifica testo' },
+];
+
+const BORDER_STYLE_OPTIONS: readonly SelectOption[] = [
+  { value: 'none', label: 'Nessuno' },
+  { value: 'solid', label: 'Solido' },
+  { value: 'dashed', label: 'Tratteggiato' },
+  { value: 'dotted', label: 'Puntinato' },
+];
+const BORDER_STYLE_SET = new Set<string>(['none', 'solid', 'dashed', 'dotted']);
+
+const COLOR_PROPS = new Set<keyof CanvasElement>(['fill', 'stroke', 'color']);
+const DEFAULT_COLOR_HEX = '#000000';
+const OPACITY_MIN = 0;
+const OPACITY_MAX = 1;
+const OPACITY_STEP = 0.01;
+const PERCENT_SCALE = 100;
+
+const PROPERTY_LABELS: Partial<Record<keyof CanvasElement, string>> = {
+  width: 'Larghezza',
+  height: 'Altezza',
+  x: 'Posizione X',
+  y: 'Posizione Y',
+  zIndex: 'Livello',
+  rotation: 'Rotazione',
+  visible: 'Visibile',
+  locked: 'Bloccato',
+  fill: 'Riempimento',
+  stroke: 'Contorno',
+  strokeWidth: 'Spessore bordo',
+  borderStyle: 'Stile bordo',
+  cornerRadius: 'Angoli arrotondati',
+  opacity: 'Opacità',
+  color: 'Colore testo',
+  fontFamily: 'Tipo di carattere',
+  fontSize: 'Dimensione testo',
+  fontWeight: 'Spessore carattere',
+  textAlign: 'Allineamento testo',
+  lineHeight: 'Interlinea',
+  letterSpacing: 'Spaziatura lettere',
+  fit: 'Adattamento immagine',
+};
+
+function getPropertyLabel(property: keyof CanvasElement): string {
+  return PROPERTY_LABELS[property] ?? 'Proprietà';
+}
+
+function normalizeFontWeight(value: unknown): FontWeightValue {
+  if (typeof value !== 'string' && typeof value !== 'number') {
+    return '400';
+  }
+  return FONT_WEIGHT_ALIASES.get(String(value).trim().toLowerCase()) ?? '400';
+}
+
+function normalizeBorderStyle(value: unknown): string {
+  return typeof value === 'string' && BORDER_STYLE_SET.has(value)
+    ? value
+    : 'none';
+}
+
+function normalizeTextAlign(value: unknown): TextAlignValue {
+  if (typeof value !== 'string') {
+    return 'left';
+  }
+  const match = TEXT_ALIGN_OPTIONS.find(option => option.value === value);
+  return match?.value ?? 'left';
+}
+
+function normalizeOpacity(value: unknown): number {
+  if (typeof value !== 'number' || !Number.isFinite(value)) {
+    return OPACITY_MAX;
+  }
+  return Math.min(OPACITY_MAX, Math.max(OPACITY_MIN, value));
+}
+
+function fontFamilyOptionsFor(currentFont: string): readonly SelectOption[] {
+  if (FONT_FAMILY_SET.has(currentFont)) {
+    return FONT_FAMILY_OPTIONS;
+  }
+  return [
+    { value: currentFont, label: `${currentFont} (attuale)` },
+    ...FONT_FAMILY_OPTIONS,
+  ];
+}
 
 export function mappingByTab(): Record<TabId, CssPropertyMapping[]> {
   const byTab: Record<TabId, CssPropertyMapping[]> = {
@@ -297,6 +471,259 @@ function tabButtonStyle(isActive: boolean): CSSProperties {
   };
 }
 
+interface ColorPropertyRowProps {
+  inputId: string;
+  label: string;
+  value: unknown;
+  disabled: boolean;
+  onChange: (hex: string) => void;
+}
+
+function ColorPropertyRow({
+  inputId,
+  label,
+  value,
+  disabled,
+  onChange,
+}: ColorPropertyRowProps) {
+  const rawColor = typeof value === 'string' ? value : '';
+  const colorHex = parseColorToHex(rawColor) ?? DEFAULT_COLOR_HEX;
+  return (
+    <div style={ROW_STYLE}>
+      <ColorPicker
+        id={inputId}
+        label={label}
+        value={colorHex}
+        disabled={disabled}
+        onChange={onChange}
+      />
+    </div>
+  );
+}
+
+interface SelectPropertyRowProps {
+  inputId: string;
+  label: string;
+  value: string;
+  options: readonly SelectOption[];
+  disabled: boolean;
+  onChange: (value: string) => void;
+}
+
+function SelectPropertyRow({
+  inputId,
+  label,
+  value,
+  options,
+  disabled,
+  onChange,
+}: SelectPropertyRowProps) {
+  return (
+    <div style={ROW_STYLE}>
+      <label htmlFor={inputId} style={FIELD_LABEL_STYLE}>
+        {label}
+      </label>
+      <select
+        id={inputId}
+        aria-label={label}
+        value={value}
+        disabled={disabled}
+        onChange={event => onChange(event.currentTarget.value)}
+        className="lookout-control"
+        style={INPUT_STYLE}
+      >
+        {options.map(option => (
+          <option key={option.value} value={option.value}>
+            {option.label}
+          </option>
+        ))}
+      </select>
+    </div>
+  );
+}
+
+interface TextAlignPropertyRowProps {
+  inputId: string;
+  label: string;
+  value: unknown;
+  disabled: boolean;
+  onChange: (value: TextAlignValue) => void;
+}
+
+function TextAlignPropertyRow({
+  inputId,
+  label,
+  value,
+  disabled,
+  onChange,
+}: TextAlignPropertyRowProps) {
+  const current = normalizeTextAlign(value);
+  return (
+    <div style={ROW_STYLE}>
+      <span id={`${inputId}-label`} style={FIELD_LABEL_STYLE}>
+        {label}
+      </span>
+      <div
+        role="group"
+        aria-labelledby={`${inputId}-label`}
+        className="lookout-segmented"
+        style={SEGMENTED_STYLE}
+      >
+        {TEXT_ALIGN_OPTIONS.map(option => {
+          const isActive = option.value === current;
+          return (
+            <button
+              key={option.value}
+              type="button"
+              aria-pressed={isActive}
+              aria-label={option.ariaLabel}
+              disabled={disabled}
+              onClick={() => onChange(option.value)}
+              style={segmentedButtonStyle(isActive, disabled)}
+            >
+              {option.label}
+            </button>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+interface OpacityPropertyRowProps {
+  inputId: string;
+  label: string;
+  value: unknown;
+  disabled: boolean;
+  onChange: (value: number) => void;
+}
+
+function OpacityPropertyRow({
+  inputId,
+  label,
+  value,
+  disabled,
+  onChange,
+}: OpacityPropertyRowProps) {
+  const [focused, setFocused] = useState(false);
+  const opacity = normalizeOpacity(value);
+  const percent = Math.round(opacity * PERCENT_SCALE);
+  const sliderStyle: CSSProperties = {
+    ...SLIDER_STYLE,
+    ...(focused
+      ? { outline: '2px solid var(--state-focus)', outlineOffset: '2px' }
+      : {}),
+  };
+  return (
+    <div style={ROW_STYLE}>
+      <div style={SLIDER_HEADER_STYLE}>
+        <label htmlFor={inputId} style={SLIDER_LABEL_STYLE}>
+          {label}
+        </label>
+        <span style={PERCENT_STYLE}>{percent}%</span>
+      </div>
+      <input
+        id={inputId}
+        type="range"
+        min={OPACITY_MIN}
+        max={OPACITY_MAX}
+        step={OPACITY_STEP}
+        value={opacity}
+        disabled={disabled}
+        aria-label={label}
+        aria-valuetext={`${percent}%`}
+        onChange={event => onChange(Number(event.currentTarget.value))}
+        onFocus={() => setFocused(true)}
+        onBlur={() => setFocused(false)}
+        className="lookout-slider"
+        style={sliderStyle}
+      />
+    </div>
+  );
+}
+
+interface ScalarPropertyRowProps {
+  inputId: string;
+  label: string;
+  property: keyof CanvasElement;
+  rawValue: unknown;
+  disabled: boolean;
+  onChange: (
+    property: keyof CanvasElement,
+    value: string | number | boolean,
+  ) => void;
+}
+
+function ScalarPropertyRow({
+  inputId,
+  label,
+  property,
+  rawValue,
+  disabled,
+  onChange,
+}: ScalarPropertyRowProps) {
+  if (NUMERIC_PROPS.has(String(property))) {
+    const config = NUMERIC_CONFIG[property];
+    const numericValue =
+      typeof rawValue === 'number' && Number.isFinite(rawValue) ? rawValue : 0;
+    return (
+      <div style={ROW_STYLE}>
+        <NumericInput
+          id={inputId}
+          label={label}
+          value={numericValue}
+          unit={config?.unit}
+          min={config?.min}
+          max={config?.max}
+          step={config?.step}
+          disabled={disabled}
+          onChange={value => onChange(property, value)}
+        />
+      </div>
+    );
+  }
+
+  if (BOOLEAN_PROPS.has(String(property))) {
+    return (
+      <div style={ROW_STYLE}>
+        <label htmlFor={inputId} style={FIELD_LABEL_STYLE}>
+          {label}
+        </label>
+        <input
+          id={inputId}
+          aria-label={label}
+          type="checkbox"
+          checked={Boolean(rawValue)}
+          onChange={event => onChange(property, event.target.checked)}
+          disabled={disabled}
+          className="lookout-control"
+          style={CHECKBOX_STYLE}
+        />
+      </div>
+    );
+  }
+
+  const value = String(rawValue ?? '');
+
+  return (
+    <div style={ROW_STYLE}>
+      <label htmlFor={inputId} style={FIELD_LABEL_STYLE}>
+        {label}
+      </label>
+      <input
+        id={inputId}
+        aria-label={label}
+        type="text"
+        value={value}
+        onChange={event => onChange(property, event.target.value)}
+        disabled={disabled}
+        className="lookout-control"
+        style={INPUT_STYLE}
+      />
+    </div>
+  );
+}
+
 interface PropertyRowProps {
   mapping: CssPropertyMapping;
   element: CanvasElement;
@@ -309,76 +736,98 @@ interface PropertyRowProps {
 function PropertyRow({ mapping, element, onChange }: PropertyRowProps) {
   const prop = mapping.elementProperty;
   const rawValue = element[prop];
-  const isBoolean = BOOLEAN_PROPS.has(String(prop));
-  const isNumeric = NUMERIC_PROPS.has(String(prop));
   const inputId = `element-property-${String(prop)}`;
   const disabled = element.locked && prop !== 'locked';
+  const label = getPropertyLabel(prop);
 
-  if (isNumeric) {
-    const config = NUMERIC_CONFIG[prop];
-    const numericValue =
-      typeof rawValue === 'number' && Number.isFinite(rawValue) ? rawValue : 0;
+  if (COLOR_PROPS.has(prop)) {
     return (
-      <div style={{ marginBottom: 'var(--space-2)' }}>
-        <NumericInput
-          id={inputId}
-          label={String(prop)}
-          value={numericValue}
-          unit={config?.unit}
-          min={config?.min}
-          max={config?.max}
-          step={config?.step}
-          disabled={disabled}
-          onChange={value => onChange(prop, value)}
-        />
-        <div style={HINT_STYLE}>→ {mapping.cssProperty}</div>
-      </div>
+      <ColorPropertyRow
+        inputId={inputId}
+        label={label}
+        value={rawValue}
+        disabled={disabled}
+        onChange={value => onChange(prop, value)}
+      />
     );
   }
 
-  if (isBoolean) {
+  if (prop === 'fontFamily') {
+    const currentFont =
+      typeof rawValue === 'string' && rawValue.trim() !== ''
+        ? rawValue
+        : DEFAULT_FONT_FAMILY;
     return (
-      <div style={{ marginBottom: 'var(--space-2)' }}>
-        <label htmlFor={inputId} style={FIELD_LABEL_STYLE}>
-          {String(prop)}
-        </label>
-        <input
-          id={inputId}
-          aria-label={String(prop)}
-          type="checkbox"
-          checked={Boolean(rawValue)}
-          onChange={event => onChange(prop, event.target.checked)}
-          disabled={disabled}
-          className="lookout-control"
-          style={CHECKBOX_STYLE}
-        />
-        <div style={HINT_STYLE}>→ {mapping.cssProperty}</div>
-      </div>
+      <SelectPropertyRow
+        inputId={inputId}
+        label={label}
+        value={currentFont}
+        options={fontFamilyOptionsFor(currentFont)}
+        disabled={disabled}
+        onChange={value => onChange(prop, value)}
+      />
     );
   }
 
-  const value =
-    rawValue === null || typeof rawValue === 'undefined'
-      ? ''
-      : String(rawValue);
+  if (prop === 'fontWeight') {
+    return (
+      <SelectPropertyRow
+        inputId={inputId}
+        label={label}
+        value={normalizeFontWeight(rawValue)}
+        options={FONT_WEIGHT_OPTIONS}
+        disabled={disabled}
+        onChange={value => onChange(prop, value)}
+      />
+    );
+  }
+
+  if (prop === 'textAlign') {
+    return (
+      <TextAlignPropertyRow
+        inputId={inputId}
+        label={label}
+        value={rawValue}
+        disabled={disabled}
+        onChange={value => onChange(prop, value)}
+      />
+    );
+  }
+
+  if (prop === 'borderStyle') {
+    return (
+      <SelectPropertyRow
+        inputId={inputId}
+        label={label}
+        value={normalizeBorderStyle(rawValue)}
+        options={BORDER_STYLE_OPTIONS}
+        disabled={disabled}
+        onChange={value => onChange(prop, value)}
+      />
+    );
+  }
+
+  if (prop === 'opacity') {
+    return (
+      <OpacityPropertyRow
+        inputId={inputId}
+        label={label}
+        value={rawValue}
+        disabled={disabled}
+        onChange={value => onChange(prop, value)}
+      />
+    );
+  }
 
   return (
-    <div style={{ marginBottom: 'var(--space-2)' }}>
-      <label htmlFor={inputId} style={FIELD_LABEL_STYLE}>
-        {String(prop)}
-      </label>
-      <input
-        id={inputId}
-        aria-label={prop === 'textAlign' ? 'Allineamento testo' : String(prop)}
-        type="text"
-        value={value}
-        onChange={event => onChange(prop, event.target.value)}
-        disabled={disabled}
-        className="lookout-control"
-        style={INPUT_STYLE}
-      />
-      <div style={HINT_STYLE}>→ {mapping.cssProperty}</div>
-    </div>
+    <ScalarPropertyRow
+      inputId={inputId}
+      label={label}
+      property={prop}
+      rawValue={rawValue}
+      disabled={disabled}
+      onChange={onChange}
+    />
   );
 }
 
@@ -387,6 +836,7 @@ interface PropertiesPanelProps {
 }
 
 interface PropertyContentRowProps {
+  field: string;
   label: string;
   value: string;
   onChange: (value: string) => void;
@@ -394,12 +844,13 @@ interface PropertyContentRowProps {
 }
 
 function PropertyContentRow({
+  field,
   label,
   value,
   onChange,
   disabled = false,
 }: PropertyContentRowProps) {
-  const inputId = `element-content-${label}`;
+  const inputId = `element-content-${field}`;
   return (
     <div style={{ marginBottom: 'var(--space-2)' }}>
       <label htmlFor={inputId} style={FIELD_LABEL_STYLE}>
@@ -533,13 +984,6 @@ export function PropertiesPanel({ element }: PropertiesPanelProps) {
     [element, addChildToContainer, getElementDepth, selectElement],
   );
 
-  const css = useMemo(() => {
-    if (!element) {
-      return '';
-    }
-    return inlineCssString(elementToInlineCss(element));
-  }, [element]);
-
   if (!element) {
     return (
       <aside aria-label="Pannello Proprietà" style={PANEL_ROOT_STYLE}>
@@ -657,7 +1101,8 @@ export function PropertiesPanel({ element }: PropertiesPanelProps) {
               <InspectorSection title="Contenuto" id="inspector-content">
                 {(element.type === 'TEXT' || element.type === 'BUTTON') && (
                   <PropertyContentRow
-                    label="text"
+                    field="text"
+                    label="Testo"
                     value={element.text || element.content || ''}
                     disabled={disabled}
                     onChange={value => {
@@ -674,7 +1119,8 @@ export function PropertiesPanel({ element }: PropertiesPanelProps) {
                 )}
                 {element.type === 'BUTTON' && (
                   <PropertyContentRow
-                    label="href"
+                    field="href"
+                    label="Link"
                     value={element.href ?? '#'}
                     disabled={disabled}
                     onChange={value => handlePropertyChange('href', value)}
@@ -683,13 +1129,15 @@ export function PropertiesPanel({ element }: PropertiesPanelProps) {
                 {element.type === 'IMAGE' && (
                   <>
                     <PropertyContentRow
-                      label="src"
+                      field="src"
+                      label="Indirizzo immagine"
                       value={element.src || element.imageSrc || ''}
                       disabled={disabled}
                       onChange={value => handlePropertyChange('src', value)}
                     />
                     <PropertyContentRow
-                      label="alt"
+                      field="alt"
+                      label="Testo alternativo"
                       value={element.alt ?? ''}
                       disabled={disabled}
                       onChange={value => handlePropertyChange('alt', value)}
@@ -706,10 +1154,7 @@ export function PropertiesPanel({ element }: PropertiesPanelProps) {
             )}
 
             {fillBorderMappings.length > 0 && (
-              <InspectorSection
-                title="Riempimento e bordo"
-                id="inspector-fill-border"
-              >
+              <InspectorSection title="Aspetto" id="inspector-fill-border">
                 {fillBorderMappings.map(renderMappingRow)}
               </InspectorSection>
             )}
@@ -732,10 +1177,14 @@ export function PropertiesPanel({ element }: PropertiesPanelProps) {
               </p>
             )}
             {element.type === 'CONTAINER' && (
-              <InspectorSection title="Padding" id="inspector-padding">
+              <InspectorSection
+                title="Spaziatura interna"
+                id="inspector-padding"
+              >
                 <p style={NOTE_STYLE}>
-                  Il padding del contenuto non è ancora esposto dal modello
-                  dati. Usa X/Y per posizionare i figli dentro il container.
+                  La spaziatura interna del contenuto non è ancora esposta dal
+                  modello dati. Usa i campi Posizione X e Posizione Y per
+                  posizionare i figli dentro il container.
                 </p>
               </InspectorSection>
             )}
@@ -898,36 +1347,6 @@ export function PropertiesPanel({ element }: PropertiesPanelProps) {
             )}
           </div>
         </InspectorSection>
-
-        <div
-          style={{
-            padding: 'var(--space-3)',
-            backgroundColor: 'var(--color-primary-50)',
-            border: 'var(--border-width-1) solid var(--color-primary-200)',
-            borderRadius: 'var(--radius-md)',
-            fontSize: 'var(--text-xs)',
-            color: 'var(--color-primary-700)',
-          }}
-        >
-          <div
-            style={{
-              fontWeight: 'var(--font-weight-semibold)',
-              marginBottom: 'var(--space-1)',
-            }}
-          >
-            CSS inline (anteprima editor)
-          </div>
-          <div
-            style={{
-              fontFamily: 'var(--font-mono)',
-              fontSize: 'var(--text-xs)',
-              whiteSpace: 'pre-wrap',
-              wordBreak: 'break-all',
-            }}
-          >
-            {css}
-          </div>
-        </div>
       </div>
     </aside>
   );
