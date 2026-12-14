@@ -877,6 +877,7 @@ Dopo il push completo della Fase 2, generare 5 email di test self-contained (HTM
 | 4 | Blocchi Outlook-safe e layout | Blocchi Intestazione, Apertura (hero), Due colonne, Piè di pagina; contenitore annidato con figli; spaziature e larghezze table-based; verifica impilamento/colonne |
 | 5 | Email completa realistica | Progetto ampio (es. 700/800 px), tema chiaro forzato nell'email (`color-scheme`, fallback Outlook/Gmail), combinazione di header/hero/testi/immagine/button/link/divider/due colonne/footer, contenuto lungo e budget Gmail; verifica ricezione, inoltro/risposta e resa finale |
 | 6 | Immagine con testo sovrapposto | Immagine banner con sopra titolo, sottotitolo, paragrafo e pulsante sovrapposti sul canvas (stessa area dell'immagine) + testo di controllo sotto. Outlook non supporta overlay assoluti: il test documenta cosa succede davvero (atteso avviso `OVERLAP_NOT_SUPPORTED`, testo che finisce sotto/sopra l'immagine, ordine di lettura, leggibilità) e serve a decidere se introdurre un fallback (es. immagine piatta o VML background) |
+| 7 | Immagini in box e con bordo | Un'immagine dentro un box/contenitore con bordi e sfondo (con testo figlio) e due immagini con bordo (solido spesso e tratteggiato), per verificare il rendering di immagini dentro tabelle annidate e immagini con bordo in Outlook/New Outlook |
 
 Per ogni test l'utente fornirà screenshot da Outlook Desktop (visualizzazione email aperta, eventuale modalità lettura) e dal client del destinatario. Le differenze attese vanno annotate (es. border-radius non supportato, immagini esterne bloccate, font fallback) e confrontate con le regole del validator/preflight e la matrice `DOCS/preflight-guardrail.md`.
 
@@ -900,3 +901,30 @@ Per ogni test l'utente fornirà screenshot da Outlook Desktop (visualizzazione e
 - Status v2: 01 SAFE, 02 PARTIAL (radius/opacità), 03 PARTIAL (radius/object-fit), 04 SAFE, 05 PARTIAL (radius), 06 PARTIAL (radius pulsante + `OVERLAP_NOT_SUPPORTED` atteso).
 - QA completa: 52 file / 642 test verdi, build/tokens/policy/guard/size/audit OK; commit e push.
 - In attesa seconda prova Outlook Desktop (6 test).
+
+### Esito seconda prova Outlook (6 test, 2026-12-14)
+- Test 01 ora pulito (font, allineamenti, Times New Roman su una riga, spaziature verticali ok).
+- Test 02: riquadri/bordi/radius/VML ok, divider singola linea ok; forme ancora quadrate su Nuovo Outlook (ignora i commenti condizionali VML: limite noto, fallback HTML rettangolare; il VML serve a Outlook classico).
+- Test 03/04/05/05: trovato bug residuo del compiler: tutte le righe erano in un'unica `<table>`, quindi le colonne venivano allineate sulla larghezza massima tra righe diverse (es. banner 520 → immagini/pulsanti spostati a destra). Serve una `<table>` per ogni riga (+ riga spaziatrice). Inoltre titolo header Test 05 va a capo e si sovrappone (width preset 300 troppo stretta → portare a 512).
+- Test 06 overlay: in Outlook i testi sovrapposti finiscono sotto l'immagine (ordine verticale); testo bianco su sfondo bianco quasi invisibile → confermata limitazione overlay; valutare fallback solo se richiesto.
+- Test 07 aggiunto (immagine dentro box/tabella + immagini con bordo) da generare nella terza rigenerazione.
+
+---
+
+## 20. Fallback Nuovo Outlook: overlay immagine/testo e forme (richiesta utente 2026-12-14)
+
+**Overlay (Test 06)**
+- Obiettivo: quando un'immagine ha elementi di testo/pulsante contenuti nella sua area (overlap), esportare un blocco composito invece di impilare il testo sotto l'immagine.
+- Implementazione proposta: rilevare i figli sovrapposti all'immagine (stessa origine/container), rimuoverli dalle righe normali e renderizzarli dentro una tabella/cella con:
+  - immagine come sfondo: CSS `background-image`/`background-size:cover`/`background-position:center` + `background-color` di fallback per Nuovo Outlook/Chromium/Gmail; per Outlook classico `<v:rect><v:fill type="tile" src="...">` in commento MSO con textbox contenente le righe dei testi (posizioni preservate con spacer);
+  - fallback color scelto per contrasto (testo chiaro → fondo scuro, testo scuro → fondo chiaro);
+  - testo/pulsanti resi sopra l'immagine con le righe/spacer già usati dal layout.
+- Validator/preflight: l'overlap gestito come overlay non deve essere un errore bloccante; aggiornare il messaggio/verifica `OVERLAP_NOT_SUPPORTED` per questo caso.
+- Se l'immagine non è caricabile o non è un URL valido, il blocco usa solo il colore di fallback e mantiene i testi leggibili.
+
+**Forme non quadrate su Nuovo Outlook**
+- Prova di fallback HTML (non-MSO) per i client che ignorano VML (Nuovo Outlook/Chromium):
+  - `circle`, `ellipse`, `seal` → `border-radius:50%`; `badge` → `border-radius:999px`; `line` → linea sottile;
+  - `triangle`, `pentagon`, `hexagon`, `octagon`, `star-5/6/8`, frecce, `chevron`, `ribbon`, `streamer`, `tag`, `speech`, `callout-rect`, `balloon` → `clip-path: polygon(...)` con gli stessi vertici delle geometrie VML/editor (bordo tagliato accettato in fallback).
+- VML resta per Outlook classico; verificare che `validateHtmlString`/whitelist CSS non segnalino `clip-path` come violazione (o consentirlo nel solo output fallback).
+- Obiettivo: una sola prova; se Nuovo Outlook non rende clip-path o peggiora la leggibilità, documentare il limite e tornare al fallback rettangolare.
