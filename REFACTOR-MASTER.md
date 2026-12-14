@@ -2,7 +2,7 @@
 
 > Documento unico di orchestrazione per il refactoring dell'editor LOOKOUT.
 > Riscritto il 2026-12-14 con roadmap di implementazione a 10 step pensata per massimizzare la parallelizzazione agentica. Sostituisce `DOCS/REFACTOR-MASTER.md` (rimosso) e, per la parte editor UI, `DOCS/PIANO-RIFATTURA-UI.md` (resta come storico).
-> Stato esecuzione: **Step 1–3 completati** (commit `0edf3dd`, `c9dee31`; Fase 1 pushata in `80c7910`). **Step 4 in corso**: W7 (icone/design system) e W11 (onboarding/checklist) in parallelo, con **W16 (font fallback) anticipato** perché indipendente da W7. Appena W7 è pronto partono W8/W10/W13/W17; W9 attende W11 (file `App.tsx`). Poi Step 6–10.
+> Stato esecuzione: **Step 1–4 completati** (`0edf3dd`, `c9dee31`, `8469116`; Fase 1 pushata in `80c7910`). **Step 5 in corso** con 6 agenti in parallelo: W9 (Topbar/chrome scuro), W8 (Livelli), W10 (Format painter), W13 (Export pack), W17 (Blocchi Outlook-safe) e W21 (pulizia emoji-icona residue). Poi Step 6–10.
 
 ---
 
@@ -19,7 +19,7 @@
 | Node/npm | Ambiente locale attuale: Node v22.23.5 / npm 10.9.4 (baseline originale: v26.12.1 / 11.20.0) |
 | Debito noto | `app/package-lock.json` disallineato: **risolto** nel commit `57d4df8` |
 | Fasi | Fase 1 = 9 richieste + 6 aggiunte seconda tornata (W1–W6, W20); Fase 2 = 15 proposte accettate (W7–W19) |
-| Roadmap | **10 step** paralleli (Step 1–3 fatti, Fase 1 pushata; Step 4 in corso); picco di 6 agenti nello Step 5 |
+| Roadmap | **10 step** paralleli (Step 1–4 fatti, Fase 1 pushata; Step 5 in corso con 6 agenti in parallelo) |
 | Orchestrazione | Agenti sugli **stessi modelli del CTO** (scelti in CTO, nessun override Muse); revisione e gate all'orchestratore |
 
 ---
@@ -104,6 +104,13 @@ Rendere l'editor più rapido, coerente e adatto a chi non è tecnico, con un out
 - W20: zoom che scala canvas/pagina senza clipping (D18), maniglia altezza pagina con clamp sull'ultimo elemento e tastiera (D19), griglia con righe orizzontali a 20 px e snap Y (D22).
 - Gate eseguiti: typecheck, lint, 40 file / **491 test**, build, tokens, policy, guard, size, audit: tutti verdi. Diff revisionato e committato.
 - Step 3 completato: review finale e **push Fase 1** su `origin/master` (`80c7910`).
+
+**Stato Step 4 (completato — commit `8469116`):**
+- W7: mini design system (`components/ui/` + `styles/ui.css`), icone SVG 20×20 a tratto, migrazione controlli in Topbar/Toolbox/LayersPanel/PropertiesPanel/PageSettingsPanel/ExportPanel/ExportPreviewModal/ZoomGridPill, zero emoji-icona nei file W7.
+- W11: Onboarding 3 step non bloccante, checklist per progetto in localStorage (`storage/onboardingState.ts`), nessuna modifica allo schema progetti.
+- W16: stack font D14 completi in `compiler/cssRules.ts` (Helvetica, Courier New, Segoe UI aggiunti; Trebuchet MS resta `'Trebuchet MS', Tahoma, sans-serif`), test aggiornati.
+- Gate: typecheck, lint, 42 file / **514 test**, build, tokens, policy, guard, size, audit verdi; committato.
+- Step 5 avviato con W9, W8, W10, W13, W17 e W21 (6 agenti paralleli).
 
 ---
 
@@ -233,8 +240,8 @@ Ogni brief di workstream include queste regole; non vanno ripetute diversamente.
 | **1** | Fase 1 | **W3** ColorPicker · **W2** Toolbox · **W5** Griglia · **W6** Export/Preview (4) | Nessuna | File disgiunti | **FATTO** — gate verdi, 433 test, commit `0edf3dd` |
 | **2** | Fase 1 | **W1** Shell/Topbar senza mini barra (revisione D16–D21) · **W4** Proprietà/PageSettings (revisione D17) · **W20** Zoom + altezza pagina + righe orizzontali (3) | Step 1 (file `ColorPicker.tsx` presente) | W1: App/Topbar/useElementDrag/main.css (topbar/drawer); W4: Properties/PageSettings; W20: CanvasStage/CanvasLayer/ElementRenderer/snapping/main.css (canvas/pagina); nessun overlap | gate → commit `feat(ui): shell senza mini barra, etichette semplici, zoom scalato, altezza pagina e griglia orizzontale` |
 | **3** | Fase 1 QA | Orchestratore (revisione deepseek-flash) + fix mirati con agente | Step 1–2 | Tutti i test/snapshot | **FATTO** — gate verdi, review diff, **push `master`** (`80c7910`); Fase 1 chiusa |
-| **4** | Fase 2 | **W7** Icone + design system · **W11** Onboarding + checklist · **W16** Font fallback (anticipato, 3) | Step 3 | W7: componenti/DS/`ui.css`; W11: `App.tsx` + `Onboarding.tsx` + storage checklist; W16: `compiler/cssRules.ts` + golden; nessun overlap | gate → commit `feat(ui): design system, onboarding e font fallback Outlook` |
-| **5** | Fase 2 | **W9** Topbar/chrome scuro · **W8** Livelli · **W10** Format painter · **W13** Export pack · **W17** Blocchi Outlook-safe (5) | Step 4 (W7; W16 già fatto in Step 4) | File disgiunti; W9 unico proprietario di `App.tsx`/`Topbar`/`main.css`/`design-tokens.css` e parte solo dopo W11 (App.tsx); W17 crea test nuovi, non tocca i golden W16 | gate → commit `feat(ui): chrome scuro, livelli avanzati, format painter, export pack e blocchi Outlook` |
+| **4** | Fase 2 | **W7** Icone + design system · **W11** Onboarding + checklist · **W16** Font fallback (anticipato, 3) | Step 3 | W7: componenti/DS/`ui.css`; W11: `App.tsx` + `Onboarding.tsx` + storage checklist; W16: `compiler/cssRules.ts` + golden; nessun overlap | **FATTO** — gate verdi (42 file, 514 test), commit `8469116` |
+| **5** | Fase 2 | **W9** Topbar/chrome scuro · **W8** Livelli · **W10** Format painter · **W13** Export pack · **W17** Blocchi Outlook-safe · **W21** Pulizia emoji-icona (6) | Step 4 (W7, W11, W16) | File disgiunti; W9 unico proprietario di `App.tsx`/`Topbar`/`main.css`/`design-tokens.css`; W17 crea test nuovi, non tocca i golden W16; W21 solo componenti residui | gate → commit `feat(ui): chrome scuro, livelli avanzati, format painter, export pack, blocchi Outlook e pulizia icone` |
 | **6** | Fase 2 | **W12** Autosave/versioni · **W14** Pre-flight/guardrail (2) | Step 5 (W9, W13) e Step 4 (W7, W11) | W12: storage/`App.tsx`/`Topbar`; W14: export/`preflight`/`htmlBuilder`/`PageSettingsPanel`; disgiunti | gate → commit `feat: versioni progetto, pre-flight e guardrail export` |
 | **7** | Fase 2 | **W15** Gestione progetti · **W18** Simulatore Outlook · **W19** Budget Gmail (3) | Step 6 (W12, W14) | W15: storage/`App.tsx`; W18: `ExportPreviewModal`; W19: `preflight`/`ExportPanel`/asset; W19 non tocca `storage/types.ts` (peso da `blob.size`) | gate → commit `feat: gestione progetti, simulatore Outlook e budget Gmail` |
 | **8** | Fase 2 QA | Orchestratore + fix mirati con agenti | Step 4–7 | Tutti i test/snapshot | Suite completa (2× se ci sono fix), review diff, gate Sezione 9, commit fix, **push `master`** |
@@ -273,7 +280,8 @@ Ogni brief di workstream include queste regole; non vanno ripetute diversamente.
 | `app/src/compiler/safeOutlookValidator.ts` | W6 (1, solo messaggi/helper; nessuna modifica delle regole) |
 | Golden compiler (`compiler-golden.test.ts`, `roundtrip.golden.test.ts`, `elementCss.test.ts`) | W16 (5) — W17 crea solo test nuovi, non tocca i golden |
 | `app/src/components/Toolbox.tsx` | W2 (1) → W7 (4) → W17 (5) |
-| `app/src/components/LayersPanel.tsx` | W7 (4) → W8 (5) |
+| `app/src/layers/LayersPanel.tsx` | W7 (4) → W8 (5) |
+| `ColorPicker.tsx`, `AssetUploader.tsx`, `AssetDrawer.tsx`, `Dialog.tsx`, `HelpPopover.tsx`, `InspectorSection.tsx` | W21 (5, pulizia emoji-icona) |
 | `app/src/components/PropertiesPanel.tsx` | W4 (2, revisione D17) → W7 (4) → W10 (5) |
 | `app/src/utils/snapping.ts` | W5 (1) → W20 (2, righe orizzontali) |
 | `app/src/components/PageSettingsPanel.tsx` | W4 (2, revisione D17) → W7 (4) → W14 (6) |
@@ -396,7 +404,7 @@ Regola: se due workstream dello stesso step dovessero toccare lo stesso file, lo
 
 Prerequisito comune: fase 1 committata (dopo Step 3). Valgono le regole della Sezione 5.
 
-### W7 — Icone SVG + mini design system (PR-01, PR-02) `[Step 4]`
+### W7 — Icone SVG + mini design system (PR-01, PR-02) `[Step 4 — FATTO]`
 
 **File:** nuovi `components/ui/` (`Icon`, `Button`, `IconButton`, `Input`, `Select`, `SegmentedControl`, `Slider`, `Swatch`), nuovo `styles/ui.css`; migrazione controlli in Topbar, Toolbox, LayersPanel, PropertiesPanel, PageSettingsPanel, ExportPanel, ExportPreviewModal, ZoomGridPill (la LeftToolbar non esiste più, D16).
 
@@ -406,7 +414,7 @@ Prerequisito comune: fase 1 committata (dopo Step 3). Valgono le regole della Se
 
 ### W8 — Livelli avanzati (PR-03) `[Step 5]`
 
-**File:** `LayersPanel.tsx`, test livelli.
+**File:** `layers/LayersPanel.tsx`, test livelli.
 
 **Requisiti:** drag&drop riordino via `reorderElements`; ricerca; miniatura/colore; **pulsante "Elimina livello"** con `aria-label`, disabilitato se lock o con figli; undo esistente.
 
@@ -428,7 +436,7 @@ Prerequisito comune: fase 1 committata (dopo Step 3). Valgono le regole della Se
 
 **Accettazione:** applica a più elementi; test store e toolbar.
 
-### W11 — Onboarding e checklist (PR-10) `[Step 4]`
+### W11 — Onboarding e checklist (PR-10) `[Step 4 — FATTO]`
 
 **File:** nuovo `Onboarding.tsx`, `storage/*` per stato checklist, `App.tsx`, test.
 
@@ -473,7 +481,7 @@ Prerequisito comune: fase 1 committata (dopo Step 3). Valgono le regole della Se
 
 **Accettazione:** nessun dropdown progetto in header; ricerca/tag funzionanti; migrazione con tag vuoti.
 
-### W16 — Font fallback (PR-16) `[Step 5]`
+### W16 — Font fallback (PR-16) `[Step 4 — FATTO, anticipato]`
 
 **File:** `compiler/cssRules.ts`, `utils/elementCss.ts` (se necessario), golden test.
 
@@ -504,6 +512,14 @@ Prerequisito comune: fase 1 committata (dopo Step 3). Valgono le regole della Se
 **Requisiti:** contatore HTML/immagini con soglia ~102 KB e suggerimenti; solo avvisi.
 
 **Accettazione:** warning su progetto pesante; nessun blocco; test soglie.
+
+### W21 — Pulizia emoji-icona residue (supporto a W7) `[Step 5]`
+
+**File:** `ColorPicker.tsx`, `AssetUploader.tsx`, `AssetDrawer.tsx`, `Dialog.tsx`, `HelpPopover.tsx`, `InspectorSection.tsx` e test diretti collegati.
+
+**Requisiti:** sostituire ogni emoji/simbolo-icona con `Icon`/`IconButton` del design system (o SVG inline 20×20 a tratto coerente), mantenendo aria-label, title, testid e comportamento; nessun cambio di logica; etichette D17.
+
+**Accettazione:** zero emoji-icona nei file indicati; test dei componenti verdi; typecheck/lint verdi.
 
 ---
 
@@ -739,6 +755,7 @@ Accettate il 2026-12-14. Scartate: PR-04, PR-06, PR-07, PR-08, PR-15.
 | 2026-12-14 | Dietrofront mini barra: rimossa del tutto (D16 aggiornata); controlli solo nel pannello Proprietà. Aggiunta griglia orizzontale a 20 px con snap Y (D22, W20) |
 | 2026-12-14 | Step 2 completato (W1, W4, W20): commit `c9dee31`; gate verdi (40 file, 491 test, build, tokens, policy, guard, size, audit). Prossimo Step 3: QA Fase 1 + push |
 | 2026-12-14 | Step 3 completato: Fase 1 pushata su `origin/master` (`80c7910`). Step 4 avviato con W7+W11+W16 in parallelo (W16 anticipato per overlap) |
+| 2026-12-14 | Step 4 completato (W7, W11, W16): commit `8469116`, 42 file / 514 test, gate verdi. Step 5 avviato con W9, W8, W10, W13, W17, W21 (6 agenti paralleli) |
 | — | Esecuzione fase 1 (in corso: Step 2–3 da eseguire) |
 | — | Esecuzione fase 2 (da avviare: Step 4–10) |
 | — | Pausa utente a fine Fase 1 (dopo Step 3) |
