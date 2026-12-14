@@ -146,6 +146,11 @@ Rendere l'editor più rapido, coerente e adatto a chi non è tecnico, con un out
 - Step 9 avviato: verifica visiva/Playwright su :5187 (checklist Sezione 11) in parallelo allo Step 10 (changelog).
 - Step 10: voce 2026-12-14 aggiunta in `CHANGELOG.md` (contenuto Fase 1 + Fase 2, nulla di esistente rimosso).
 
+**Esito Step 9 (verifica Playwright) e fix:**
+- PASS: tema chiaro unico, topbar gruppi/azioni a destra, modal Apri progetto, nessuna mini barra, toolbox, etichette D17, maniglia altezza pagina, griglia verticale+orizzontale 20px, anteprima Outlook simulata, livelli (ricerca/elimina), format painter, onboarding, versioni esistenti. Zero errori console su 1280 e 1024.
+- Difetti trovati: (1) Salva nuovo progetto no-op con toast ingannevole; (2) layout 1024 con overlap topbar e drawer che copre la pagina; (3) Budget Gmail assente nel modal anteprima; (4) nomi livelli troncati a 3 caratteri; (5) zoom ≥140% che taglia la pagina a destra; minori: striscia vuota Toolbox nel drawer, Esc topbar che chiude anche il drawer.
+- Fix in corso con 3 agenti paralleli: A shell/salvataggio/1024/zoom/drawer/Esc (App, Topbar, main.css, store); B budget Gmail nel modal (ExportPanel/ExportPreviewModal); C righe livelli leggibili (LayersPanel).
+
 ---
 
 ## 4. Contratti congelati
