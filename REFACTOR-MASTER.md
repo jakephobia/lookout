@@ -857,3 +857,19 @@ Obiettivo: nessuna eccezione visiva non motivata tra controlli dello stesso tipo
 - Persistenza nel modello elemento (`lockAspectRatio`/`preserveAspectRatio` opzionale, default true per elementi esistenti), nessuna migrazione distruttiva; escluso dal format painter (non è stile tipografico/colore/bordo).
 - Il Transformer Konva usa `keepRatio` coerente con l'elemento selezionato (selezione singola usa il flag; selezione multipla: vincolo attivo solo se tutte le selezionate lo hanno attivo, altrimenti libero).
 - Test minimi: typecheck + test mirato su store/transformer se necessario; verifica Playwright: con lock attivo angolo mantiene ratio; con lock disattivo si cambia solo larghezza o solo altezza.
+
+---
+
+## 19. Piano prove export / Outlook Desktop / destinatario (2026-12-14)
+
+Dopo il push completo della Fase 2, generare 5 email di test self-contained (HTML + `.eml`) in `DOCS/outlook-tests/` con istruzioni e checklist screenshot. L'utente le apre in Outlook desktop, le invia a un destinatario e restituisce gli screenshot da Outlook desktop/destinatario.
+
+| Test | Nome | Copertura |
+|---|---|---|
+| 1 | Tipografia e allineamento | Tutti i 9 font D14, dimensioni, pesi 400/600/700, allineamento sinistra/centro/destra/giustificato, colori testo, interlinea e spaziatura lettere; verifica fallback font |
+| 2 | Colori, bordi e forme | Sfondo pagina colorato, sfondo elemento, bordi (stili/spessori), angoli arrotondati (attesi squadrati in Outlook), opacità; forme rettangolo/quadrato/cerchio/ellisse/linea/triangolo/stelline/frecce/chevron/badge, pulsanti colorati, separatore |
+| 3 | Immagini e link | Immagini incorporate base64 (PNG/JPG, GIF/SVG se supportati), alt e fallback, link su testo e su pulsante cliccabili dal destinatario, immagini con dimensioni/ombre/angoli (semplificati da Outlook) |
+| 4 | Blocchi Outlook-safe e layout | Blocchi Intestazione, Apertura (hero), Due colonne, Piè di pagina; contenitore annidato con figli; spaziature e larghezze table-based; verifica impilamento/colonne |
+| 5 | Email completa realistica | Progetto ampio (es. 700/800 px), tema chiaro forzato nell'email (`color-scheme`, fallback Outlook/Gmail), combinazione di header/hero/testi/immagine/button/link/divider/due colonne/footer, contenuto lungo e budget Gmail; verifica ricezione, inoltro/risposta e resa finale |
+
+Per ogni test l'utente fornirà screenshot da Outlook Desktop (visualizzazione email aperta, eventuale modalità lettura) e dal client del destinatario. Le differenze attese vanno annotate (es. border-radius non supportato, immagini esterne bloccate, font fallback) e confrontate con le regole del validator/preflight e la matrice `DOCS/preflight-guardrail.md`.
