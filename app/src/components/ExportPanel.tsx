@@ -34,13 +34,49 @@ import {
 } from '../compiler/safeOutlookValidator';
 import { applyVmlFallback } from '../compiler/vmlFallback';
 import type { GlobalStatus, ValidationIssue } from '../compiler/types';
+import { ProjectRepository } from '../storage/projectRepository';
 import type { Project } from '../storage/types';
 import type { CanvasElement, PageSettings } from '../store/types';
+import {
+  buildExportPack,
+  type ExportPackFile,
+  type ExportPackFileKind,
+} from '../utils/exportPack';
 import { ExportPreviewModal } from './ExportPreviewModal';
-import { Button, Icon } from './ui';
+import { Button, Icon, type IconName } from './ui';
 
 const EMPTY_ISSUES: ValidationIssue[] = [];
 const EXPORT_ICON_SIZE = 16;
+const PACK_ERROR_MESSAGE =
+  'Impossibile preparare il pacchetto export. Riprova.';
+
+interface PackFileOption {
+  kind: ExportPackFileKind;
+  label: string;
+  ariaLabel: string;
+  icon: IconName;
+}
+
+const PACK_FILE_OPTIONS: readonly PackFileOption[] = [
+  {
+    kind: 'html',
+    label: 'HTML',
+    ariaLabel: 'Scarica HTML con immagini incluse',
+    icon: 'download',
+  },
+  {
+    kind: 'eml',
+    label: 'Email di prova',
+    ariaLabel: 'Scarica email di prova in formato .eml',
+    icon: 'attach',
+  },
+  {
+    kind: 'readme',
+    label: 'Istruzioni',
+    ariaLabel: 'Scarica istruzioni (README.txt)',
+    icon: 'text',
+  },
+];
 
 const sectionStyle: CSSProperties = {
   padding: 'var(--space-4)',
@@ -82,6 +118,36 @@ const blockedCalloutStyle: CSSProperties = {
   backgroundColor: 'var(--safe-red-bg)',
   border: '1px solid var(--safe-red)',
   borderRadius: 'var(--radius-md)',
+};
+
+const packSectionStyle: CSSProperties = {
+  marginTop: 'var(--space-3)',
+  padding: 'var(--space-3)',
+  border: '1px solid var(--color-primary-200)',
+  borderRadius: 'var(--radius-md)',
+  backgroundColor: 'var(--color-primary-50)',
+};
+
+const packTitleStyle: CSSProperties = {
+  margin: 0,
+  fontSize: 'var(--text-sm)',
+  fontWeight: 'var(--font-weight-semibold)',
+  color: 'var(--color-primary-900)',
+};
+
+const packHintStyle: CSSProperties = {
+  margin: 'var(--space-1) 0 var(--space-2)',
+  fontSize: 'var(--text-xs)',
+  lineHeight: 1.4,
+  color: 'var(--color-primary-700)',
+};
+
+const packWarningsStyle: CSSProperties = {
+  margin: 'var(--space-2) 0 0',
+  paddingLeft: 'var(--space-5)',
+  fontSize: 'var(--text-xs)',
+  lineHeight: 1.4,
+  color: 'var(--safe-yellow-text)',
 };
 
 interface CompiledOutput {
@@ -132,6 +198,83 @@ function compileProject(
  * 3) textarea temporanea + execCommand('copy')
  * Lancia in caso di fallimento così la UI può mostrare "Copia fallita".
  */
+function readBlobAsDataUri(blob: Blob): Promise<string | null> {
+  if (typeof FileReader === 'undefined') {
+    return Promise.resolve(null);
+  }
+  return new Promise(resolve => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      resolve(typeof reader.result === 'string' ? reader.result : null);
+    };
+    reader.onerror = () => {
+      resolve(null);
+    };
+    reader.readAsDataURL(blob);
+  });
+}
+
+function collectReferencedImageKeys(elements: CanvasElement[]): Set<string> {
+  const keys = new Set<string>();
+  for (const element of elements) {
+    if (element.type !== 'IMAGE') {
+      continue;
+    }
+    if (element.assetId) {
+      keys.add(element.assetId);
+    }
+    const source = element.src || element.imageSrc || '';
+    if (source && !/^(?:data|blob|https?):/i.test(source)) {
+      keys.add(source);
+    }
+  }
+  return keys;
+}
+
+async function resolveProjectPackImages(
+  elements: CanvasElement[],
+): Promise<Record<string, string>> {
+  const wantedKeys = collectReferencedImageKeys(elements);
+  if (wantedKeys.size === 0) {
+    return {};
+  }
+  try {
+    const repo = await new ProjectRepository().getAssetsRepo();
+    if (!repo) {
+      return {};
+    }
+    const images: Record<string, string> = {};
+    for (const asset of repo.listAssets()) {
+      if (!wantedKeys.has(asset.id) || !asset.blob) {
+        continue;
+      }
+      const dataUri = await readBlobAsDataUri(asset.blob);
+      if (dataUri) {
+        images[asset.id] = dataUri;
+      }
+    }
+    return images;
+  } catch (error) {
+    console.warn(
+      'Impossibile leggere gli asset per il pacchetto export',
+      error,
+    );
+    return {};
+  }
+}
+
+function downloadPackFile(file: ExportPackFile): void {
+  const blob = new Blob([file.content], { type: file.mimeType });
+  const url = URL.createObjectURL(blob);
+  const anchor = document.createElement('a');
+  anchor.href = url;
+  anchor.download = file.name;
+  document.body.appendChild(anchor);
+  anchor.click();
+  anchor.remove();
+  URL.revokeObjectURL(url);
+}
+
 async function copyHtmlToClipboard(html: string): Promise<void> {
   if (navigator.clipboard?.write && typeof ClipboardItem !== 'undefined') {
     const htmlBlob = new Blob([html], { type: 'text/html' });
@@ -213,10 +356,16 @@ export function ExportPanel({
 }: ExportPanelProps) {
   const elements = useProjectStore(state => state.elements);
   const page = useProjectStore(state => state.page);
+  const projectName = useProjectStore(
+    state => state.currentProject?.name ?? 'Progetto LOOKOUT',
+  );
   const [output, setOutput] = useState<CompiledOutput | null>(null);
   const [busy, setBusy] = useState(false);
   const [modalOpen, setModalOpen] = useState(false);
   const [exportError, setExportError] = useState<string | null>(null);
+  const [packBusy, setPackBusy] = useState(false);
+  const [packError, setPackError] = useState<string | null>(null);
+  const [packWarnings, setPackWarnings] = useState<readonly string[]>([]);
   const exportTimer = useRef<number | null>(null);
 
   useEffect(
@@ -264,6 +413,8 @@ export function ExportPanel({
     exportTimer.current = window.setTimeout(() => {
       try {
         setOutput(compileProject(elements, page));
+        setPackError(null);
+        setPackWarnings([]);
         setModalOpen(true);
       } catch (error) {
         console.error('Export failed:', error);
@@ -317,6 +468,38 @@ export function ExportPanel({
     URL.revokeObjectURL(url);
   }, [output, isStale, exportBlocked]);
 
+  const handleDownloadPackFile = useCallback(
+    async (kind: ExportPackFileKind): Promise<void> => {
+      if (!output || isStale || exportBlocked || packBusy) {
+        return;
+      }
+      setPackBusy(true);
+      setPackError(null);
+      setPackWarnings([]);
+      try {
+        const images = await resolveProjectPackImages(elements);
+        const pack = buildExportPack({
+          elements,
+          page,
+          images,
+          projectName,
+        });
+        const file = pack.files.find(entry => entry.kind === kind);
+        if (!file) {
+          throw new Error(`File del pacchetto non disponibile: ${kind}`);
+        }
+        downloadPackFile(file);
+        setPackWarnings(pack.warnings);
+      } catch (error) {
+        console.error('Export pack failed:', error);
+        setPackError(PACK_ERROR_MESSAGE);
+      } finally {
+        setPackBusy(false);
+      }
+    },
+    [output, isStale, exportBlocked, packBusy, elements, page, projectName],
+  );
+
   const handleClose = useCallback(() => {
     setModalOpen(false);
   }, []);
@@ -341,6 +524,10 @@ export function ExportPanel({
       onDownload={handleDownload}
       onCopy={handleCopy}
       safeOutlook={output?.pageRef.safeOutlook ?? page.safeOutlook}
+      onDownloadPackFile={handleDownloadPackFile}
+      packBusy={packBusy}
+      packError={packError}
+      packWarnings={packWarnings}
     />
   );
 
@@ -415,6 +602,57 @@ export function ExportPanel({
           )}
         </div>
       )}
+
+      <div data-testid="export-panel-pack-section" style={packSectionStyle}>
+        <p id="export-panel-pack-title" style={packTitleStyle}>
+          Pacchetto export
+        </p>
+        <p style={packHintStyle}>
+          Scarica i file separatamente: HTML con immagini incluse, email di
+          prova (.eml) e istruzioni (README.txt).
+        </p>
+        <div
+          role="group"
+          aria-labelledby="export-panel-pack-title"
+          aria-busy={packBusy}
+          style={actionsStyle}
+        >
+          {PACK_FILE_OPTIONS.map(option => (
+            <Button
+              key={option.kind}
+              variant="secondary"
+              size="sm"
+              onClick={() => {
+                handleDownloadPackFile(option.kind);
+              }}
+              disabled={!output || isStale || exportBlocked || packBusy}
+              aria-label={option.ariaLabel}
+              {...(exportBlocked
+                ? { 'aria-describedby': 'export-panel-blocked-callout' }
+                : {})}
+            >
+              <Icon
+                name={packBusy ? 'spinner' : option.icon}
+                size={EXPORT_ICON_SIZE}
+                {...(packBusy ? { className: 'ui-icon--spin' } : {})}
+              />
+              <span>{option.label}</span>
+            </Button>
+          ))}
+        </div>
+        {packError && !modalOpen && (
+          <p role="alert" style={errorTextStyle}>
+            {packError}
+          </p>
+        )}
+        {packWarnings.length > 0 && !modalOpen && (
+          <ul aria-label="Avvisi pacchetto export" style={packWarningsStyle}>
+            {packWarnings.map(warning => (
+              <li key={warning}>{warning}</li>
+            ))}
+          </ul>
+        )}
+      </div>
 
       {preview}
     </section>

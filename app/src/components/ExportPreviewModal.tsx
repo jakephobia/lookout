@@ -25,6 +25,7 @@ import {
   getFriendlyIssue,
   isExportBlocked,
 } from '../compiler/safeOutlookValidator';
+import type { ExportPackFileKind } from '../utils/exportPack';
 import {
   Button,
   Icon,
@@ -47,7 +48,38 @@ const ACTION_ICON_SIZE = 16;
 type PreviewTab = 'visual' | 'code';
 type PreviewDevice = 'desktop' | 'mobile';
 type CopyState = 'idle' | 'copied' | 'failed';
-type PendingUnsafeAction = 'download' | 'copy';
+type PackUnsafeAction = `pack-${ExportPackFileKind}`;
+type PendingUnsafeAction = 'download' | 'copy' | PackUnsafeAction;
+
+interface PackFileOption {
+  kind: ExportPackFileKind;
+  label: string;
+  ariaLabel: string;
+  icon: IconName;
+}
+
+const EMPTY_PACK_WARNINGS: readonly string[] = [];
+
+const PACK_FILE_OPTIONS: readonly PackFileOption[] = [
+  {
+    kind: 'html',
+    label: 'HTML',
+    ariaLabel: 'Scarica HTML con immagini incluse',
+    icon: 'download',
+  },
+  {
+    kind: 'eml',
+    label: 'Email di prova',
+    ariaLabel: 'Scarica email di prova in formato .eml',
+    icon: 'attach',
+  },
+  {
+    kind: 'readme',
+    label: 'Istruzioni',
+    ariaLabel: 'Scarica istruzioni (README.txt)',
+    icon: 'text',
+  },
+];
 
 const PREVIEW_TAB_OPTIONS: readonly SegmentedOption<PreviewTab>[] = [
   {
@@ -189,6 +221,69 @@ const footerStyle: CSSProperties = {
   borderTop: '1px solid var(--color-primary-200)',
   backgroundColor: 'var(--color-neutral-0)',
 };
+
+const packSectionStyle: CSSProperties = {
+  display: 'flex',
+  flexDirection: 'column',
+  gap: 'var(--space-2)',
+  padding: 'var(--space-3)',
+  border: '1px solid var(--color-primary-200)',
+  borderRadius: 'var(--radius-md)',
+  backgroundColor: 'var(--color-neutral-0)',
+};
+
+const packTitleStyle: CSSProperties = {
+  margin: 0,
+  fontSize: 'var(--text-sm)',
+  fontWeight: 'var(--font-weight-semibold)',
+  color: 'var(--color-primary-900)',
+};
+
+const packActionsStyle: CSSProperties = {
+  display: 'flex',
+  alignItems: 'center',
+  gap: 'var(--space-2)',
+  flexWrap: 'wrap',
+};
+
+function isPackUnsafeAction(
+  action: PendingUnsafeAction | null,
+): action is PackUnsafeAction {
+  return action !== null && action.startsWith('pack-');
+}
+
+function packKindFromUnsafeAction(
+  action: PackUnsafeAction,
+): ExportPackFileKind {
+  return action.slice('pack-'.length) as ExportPackFileKind;
+}
+
+function unsafeConfirmTitle(action: PendingUnsafeAction): string {
+  if (action === 'copy') {
+    return 'Output UNSAFE: copiare comunque l’HTML?';
+  }
+  if (action === 'download') {
+    return 'Output UNSAFE: salvare comunque l’HTML?';
+  }
+  const kind = packKindFromUnsafeAction(action);
+  if (kind === 'eml') {
+    return 'Output UNSAFE: scaricare comunque l’email di prova?';
+  }
+  if (kind === 'readme') {
+    return 'Output UNSAFE: scaricare comunque le istruzioni?';
+  }
+  return 'Output UNSAFE: scaricare comunque l’HTML?';
+}
+
+function unsafeConfirmButtonLabel(action: PendingUnsafeAction): string {
+  if (action === 'copy') {
+    return 'Copia comunque';
+  }
+  if (action === 'download') {
+    return 'Salva comunque';
+  }
+  return 'Scarica comunque';
+}
 
 function StatusBadge({ status }: { status: GlobalStatus }) {
   const meta = STATUS_META[status];
@@ -460,6 +555,11 @@ export interface ExportPreviewModalProps {
   onCopy: () => Promise<void>;
   /** Se attivo e ci sono errori, copia/salvataggio sono bloccati. */
   safeOutlook?: boolean;
+  /** Scarica un singolo file del pacchetto export. */
+  onDownloadPackFile?: (kind: ExportPackFileKind) => void | Promise<void>;
+  packBusy?: boolean;
+  packError?: string | null;
+  packWarnings?: readonly string[];
 }
 
 /* eslint-disable-next-line complexity */
@@ -476,6 +576,10 @@ export function ExportPreviewModal({
   onDownload,
   onCopy,
   safeOutlook = false,
+  onDownloadPackFile,
+  packBusy = false,
+  packError = null,
+  packWarnings = EMPTY_PACK_WARNINGS,
 }: ExportPreviewModalProps) {
   const dialogRef = useRef<HTMLDivElement>(null);
   const lastFocusRef = useRef<HTMLElement | null>(null);
@@ -572,6 +676,8 @@ export function ExportPreviewModal({
   const exportBlocked = isExportBlocked(issues, safeOutlook);
   const copyDisabled = isStale || exportBlocked;
   const downloadDisabled = isStale || busy || exportBlocked;
+  const packDisabled =
+    downloadDisabled || packBusy || typeof onDownloadPackFile !== 'function';
 
   const performCopy = async (): Promise<void> => {
     if (copyDisabled) {
@@ -622,14 +728,33 @@ export function ExportPreviewModal({
     onDownload();
   };
 
+  const handlePackDownload = (kind: ExportPackFileKind): void => {
+    if (packDisabled || !onDownloadPackFile) {
+      return;
+    }
+    const action: PackUnsafeAction = `pack-${kind}`;
+    if (status === 'UNSAFE' && pendingUnsafeAction !== action) {
+      setPendingUnsafeAction(action);
+      return;
+    }
+    setPendingUnsafeAction(null);
+    onDownloadPackFile(kind);
+  };
+
   const confirmUnsafeAction = async (): Promise<void> => {
     const action = pendingUnsafeAction;
     setPendingUnsafeAction(null);
     downloadButtonRef.current?.focus();
     if (action === 'copy') {
       await performCopy();
-    } else if (action === 'download') {
+      return;
+    }
+    if (action === 'download') {
       onDownload();
+      return;
+    }
+    if (isPackUnsafeAction(action) && onDownloadPackFile) {
+      await onDownloadPackFile(packKindFromUnsafeAction(action));
     }
   };
 
@@ -839,6 +964,108 @@ export function ExportPreviewModal({
               </div>
             )}
 
+            {typeof onDownloadPackFile === 'function' && (
+              <section
+                aria-labelledby="export-pack-title"
+                data-testid="export-pack-section"
+                style={packSectionStyle}
+              >
+                <div
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    gap: 'var(--space-2)',
+                    flexWrap: 'wrap',
+                  }}
+                >
+                  <h3 id="export-pack-title" style={packTitleStyle}>
+                    Pacchetto export
+                  </h3>
+                  {packBusy && (
+                    <span
+                      role="status"
+                      aria-live="polite"
+                      style={{
+                        fontSize: 'var(--text-xs)',
+                        color: 'var(--color-primary-700)',
+                      }}
+                    >
+                      Preparazione…
+                    </span>
+                  )}
+                </div>
+                <p
+                  style={{
+                    margin: 0,
+                    fontSize: 'var(--text-sm)',
+                    lineHeight: 1.4,
+                    color: 'var(--color-primary-700)',
+                  }}
+                >
+                  Scarica i file separatamente: HTML con immagini incluse, email
+                  di prova (.eml) e istruzioni (README.txt).
+                </p>
+                <div
+                  role="group"
+                  aria-labelledby="export-pack-title"
+                  aria-busy={packBusy}
+                  style={packActionsStyle}
+                >
+                  {PACK_FILE_OPTIONS.map(option => (
+                    <Button
+                      key={option.kind}
+                      variant="secondary"
+                      size="sm"
+                      onClick={() => {
+                        handlePackDownload(option.kind);
+                      }}
+                      disabled={packDisabled}
+                      aria-label={option.ariaLabel}
+                      {...(exportBlocked
+                        ? { 'aria-describedby': 'export-blocked-callout' }
+                        : {})}
+                    >
+                      <Icon
+                        name={packBusy ? 'spinner' : option.icon}
+                        size={ACTION_ICON_SIZE}
+                        {...(packBusy ? { className: 'ui-icon--spin' } : {})}
+                      />
+                      <span>{option.label}</span>
+                    </Button>
+                  ))}
+                </div>
+                {packError && (
+                  <p
+                    role="alert"
+                    style={{
+                      margin: 0,
+                      fontSize: 'var(--text-sm)',
+                      color: 'var(--safe-red-text)',
+                    }}
+                  >
+                    {packError}
+                  </p>
+                )}
+                {packWarnings.length > 0 && (
+                  <ul
+                    aria-label="Avvisi pacchetto export"
+                    style={{
+                      margin: 0,
+                      paddingLeft: 'var(--space-5)',
+                      fontSize: 'var(--text-xs)',
+                      lineHeight: 1.4,
+                      color: 'var(--safe-yellow-text)',
+                    }}
+                  >
+                    {packWarnings.map(warning => (
+                      <li key={warning}>{warning}</li>
+                    ))}
+                  </ul>
+                )}
+              </section>
+            )}
+
             <DiagnosticsPanel issues={issues} />
           </div>
 
@@ -867,22 +1094,21 @@ export function ExportPreviewModal({
                   fontWeight: 'var(--font-weight-semibold)',
                 }}
               >
-                {pendingUnsafeAction === 'copy'
-                  ? 'Output UNSAFE: copiare comunque l’HTML?'
-                  : 'Output UNSAFE: salvare comunque l’HTML?'}
+                {unsafeConfirmTitle(pendingUnsafeAction)}
               </p>
               <div style={{ display: 'flex', gap: 'var(--space-2)' }}>
                 <Button variant="secondary" onClick={cancelUnsafeConfirm}>
-                  Annulla salvataggio
+                  {pendingUnsafeAction === 'copy' ||
+                  pendingUnsafeAction === 'download'
+                    ? 'Annulla salvataggio'
+                    : 'Annulla'}
                 </Button>
                 <Button
                   ref={confirmSaveRef}
                   variant="danger"
                   onClick={confirmUnsafeAction}
                 >
-                  {pendingUnsafeAction === 'copy'
-                    ? 'Copia comunque'
-                    : 'Salva comunque'}
+                  {unsafeConfirmButtonLabel(pendingUnsafeAction)}
                 </Button>
               </div>
             </div>

@@ -97,4 +97,27 @@ describe('App initial project', () => {
 
     expect(panelCalls[panelCalls.length - 1]?.element?.id).toBe('text-1');
   });
+
+  it('keeps the properties panel mounted with a multiple selection', async () => {
+    await act(() => {
+      root.render(<App />);
+    });
+    act(() => {
+      useProjectStore.getState().selectMulti(['text-1', 'shape-1']);
+    });
+
+    expect(panelCalls[panelCalls.length - 1]?.element).toBeNull();
+    expect(container.textContent).not.toContain('Nessun elemento selezionato');
+  });
+
+  it('shows the empty inspector when nothing is selected', async () => {
+    await act(() => {
+      root.render(<App />);
+    });
+    act(() => {
+      useProjectStore.getState().clearSelection();
+    });
+
+    expect(container.textContent).toContain('Nessun elemento selezionato');
+  });
 });

@@ -70,6 +70,8 @@
     --text-md: 16px;
     --text-lg: 20px;
     --text-xl: 28px;
+    /* D24 — etichette compatte del rail sinistro */
+    --text-rail: 10px;
 
     /* Spacing [DECISIONE] */
     --space-1: 4px;
@@ -138,6 +140,10 @@
     --panel-width-340: 340px;
     --panel-width-280: 280px;
     --panel-width-560: 560px;
+    /* D24 — drawer sinistro più largo per i controlli dei livelli */
+    --panel-width-360: 360px;
+    /* D24 — area cliccabile compatta dei controlli di riga livello */
+    --layer-control-size: 26px;
 
     /* Pesi font [DECISIONE] */
     --font-weight-semibold: 600;
@@ -165,5 +171,14 @@
     /* Overlay e scrollbar [DECISIONE] */
     --color-backdrop: rgba(15, 23, 42, 0.32);
     --color-scrollbar-thumb: #d1d5db;
+
+    /* Tema chiaro unico (D23): superfici, bordi e menu */
+    --color-surface-workspace: #f8fafc;
+    --color-surface-chrome: #ffffff;
+    --color-surface-menu: #ffffff;
+    --color-surface-sheet: #ffffff;
+    --color-border-chrome: #cbd5e1;
+    --color-disabled-text: #64748b;
+    --shadow-menu: 0 12px 24px 0 rgba(15, 23, 42, 0.2);
   }
 }

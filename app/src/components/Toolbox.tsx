@@ -11,11 +11,16 @@
  */
 
 import React, { useCallback, useId, useState } from 'react';
+import { v4 as uuidv4 } from 'uuid';
 import {
+  createBlockElementsFromToolboxItem,
+  defaultTheme,
   toolboxCategories,
   toolboxItemsByCategory,
   type ToolboxItem,
 } from '../store/elementFactory';
+import type { CanvasElement } from '../store/types';
+import { useProjectStore } from '../store/useProjectStore';
 import { DRAG_TYPE } from '../hooks/useElementDrag';
 import type { Asset } from '../storage/types';
 import { AssetUploader } from './AssetUploader';
@@ -60,6 +65,10 @@ const SHAPE_ICON_NAMES: Record<string, IconName> = {
   spacer: 'spacer',
   group: 'group',
   container: 'container',
+  'block-header': 'container',
+  'block-hero': 'rect',
+  'block-two-columns': 'grid',
+  'block-footer': 'divider',
 };
 
 const TYPE_ICON_NAMES: Record<string, IconName> = {
@@ -95,8 +104,15 @@ interface ToolboxItemProps {
 
 function ToolboxItemCard({ item, onAdd, activeId }: ToolboxItemProps) {
   const isActive = activeId === item.id;
+  // I blocchi sono composti da più elementi annidati: si inseriscono solo
+  // con un click (D16), non con il drag del singolo elemento.
+  const isDraggable = !item.block;
 
   const handleDragStart = (event: React.DragEvent<HTMLDivElement>) => {
+    if (!isDraggable) {
+      event.preventDefault();
+      return;
+    }
     event.dataTransfer.setData(DRAG_TYPE, item.id);
     event.dataTransfer.effectAllowed = 'copy';
   };
@@ -117,7 +133,7 @@ function ToolboxItemCard({ item, onAdd, activeId }: ToolboxItemProps) {
       key={item.id}
       className="lookout-library-card"
       data-active={isActive}
-      draggable
+      draggable={isDraggable}
       onDragStart={handleDragStart}
       onClick={handleClick}
       onKeyDown={handleKeyDown}
@@ -281,6 +297,35 @@ function ToolboxCategory({
   );
 }
 
+const BLOCK_MARGIN = 20;
+const DEFAULT_PAGE_WIDTH = 600;
+
+function nextBlockPosition(
+  elements: readonly CanvasElement[],
+  pageWidth: number,
+  blockWidth: number,
+): { x: number; y: number } {
+  const rootElements = elements.filter(
+    element => !element.parentId && element.visible !== false,
+  );
+  const safePageWidth =
+    Number.isFinite(pageWidth) && pageWidth > 0
+      ? pageWidth
+      : DEFAULT_PAGE_WIDTH;
+  const x = Math.max(0, Math.round((safePageWidth - blockWidth) / 2));
+  if (rootElements.length === 0) {
+    return { x, y: BLOCK_MARGIN };
+  }
+  const lowestBottom = rootElements.reduce((lowest, element) => {
+    const scaleY =
+      Number.isFinite(element.scaleY) && element.scaleY > 0
+        ? element.scaleY
+        : 1;
+    return Math.max(lowest, element.y + element.height * scaleY);
+  }, 0);
+  return { x, y: Math.round(lowestBottom + BLOCK_MARGIN) };
+}
+
 export function Toolbox({ onAdd }: { onAdd: (item: ToolboxItem) => void }) {
   const categories = toolboxCategories();
   const [activeId, setActiveId] = useState<string | null>(null);
@@ -290,6 +335,27 @@ export function Toolbox({ onAdd }: { onAdd: (item: ToolboxItem) => void }) {
   const handleAdd = useCallback(
     (item: ToolboxItem) => {
       setActiveId(item.id);
+      if (item.block) {
+        const store = useProjectStore.getState();
+        const placement = nextBlockPosition(
+          store.elements,
+          store.page.width,
+          item.width,
+        );
+        const rootId = `el-${uuidv4()}`;
+        const elements = createBlockElementsFromToolboxItem(
+          item,
+          rootId,
+          placement.x,
+          placement.y,
+          defaultTheme(),
+        );
+        for (const element of elements) {
+          store.addElement(element);
+        }
+        store.selectElement(rootId);
+        return;
+      }
       onAdd(item);
     },
     [onAdd],

@@ -504,6 +504,73 @@ describe('App shell (Step 3)', () => {
     unmount();
   });
 
+  it('header: gruppi con tendine e azioni sempre visibili (D20, D23)', () => {
+    const { root, unmount } = mountApp(false);
+    act(() => {
+      root.render(<App />);
+    });
+
+    const header = document.querySelector('header.lookout-topbar')!;
+    const menuTriggers = Array.from(
+      header.querySelectorAll<HTMLButtonElement>(
+        '.lookout-topbar-menu-trigger',
+      ),
+    );
+    expect(menuTriggers.map(button => button.textContent?.trim())).toEqual([
+      'File',
+      'Modifica',
+      'Vista',
+      'Esporta',
+    ]);
+
+    const fileTrigger = menuTriggers[0]!;
+    expect(fileTrigger.getAttribute('aria-expanded')).toBe('false');
+    const filePanelId = fileTrigger.getAttribute('aria-controls')!;
+    const filePanel = document.getElementById(filePanelId)!;
+    expect(filePanel.hasAttribute('hidden')).toBe(true);
+    expect(
+      filePanel.querySelector('[role="group"][aria-label="Ciclo progetto"]'),
+    ).not.toBeNull();
+
+    const alwaysVisible = [
+      'Nuovo',
+      'Salva',
+      'Anteprima',
+      'Impostazioni pagina',
+      'Esporta HTML',
+    ];
+    for (const label of alwaysVisible) {
+      const button = Array.from(header.querySelectorAll('button')).find(
+        candidate =>
+          candidate.textContent?.trim() === label ||
+          candidate.getAttribute('aria-label') === label,
+      );
+      expect(button, `pulsante sempre visibile ${label}`).toBeTruthy();
+      expect(button!.closest('[hidden]')).toBeNull();
+    }
+
+    click(fileTrigger);
+    expect(fileTrigger.getAttribute('aria-expanded')).toBe('true');
+    expect(filePanel.hasAttribute('hidden')).toBe(false);
+    pressEscape();
+    expect(fileTrigger.getAttribute('aria-expanded')).toBe('false');
+    expect(filePanel.hasAttribute('hidden')).toBe(true);
+    expect(document.activeElement).toBe(fileTrigger);
+
+    const viewTrigger = menuTriggers.find(
+      button => button.textContent?.trim() === 'Vista',
+    )!;
+    click(viewTrigger);
+    const gridButton = Array.from(
+      header.querySelectorAll<HTMLButtonElement>('.lookout-topbar-menu-item'),
+    ).find(button => button.textContent?.includes('griglia'))!;
+    expect(useProjectStore.getState().view.grid).toBe(false);
+    click(gridButton);
+    expect(useProjectStore.getState().view.grid).toBe(true);
+
+    unmount();
+  });
+
   it('D21: la X di chiusura sta nell header del drawer, non nella topbar', () => {
     const { root, unmount } = mountApp(false);
     act(() => {

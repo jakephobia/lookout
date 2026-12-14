@@ -1,3 +1,9 @@
+import {
+  OUTLOOK_BLOCK_PRESETS,
+  type OutlookBlockChildPreset,
+  type OutlookBlockKind,
+  type OutlookBlockPreset,
+} from '../presets/presets';
 import { getRequiredDesignToken } from '../utils/designTokens';
 import type { CanvasElement, ElementType } from './types';
 
@@ -197,6 +203,7 @@ export function createContainerElement(
 /* ------------------------------------------------------------------ */
 
 export type ToolboxCategory =
+  | 'Blocchi'
   | 'Testo'
   | 'Forme'
   | 'Poligoni'
@@ -218,9 +225,27 @@ export interface ToolboxItem {
   width: number;
   height: number;
   defaults: Partial<CanvasElement>;
+  /** Presente solo per i modelli multi-elemento della categoria Blocchi. */
+  block?: OutlookBlockKind;
+}
+
+function blockToolboxItem(preset: OutlookBlockPreset): ToolboxItem {
+  return {
+    id: preset.toolboxItemId,
+    category: 'Blocchi',
+    label: preset.name,
+    type: 'CONTAINER',
+    shapeType: `block-${preset.kind}`,
+    width: preset.width,
+    height: preset.height,
+    defaults: { ...preset.rootDefaults },
+    block: preset.kind,
+  };
 }
 
 export const TOOLBOX_ITEMS: ToolboxItem[] = [
+  /* ---------- Blocchi ---------- */
+  ...OUTLOOK_BLOCK_PRESETS.map(blockToolboxItem),
   /* ---------- Testo ---------- */
   {
     id: 'text-title',
@@ -667,6 +692,124 @@ function toolboxDefaults(
   return { ...baseDefaults, ...item.defaults };
 }
 
+function normalizeBlockFontFamily(fontFamily: string): string {
+  return fontFamily.includes(',')
+    ? fontFamily
+    : `${fontFamily}, Arial, Helvetica, sans-serif`;
+}
+
+type BlockStructuralFields = Pick<
+  CanvasElement,
+  'id' | 'type' | 'x' | 'y' | 'width' | 'height'
+> &
+  Partial<Pick<CanvasElement, 'parentId'>>;
+
+function withBlockDefaults(
+  base: CanvasElement,
+  defaults: Partial<CanvasElement>,
+  structural: BlockStructuralFields,
+): CanvasElement {
+  return {
+    ...base,
+    ...defaults,
+    ...structural,
+    fontFamily: normalizeBlockFontFamily(
+      defaults.fontFamily ?? base.fontFamily ?? FALLBACK_FONT_FAMILY,
+    ),
+  };
+}
+
+function createBlockBaseElement(
+  type: OutlookBlockChildPreset['type'],
+  id: string,
+  x: number,
+  y: number,
+  theme: ElementTheme,
+): CanvasElement {
+  switch (type) {
+    case 'TEXT':
+      return createTextElement(id, x, y, theme);
+    case 'BUTTON':
+      return createButtonElement(id, x, y, theme);
+    case 'DIVIDER':
+      return createDividerElement(id, x, y, theme);
+    default:
+      return createContainerElement(id, x, y, theme);
+  }
+}
+
+function buildBlockChildElements(
+  children: readonly OutlookBlockChildPreset[],
+  parent: { id: string; x: number; y: number },
+  rootId: string,
+  theme: ElementTheme,
+): CanvasElement[] {
+  const elements: CanvasElement[] = [];
+  for (const child of children) {
+    const id = `${rootId}-${child.key}`;
+    const x = parent.x + child.offsetX;
+    const y = parent.y + child.offsetY;
+    const base = createBlockBaseElement(child.type, id, x, y, theme);
+    const structural: BlockStructuralFields = {
+      id,
+      type: child.type,
+      x,
+      y,
+      width: child.width,
+      height: child.height,
+      parentId: parent.id,
+    };
+    elements.push(withBlockDefaults(base, child.defaults, structural));
+    if (child.children && child.children.length > 0) {
+      elements.push(
+        ...buildBlockChildElements(child.children, { id, x, y }, rootId, theme),
+      );
+    }
+  }
+  return elements;
+}
+
+/**
+ * Crea tutti gli elementi di un blocco Outlook-safe: il container radice e i
+ * figli annidati con id stabili derivati da `rootId`. Il compiler li esporta
+ * come tabelle annidate ripiegabili in Outlook (nessun flex/grid/position).
+ */
+export function createBlockElementsFromToolboxItem(
+  item: ToolboxItem,
+  rootId: string,
+  x: number,
+  y: number,
+  theme: ElementTheme,
+): CanvasElement[] {
+  if (!item.block) {
+    return [];
+  }
+  const preset = OUTLOOK_BLOCK_PRESETS.find(
+    candidate => candidate.kind === item.block,
+  );
+  if (!preset) {
+    return [];
+  }
+  const base = createContainerElement(rootId, x, y, theme);
+  const root = withBlockDefaults(base, preset.rootDefaults, {
+    id: rootId,
+    type: 'CONTAINER',
+    x,
+    y,
+    width: preset.width,
+    height: preset.height,
+  });
+  return [
+    root,
+    ...buildBlockChildElements(
+      preset.children,
+      { id: rootId, x, y },
+      rootId,
+      theme,
+    ),
+  ];
+}
+
 export function createElementFromToolboxItem(
   item: ToolboxItem,
   id: string,
@@ -674,6 +817,12 @@ export function createElementFromToolboxItem(
   y: number,
   theme: ElementTheme,
 ): CanvasElement {
+  if (item.block) {
+    const [root] = createBlockElementsFromToolboxItem(item, id, x, y, theme);
+    if (root) {
+      return root;
+    }
+  }
   const base = baseElement(id, item.type, x, y, item.width, item.height, theme);
   return {
     ...base,
@@ -684,6 +833,7 @@ export function createElementFromToolboxItem(
 
 export function toolboxCategories(): ToolboxCategory[] {
   return [
+    'Blocchi',
     'Testo',
     'Forme',
     'Poligoni',

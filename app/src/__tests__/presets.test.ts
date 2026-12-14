@@ -7,6 +7,7 @@ import {
   createShapePreset,
   createButtonPreset,
   applyPresetToElement,
+  OUTLOOK_BLOCK_PRESETS,
 } from '../presets/presets';
 import type { CanvasElement } from '../store/types';
 
@@ -202,6 +203,26 @@ describe('PresetRegistry.toJSON and fromJSON', () => {
     });
 
     expect(registry.fromJSON(json)).toEqual({ imported: 0, skipped: 1 });
+  });
+});
+
+describe('OUTLOOK_BLOCK_PRESETS', () => {
+  it('defines the 4 Outlook blocks with square corners and children', () => {
+    expect(OUTLOOK_BLOCK_PRESETS).toHaveLength(4);
+    expect(OUTLOOK_BLOCK_PRESETS.map(preset => preset.kind)).toEqual([
+      'header',
+      'hero',
+      'two-columns',
+      'footer',
+    ]);
+    for (const preset of OUTLOOK_BLOCK_PRESETS) {
+      expect(preset.toolboxItemId).toMatch(/^block-/);
+      expect(preset.name.length).toBeGreaterThan(0);
+      expect(preset.width).toBeGreaterThan(0);
+      expect(preset.height).toBeGreaterThan(0);
+      expect(preset.rootDefaults.cornerRadius).toBe(0);
+      expect(preset.children.length).toBeGreaterThan(0);
+    }
   });
 });
 

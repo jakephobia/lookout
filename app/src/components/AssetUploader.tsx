@@ -20,6 +20,7 @@ import {
 import type { Asset } from '../storage/types';
 import { ProjectRepository } from '../storage/projectRepository';
 import { localStorageFallback } from '../storage/localStorageFallback';
+import { Icon } from './ui';
 
 const MAX_ASSET_BYTES = 20 * 1024 * 1024;
 const ACCEPTED_IMAGE_TYPES =
@@ -300,7 +301,7 @@ export function AssetUploader({
         }}
       >
         <span role="img" aria-hidden="true">
-          {disabled ? '⊗' : '📎'}
+          <Icon name={disabled ? 'x-circle' : 'attach'} size={16} />
         </span>
         {label}
         {!disabled && onCancel && (

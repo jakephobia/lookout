@@ -20,6 +20,7 @@ import {
   NESTING_WARNING_LEVEL,
   type CanvasElement,
   type Command,
+  type ElementStyle,
   type NestingStatus,
   type PageSettings,
   type ProjectStore,
@@ -31,6 +32,40 @@ const UPDATE_COALESCE_MS = 500;
 const MIN_ELEMENT_SIZE = 1;
 const MIN_SCALE = 0.01;
 const MAX_BORDER_WIDTH = 20;
+
+const STYLE_KEYS = [
+  'fontFamily',
+  'fontSize',
+  'fontWeight',
+  'textAlign',
+  'lineHeight',
+  'letterSpacing',
+  'fill',
+  'color',
+  'stroke',
+  'strokeWidth',
+  'borderStyle',
+  'cornerRadius',
+] as const;
+
+interface ElementWithBackground extends CanvasElement {
+  backgroundColor?: unknown;
+}
+
+function extractElementStyle(element: CanvasElement): ElementStyle {
+  const style: ElementStyle = {};
+  for (const key of STYLE_KEYS) {
+    const value = element[key];
+    if (typeof value !== 'undefined') {
+      (style as Record<string, unknown>)[key] = value;
+    }
+  }
+  const backgroundSource: ElementWithBackground = element;
+  if (typeof backgroundSource.backgroundColor === 'string') {
+    style.backgroundColor = backgroundSource.backgroundColor;
+  }
+  return style;
+}
 
 interface UpdateCommandPayload {
   id: string;
@@ -445,6 +480,7 @@ export const useProjectStore = create<ProjectStore>((set, get) => ({
   dirty: false,
   currentProject: null,
   clipboard: null,
+  copiedStyle: null,
 
   setProject: project => {
     set({
@@ -461,6 +497,7 @@ export const useProjectStore = create<ProjectStore>((set, get) => ({
       history: { undoStack: [], redoStack: [] },
       dirty: false,
       clipboard: null,
+      copiedStyle: null,
     });
   },
 
@@ -1214,6 +1251,33 @@ export const useProjectStore = create<ProjectStore>((set, get) => ({
     });
   },
 
+  copyStyle: () => {
+    const state = get();
+    if (state.selectedIds.length !== 1) {
+      return;
+    }
+    const element = state.getSelectedElement();
+    if (!element) {
+      return;
+    }
+    set({ copiedStyle: extractElementStyle(element) });
+  },
+
+  pasteStyle: () => {
+    const state = get();
+    const copiedStyle = state.copiedStyle;
+    if (!copiedStyle) {
+      return;
+    }
+    const selected = state.getSelectedElements();
+    if (selected.length === 0) {
+      return;
+    }
+    state.updateElements(
+      selected.map(element => ({ id: element.id, patch: copiedStyle })),
+    );
+  },
+
   getSelectedElements: () => {
     const state = get();
     const selectedSet = new Set(state.selectedIds);
@@ -1248,6 +1312,7 @@ export const useProjectStore = create<ProjectStore>((set, get) => ({
       currentProject: project,
       dirty: false,
       clipboard: null,
+      copiedStyle: null,
     });
     projectRepository.setCurrentProject(project);
   },

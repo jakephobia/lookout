@@ -9,6 +9,7 @@
  */
 
 import { useId, useState, type CSSProperties, type ReactNode } from 'react';
+import { Icon } from './ui';
 
 export interface InspectorSectionProps {
   /** Titolo della sezione, usato come nome accessibile del toggle. */
@@ -71,7 +72,7 @@ export function InspectorSection({
         >
           <span id={titleId}>{title}</span>
           <span aria-hidden="true" style={chevronStyle}>
-            {open ? '▾' : '▸'}
+            <Icon name={open ? 'chevron-down' : 'chevron-right'} size={14} />
           </span>
         </button>
       </h3>

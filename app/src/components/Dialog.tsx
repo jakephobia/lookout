@@ -11,6 +11,7 @@
  */
 
 import { useEffect, useRef, type ReactNode } from 'react';
+import { Icon } from './ui';
 
 interface DialogProps {
   open: boolean;
@@ -102,7 +103,7 @@ export function Dialog({ open, onClose, title, children }: DialogProps) {
           onClick={onClose}
           aria-label="Chiudi dialog"
         >
-          ✕
+          <Icon name="close" size={18} />
         </button>
         {children}
       </div>

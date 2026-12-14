@@ -107,6 +107,63 @@ describe('undo/redo — profondità 100 operazioni', () => {
     expect(store.getState().history.redoStack).toHaveLength(0);
   });
 
+  it('pasteStyle su più elementi produce un solo comando di undo', () => {
+    const store = useProjectStore;
+    store.getState().setProject({
+      elements: [
+        makeElement('source', {
+          fontFamily: 'Georgia',
+          fontSize: 26,
+          fill: '#ff0000',
+        }),
+        makeElement('target-a'),
+        makeElement('target-b'),
+      ],
+      page: {
+        width: 600,
+        height: 900,
+        backgroundColor: '#ffffff',
+        gridSize: 10,
+        safeOutlook: false,
+      },
+    });
+
+    store.getState().selectElement('source');
+    store.getState().copyStyle();
+    store.getState().selectMulti(['target-a', 'target-b']);
+    store.getState().pasteStyle();
+
+    expect(store.getState().history.undoStack).toHaveLength(1);
+    expect(
+      store.getState().elements.find(element => element.id === 'target-a')
+        ?.fontFamily,
+    ).toBe('Georgia');
+    expect(
+      store.getState().elements.find(element => element.id === 'target-b')
+        ?.fontFamily,
+    ).toBe('Georgia');
+
+    store.getState().undo();
+    expect(
+      store.getState().elements.find(element => element.id === 'target-a')
+        ?.fontFamily,
+    ).toBe('Arial');
+    expect(
+      store.getState().elements.find(element => element.id === 'target-b')
+        ?.fontFamily,
+    ).toBe('Arial');
+
+    store.getState().redo();
+    expect(
+      store.getState().elements.find(element => element.id === 'target-a')
+        ?.fontFamily,
+    ).toBe('Georgia');
+    expect(
+      store.getState().elements.find(element => element.id === 'target-b')
+        ?.fontFamily,
+    ).toBe('Georgia');
+  });
+
   it('mixed add/update/delete mantiene consistenza dopo 100 operazioni', () => {
     const store = useProjectStore;
 

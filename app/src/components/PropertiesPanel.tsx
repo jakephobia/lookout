@@ -43,6 +43,7 @@ import { InspectorSection } from './InspectorSection';
 import { OutlookBadge, type OutlookStatus } from './OutlookBadge';
 import {
   Button,
+  Icon,
   Input,
   SegmentedControl,
   Select,
@@ -191,6 +192,20 @@ const SLIDER_HEADER_STYLE: CSSProperties = {
   display: 'flex',
   alignItems: 'center',
   justifyContent: 'space-between',
+  gap: 'var(--space-2)',
+};
+
+const FORMAT_PAINTER_ICON_SIZE = 16;
+
+const FORMAT_PAINTER_STYLE: CSSProperties = {
+  display: 'flex',
+  flexDirection: 'column',
+  gap: 'var(--space-1)',
+};
+
+const FORMAT_PAINTER_ACTIONS_STYLE: CSSProperties = {
+  display: 'flex',
+  flexWrap: 'wrap',
   gap: 'var(--space-2)',
 };
 
@@ -735,6 +750,68 @@ function PropertyContentRow({
   );
 }
 
+interface FormatPainterProps {
+  canCopy: boolean;
+  canPaste: boolean;
+  hasCopiedStyle: boolean;
+  onCopy: () => void;
+  onPaste: () => void;
+}
+
+function FormatPainter({
+  canCopy,
+  canPaste,
+  hasCopiedStyle,
+  onCopy,
+  onPaste,
+}: FormatPainterProps) {
+  return (
+    <div style={FORMAT_PAINTER_STYLE}>
+      <div
+        role="group"
+        aria-label="Copia e incolla stile"
+        style={FORMAT_PAINTER_ACTIONS_STYLE}
+      >
+        <Button
+          variant="secondary"
+          size="sm"
+          onClick={onCopy}
+          disabled={!canCopy}
+          aria-label="Copia stile"
+          title={
+            canCopy
+              ? "Copia lo stile dell'elemento selezionato"
+              : 'Seleziona un solo elemento per copiare lo stile'
+          }
+        >
+          <Icon name="copy" size={FORMAT_PAINTER_ICON_SIZE} />
+          Copia stile
+        </Button>
+        <Button
+          variant="secondary"
+          size="sm"
+          onClick={onPaste}
+          disabled={!canPaste}
+          aria-label="Incolla stile"
+          title={
+            canPaste
+              ? 'Applica lo stile copiato agli elementi selezionati'
+              : 'Copia prima uno stile e seleziona un elemento'
+          }
+        >
+          <Icon name="corner-down-right" size={FORMAT_PAINTER_ICON_SIZE} />
+          Incolla stile
+        </Button>
+      </div>
+      {hasCopiedStyle && (
+        <p role="status" style={NOTE_STYLE}>
+          Stile copiato: seleziona uno o più elementi e premi Incolla stile.
+        </p>
+      )}
+    </div>
+  );
+}
+
 // La complessità deriva dai rami delle 4 schede e dai controlli di contenuto;
 // il componente resta una vista dichiarativa sullo store.
 // eslint-disable-next-line complexity
@@ -745,6 +822,11 @@ export function PropertiesPanel({ element }: PropertiesPanelProps) {
     addChildToContainer,
     getElementDepth,
     selectElement,
+    copyStyle,
+    pasteStyle,
+    copiedStyle,
+    selectedIds,
+    elements,
   } = useProjectStore();
   const [activeTab, setActiveTab] = useState<TabId>('design');
   const [nestingFeedback, setNestingFeedback] = useState<{
@@ -753,6 +835,17 @@ export function PropertiesPanel({ element }: PropertiesPanelProps) {
   } | null>(null);
   const byTab = useMemo(() => mappingByTab(), []);
   const depth = element ? getElementDepth(element.id) : 0;
+  const hasUnlockedSelection = useMemo(() => {
+    if (selectedIds.length === 0) {
+      return false;
+    }
+    const selectedSet = new Set(selectedIds);
+    return elements.some(
+      candidate => selectedSet.has(candidate.id) && !candidate.locked,
+    );
+  }, [selectedIds, elements]);
+  const canCopy = selectedIds.length === 1 && element !== null;
+  const canPaste = copiedStyle !== null && hasUnlockedSelection;
 
   const applicableMappings = useMemo(() => {
     if (!element) {
@@ -850,6 +943,15 @@ export function PropertiesPanel({ element }: PropertiesPanelProps) {
   if (!element) {
     return (
       <aside aria-label="Pannello Proprietà" style={PANEL_ROOT_STYLE}>
+        {selectedIds.length > 0 && (
+          <FormatPainter
+            canCopy={false}
+            canPaste={canPaste}
+            hasCopiedStyle={copiedStyle !== null}
+            onCopy={copyStyle}
+            onPaste={pasteStyle}
+          />
+        )}
         <p style={EMPTY_MESSAGE_STYLE}>
           Seleziona un elemento per modificarne le proprietà
         </p>
@@ -913,6 +1015,14 @@ export function PropertiesPanel({ element }: PropertiesPanelProps) {
       <div style={{ display: 'flex', alignItems: 'center' }}>
         <span style={TYPE_PILL_STYLE}>{ELEMENT_TYPE_LABELS[element.type]}</span>
       </div>
+
+      <FormatPainter
+        canCopy={canCopy}
+        canPaste={canPaste}
+        hasCopiedStyle={copiedStyle !== null}
+        onCopy={copyStyle}
+        onPaste={pasteStyle}
+      />
 
       <SegmentedControl
         value={activeTab}

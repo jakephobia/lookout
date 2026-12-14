@@ -46,6 +46,7 @@ import {
   type Rect,
   type SaturationValue,
 } from '../utils/color';
+import { Icon } from './ui';
 import '../styles/color-picker.css';
 
 export interface ColorPickerProps {
@@ -851,7 +852,7 @@ function TriggerButton({
           <span className="lookout-color-picker-hex">{hexLabel}</span>
         )}
         <span aria-hidden="true" className="lookout-color-picker-chevron">
-          ▾
+          <Icon name="chevron-down" size={14} />
         </span>
       </button>
     </>
@@ -1053,7 +1054,7 @@ export function ColorPicker(props: ColorPickerProps): JSX.Element {
               onClick={() => closePopover(true)}
               className="lookout-color-picker-close"
             >
-              <span aria-hidden="true">×</span>
+              <Icon name="close" size={16} />
             </button>
           </div>
 

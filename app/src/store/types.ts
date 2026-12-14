@@ -71,6 +71,28 @@ export interface CanvasElement {
   label: string;
 }
 
+/** Stile trasferibile con il format painter: solo tipografia, colori e bordi. */
+export type ElementStyle = Partial<
+  Pick<
+    CanvasElement,
+    | 'fontFamily'
+    | 'fontSize'
+    | 'fontWeight'
+    | 'textAlign'
+    | 'lineHeight'
+    | 'letterSpacing'
+    | 'fill'
+    | 'color'
+    | 'stroke'
+    | 'strokeWidth'
+    | 'borderStyle'
+    | 'cornerRadius'
+  >
+> & {
+  /** Sfondo elemento quando presente nel modello. */
+  backgroundColor?: string;
+};
+
 export interface History {
   undoStack: Command[];
   redoStack: Command[];
@@ -102,6 +124,8 @@ export interface ProjectState {
   currentProject: Project | null;
   /** Buffer interno per copy/cut/paste (deep clone con nuovi ID, mai salvato negli elementi). */
   clipboard: { elements: CanvasElement[] } | null;
+  /** Stile copiato dal format painter (solo tipografia, colori e bordi). */
+  copiedStyle: ElementStyle | null;
 }
 
 export interface ProjectActions {
@@ -155,6 +179,10 @@ export interface ProjectActions {
   cutElements: () => void;
   /** Incolla gli elementi dal buffer con nuovi ID, offset e gerarchia preservata. */
   pasteElements: () => void;
+  /** Copia lo stile dell'unico elemento selezionato (solo tipografia, colori, bordi). */
+  copyStyle: () => void;
+  /** Incolla lo stile copiato su tutti gli elementi selezionati con un solo undo. */
+  pasteStyle: () => void;
   getSelectedElements: () => CanvasElement[];
   getSelectedElement: () => CanvasElement | null;
   /** Carica metadati e dati di un progetto nello store, resetta history e dirty. */

@@ -531,6 +531,221 @@ describe('useProjectStore', () => {
     expect(store.getState().elements.map(el => el.x)).toEqual([0, 0]);
   });
 
+  it('copyStyle copia solo tipografia, colori e bordi e pasteStyle li applica a più elementi', () => {
+    const store = useProjectStore;
+    const source = makeElement('source', {
+      x: 10,
+      y: 20,
+      width: 300,
+      height: 120,
+      rotation: 15,
+      scaleX: 2,
+      scaleY: 2,
+      visible: false,
+      fontFamily: 'Georgia',
+      fontSize: 24,
+      fontWeight: '700',
+      textAlign: 'center',
+      lineHeight: 1.4,
+      letterSpacing: -1,
+      color: '#112233',
+      fill: '#ff0000',
+      stroke: '#00ff00',
+      strokeWidth: 4,
+      borderStyle: 'dashed',
+      cornerRadius: 12,
+      opacity: 0.4,
+      text: 'Sorgente',
+      content: 'contenuto',
+      label: 'etichetta',
+    });
+    const targetA = makeElement('target-a', {
+      x: 50,
+      y: 60,
+      width: 180,
+      height: 70,
+      text: 'Target A',
+      content: 'contenuto A',
+    });
+    const targetB = makeElement('target-b', {
+      type: 'TEXT',
+      x: 90,
+      y: 140,
+      width: 220,
+      height: 40,
+      text: 'Target B',
+      opacity: 0.8,
+    });
+    store.getState().setProject({
+      elements: [source, targetA, targetB],
+      page: {
+        width: 600,
+        height: 900,
+        backgroundColor: '#ffffff',
+        gridSize: 10,
+        safeOutlook: false,
+      },
+    });
+
+    store.getState().selectElement('source');
+    store.getState().copyStyle();
+    expect(store.getState().copiedStyle).toEqual({
+      fontFamily: 'Georgia',
+      fontSize: 24,
+      fontWeight: '700',
+      textAlign: 'center',
+      lineHeight: 1.4,
+      letterSpacing: -1,
+      color: '#112233',
+      fill: '#ff0000',
+      stroke: '#00ff00',
+      strokeWidth: 4,
+      borderStyle: 'dashed',
+      cornerRadius: 12,
+    });
+
+    store.getState().selectMulti(['target-a', 'target-b']);
+    store.getState().pasteStyle();
+
+    const storedA = store
+      .getState()
+      .elements.find(element => element.id === 'target-a');
+    const storedB = store
+      .getState()
+      .elements.find(element => element.id === 'target-b');
+    expect(storedA).toMatchObject({
+      x: 50,
+      y: 60,
+      width: 180,
+      height: 70,
+      rotation: 0,
+      scaleX: 1,
+      scaleY: 1,
+      zIndex: 1,
+      text: 'Target A',
+      content: 'contenuto A',
+      locked: false,
+      visible: true,
+      opacity: 1,
+      fontFamily: 'Georgia',
+      fontSize: 24,
+      fontWeight: '700',
+      textAlign: 'center',
+      lineHeight: 1.4,
+      letterSpacing: -1,
+      color: '#112233',
+      fill: '#ff0000',
+      stroke: '#00ff00',
+      strokeWidth: 4,
+      borderStyle: 'dashed',
+      cornerRadius: 12,
+    });
+    expect(storedB).toMatchObject({
+      x: 90,
+      y: 140,
+      width: 220,
+      height: 40,
+      zIndex: 2,
+      text: 'Target B',
+      opacity: 0.8,
+      fontFamily: 'Georgia',
+      fontSize: 24,
+      fontWeight: '700',
+      textAlign: 'center',
+      lineHeight: 1.4,
+      letterSpacing: -1,
+      color: '#112233',
+      fill: '#ff0000',
+      stroke: '#00ff00',
+      strokeWidth: 4,
+      borderStyle: 'dashed',
+      cornerRadius: 12,
+    });
+  });
+
+  it('copyStyle richiede una sola selezione e pasteStyle salta gli elementi bloccati', () => {
+    const store = useProjectStore;
+    store.getState().setProject({
+      elements: [
+        makeElement('a', { fontFamily: 'Georgia', fontSize: 22 }),
+        makeElement('b', { locked: true }),
+        makeElement('c'),
+      ],
+      page: {
+        width: 600,
+        height: 900,
+        backgroundColor: '#ffffff',
+        gridSize: 10,
+        safeOutlook: false,
+      },
+    });
+
+    store.getState().selectMulti(['a', 'b']);
+    store.getState().copyStyle();
+    expect(store.getState().copiedStyle).toBeNull();
+
+    store.getState().selectElement('a');
+    store.getState().copyStyle();
+    expect(store.getState().copiedStyle).toEqual({
+      fontFamily: 'Georgia',
+      fontSize: 22,
+      textAlign: 'left',
+      fill: '#ffffff',
+      color: '#1e293b',
+      stroke: '#cbd5e1',
+      strokeWidth: 1,
+      cornerRadius: 0,
+    });
+
+    store.getState().selectMulti(['b', 'c']);
+    store.getState().pasteStyle();
+    const storedB = store
+      .getState()
+      .elements.find(element => element.id === 'b');
+    const storedC = store
+      .getState()
+      .elements.find(element => element.id === 'c');
+    expect(storedB?.fontFamily).toBe('Arial');
+    expect(storedC?.fontFamily).toBe('Georgia');
+    expect(storedC?.fontSize).toBe(22);
+  });
+
+  it('copyStyle e pasteStyle trasferiscono backgroundColor quando presente', () => {
+    const store = useProjectStore;
+    type ElementWithBackground = CanvasElement & { backgroundColor?: string };
+    const source: ElementWithBackground = {
+      ...makeElement('source'),
+      backgroundColor: '#fefefe',
+    };
+    const target: ElementWithBackground = {
+      ...makeElement('target'),
+      backgroundColor: '#000000',
+    };
+    store.getState().setProject({
+      elements: [source, target],
+      page: {
+        width: 600,
+        height: 900,
+        backgroundColor: '#ffffff',
+        gridSize: 10,
+        safeOutlook: false,
+      },
+    });
+
+    store.getState().selectElement('source');
+    store.getState().copyStyle();
+    expect(store.getState().copiedStyle?.backgroundColor).toBe('#fefefe');
+
+    store.getState().selectElement('target');
+    store.getState().pasteStyle();
+    const storedTarget = store
+      .getState()
+      .elements.find(
+        element => element.id === 'target',
+      ) as ElementWithBackground;
+    expect(storedTarget.backgroundColor).toBe('#fefefe');
+  });
+
   it('normalizes zIndex on undo/redo of add and duplicate', () => {
     const store = useProjectStore;
     store.getState().addElement(makeElement('a'));

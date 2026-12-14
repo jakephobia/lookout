@@ -5,9 +5,10 @@ import {
 } from '../store/elementFactory';
 
 describe('Toolbox categories', () => {
-  it('returns all 11 categories', () => {
+  it('returns all 12 categories', () => {
     const categories = toolboxCategories();
-    expect(categories).toHaveLength(11);
+    expect(categories).toHaveLength(12);
+    expect(categories).toContain('Blocchi');
     expect(categories).toContain('Testo');
     expect(categories).toContain('Forme');
     expect(categories).toContain('Poligoni');
@@ -23,6 +24,28 @@ describe('Toolbox categories', () => {
 });
 
 describe('Toolbox items', () => {
+  it('returns the 4 Outlook blocks for Blocchi category', () => {
+    const items = toolboxItemsByCategory('Blocchi');
+    expect(items).toHaveLength(4);
+    expect(items.map(item => item.label)).toEqual([
+      'Intestazione',
+      'Apertura',
+      'Due colonne',
+      'Piè di pagina',
+    ]);
+    expect(items.map(item => item.id)).toEqual([
+      'block-header',
+      'block-hero',
+      'block-two-columns',
+      'block-footer',
+    ]);
+    items.forEach(item => {
+      expect(item.category).toBe('Blocchi');
+      expect(item.type).toBe('CONTAINER');
+      expect(item.block).toBeDefined();
+    });
+  });
+
   it('returns items for Testo category', () => {
     const items = toolboxItemsByCategory('Testo');
     expect(items).toHaveLength(3);
@@ -163,12 +186,12 @@ describe('Toolbox items', () => {
 });
 
 describe('Toolbox item count', () => {
-  it('has 38 total items across all categories', () => {
+  it('has 42 total items across all categories', () => {
     const categories = toolboxCategories();
     let total = 0;
     for (const category of categories) {
       total += toolboxItemsByCategory(category).length;
     }
-    expect(total).toBe(38);
+    expect(total).toBe(42);
   });
 });

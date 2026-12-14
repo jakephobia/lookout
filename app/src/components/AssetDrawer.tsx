@@ -26,6 +26,7 @@ import type { AssetRepository } from '../storage/assetRepository';
 import { ProjectRepository } from '../storage/projectRepository';
 import { localStorageFallback } from '../storage/localStorageFallback';
 import { AssetUploader } from './AssetUploader';
+import { Icon } from './ui';
 
 const MAX_ASSET_BYTES = 20 * 1024 * 1024;
 const ACCEPTED_IMAGE_TYPES =
@@ -244,7 +245,7 @@ function AssetTile({
       aria-hidden="true"
       style={{ fontSize: 'var(--text-lg)', color: tokens.muted }}
     >
-      🖼️
+      <Icon name="image" size={20} />
     </span>
   );
 
@@ -301,7 +302,7 @@ function AssetTile({
           opacity: deleting ? 0.5 : 1,
         }}
       >
-        <span aria-hidden="true">×</span>
+        <Icon name="close" size={14} />
       </button>
       <span
         title={item.name}
@@ -694,7 +695,7 @@ export function AssetDrawer({
               cursor: 'pointer',
             }}
           >
-            <span aria-hidden="true">✕</span>
+            <Icon name="close" size={18} />
           </button>
         </header>
 

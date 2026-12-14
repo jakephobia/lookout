@@ -41,6 +41,7 @@ import { PropertiesPanel } from './components/PropertiesPanel';
 import { ExportPanel } from './components/ExportPanel';
 import { PageSettingsPanel } from './components/PageSettingsPanel';
 import { Topbar } from './components/Topbar';
+import { Icon, IconButton } from './components/ui';
 import { ZoomGridPill } from './components/ZoomGridPill';
 import { useElementDrag } from './hooks/useElementDrag';
 import { DesignTokensProvider } from './design/useDesignTokens';
@@ -191,48 +192,16 @@ interface DrawerToggleProps {
 }
 
 function DrawerIcon({ kind }: { kind: 'toolbox' | 'pages' }) {
-  if (kind === 'toolbox') {
-    return (
-      <svg
-        className="lookout-rail-icon"
-        viewBox="0 0 20 20"
-        aria-hidden="true"
-        focusable="false"
-      >
-        <rect x="3" y="3" width="6" height="6" rx="1" />
-        <rect x="11" y="3" width="6" height="6" rx="1" />
-        <rect x="3" y="11" width="6" height="6" rx="1" />
-        <rect x="11" y="11" width="6" height="6" rx="1" />
-      </svg>
-    );
-  }
   return (
-    <svg
+    <Icon
+      name={kind === 'toolbox' ? 'grid' : 'group'}
       className="lookout-rail-icon"
-      viewBox="0 0 20 20"
-      aria-hidden="true"
-      focusable="false"
-    >
-      <path d="M10 2.5 17 6l-7 3.5L3 6l7-3.5Z" />
-      <path d="m3 10 7 3.5L17 10" />
-      <path d="m3 14 7 3.5L17 14" />
-    </svg>
+    />
   );
 }
 
 function AssetIcon() {
-  return (
-    <svg
-      className="lookout-rail-icon"
-      viewBox="0 0 20 20"
-      aria-hidden="true"
-      focusable="false"
-    >
-      <rect x="3" y="4" width="14" height="12" rx="2" />
-      <circle cx="7.5" cy="8" r="1.5" />
-      <path d="m4 14 3.5-3.5L11 14l2.5-2.5L17 15" />
-    </svg>
-  );
+  return <Icon name="image" className="lookout-rail-icon" />;
 }
 
 const DRAWER_LABELS: Record<
@@ -282,7 +251,15 @@ function DrawerToggle({
       aria-label={isOpen ? label.open : label.closed}
     >
       <DrawerIcon kind={kind} />
-      {isOpen ? label.open : label.closed}
+      {rail ? (
+        <span className="lookout-rail-label">
+          {isOpen ? label.open : label.closed}
+        </span>
+      ) : isOpen ? (
+        label.open
+      ) : (
+        label.closed
+      )}
     </button>
   );
 }
@@ -292,6 +269,7 @@ interface DrawerPanelProps {
   closeDrawer: () => void;
   drawerTriggerRef: React.RefObject<HTMLElement | null>;
   selectedElement: CanvasElement | null;
+  hasSelection: boolean;
   handleToolboxAdd: (item: ToolboxItem) => void;
   onOpenPageSettings: () => void;
   side?: boolean;
@@ -302,6 +280,7 @@ function DrawerPanel({
   closeDrawer,
   drawerTriggerRef,
   selectedElement,
+  hasSelection,
   handleToolboxAdd,
   onOpenPageSettings,
   side = false,
@@ -315,7 +294,7 @@ function DrawerPanel({
   // Hook sempre invocato (regole dei hook): attivo solo in modalità overlay.
   useDrawerFocus(drawerRef, !side && drawer !== null, restoreDrawerFocus);
 
-  const inspectorContent = selectedElement ? (
+  const inspectorContent = hasSelection ? (
     <PropertiesPanel element={selectedElement} />
   ) : (
     <aside aria-label="Pannello Proprieta" style={EMPTY_INSPECTOR_STYLE}>
@@ -335,14 +314,12 @@ function DrawerPanel({
           <h2 className="lookout-drawer-title">
             {DRAWER_LABELS[drawer!].title}
           </h2>
-          <button
-            type="button"
-            className="lookout-control lookout-dialog-close"
+          <IconButton
+            icon="close"
+            label="Chiudi pannello"
+            className="lookout-dialog-close"
             onClick={closeDrawer}
-            aria-label="Chiudi pannello"
-          >
-            ✕
-          </button>
+          />
         </div>
         {drawer === 'toolbox' ? (
           <Toolbox onAdd={handleToolboxAdd} />
@@ -372,14 +349,12 @@ function DrawerPanel({
     >
       <div className="lookout-drawer-header">
         <h2 className="lookout-drawer-title">{label.title}</h2>
-        <button
-          type="button"
-          className="lookout-control lookout-dialog-close"
+        <IconButton
+          icon="close"
+          label="Chiudi pannello"
+          className="lookout-dialog-close"
           onClick={closeDrawer}
-          aria-label="Chiudi pannello"
-        >
-          ✕
-        </button>
+        />
       </div>
       {drawer === 'toolbox' ? (
         <Toolbox onAdd={handleToolboxAdd} />
@@ -433,6 +408,7 @@ const App: React.FC = () => {
 
   const currentProject = useProjectStore(state => state.currentProject);
   const elements = useProjectStore(state => state.elements);
+  const selectedIds = useProjectStore(state => state.selectedIds);
 
   const { handleDragOver, handleDrop } = useElementDrag();
 
@@ -766,6 +742,7 @@ const App: React.FC = () => {
   );
 
   const selectedElement = getSelectedElement();
+  const hasSelection = selectedIds.length > 0;
 
   // 2.7 — Breakpoint reattivi
   const narrow = useMatchMedia('(max-width: 1023px)');
@@ -877,6 +854,18 @@ const App: React.FC = () => {
     useProjectStore.getState().redo();
   }, []);
 
+  const handleToggleGrid = useCallback(() => {
+    useProjectStore.getState().toggleGrid();
+  }, []);
+
+  const handleToggleSnap = useCallback(() => {
+    useProjectStore.getState().toggleSnap();
+  }, []);
+
+  const handleResetZoom = useCallback(() => {
+    useProjectStore.getState().setZoom(1);
+  }, []);
+
   const handleOpenPageSettings = useCallback(() => {
     setPageSettingsOpen(true);
   }, []);
@@ -938,6 +927,12 @@ const App: React.FC = () => {
             onPreview={handlePreview}
             onOpenPageSettings={handleOpenPageSettings}
             onExport={handleTopbarExport}
+            gridVisible={view.grid}
+            snapEnabled={view.snapEnabled}
+            zoom={view.zoom}
+            onToggleGrid={handleToggleGrid}
+            onToggleSnap={handleToggleSnap}
+            onResetZoom={handleResetZoom}
             onDownloadProject={handleDownloadProject}
           />
 
@@ -977,7 +972,7 @@ const App: React.FC = () => {
                       onClick={handleToggleAssets}
                     >
                       <AssetIcon />
-                      Asset
+                      <span className="lookout-rail-label">Asset</span>
                     </button>
                   </aside>
 
@@ -988,6 +983,7 @@ const App: React.FC = () => {
                       closeDrawer={closeDrawer}
                       drawerTriggerRef={drawerTriggerRef}
                       selectedElement={selectedElement}
+                      hasSelection={hasSelection}
                       handleToolboxAdd={handleToolboxAdd}
                       onOpenPageSettings={handleOpenPageSettings}
                       side
@@ -1050,6 +1046,7 @@ const App: React.FC = () => {
                   closeDrawer={closeDrawer}
                   drawerTriggerRef={drawerTriggerRef}
                   selectedElement={selectedElement}
+                  hasSelection={hasSelection}
                   handleToolboxAdd={handleToolboxAdd}
                   onOpenPageSettings={handleOpenPageSettings}
                 />

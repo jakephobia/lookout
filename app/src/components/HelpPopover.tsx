@@ -1,6 +1,6 @@
 /* LOOKOUT — HelpPopover (Fase 3, componente #10).
  *
- * Pulsante flottante "?" in basso a sinistra e popover non modale con
+ * Pulsante flottante di aiuto in basso a sinistra e popover non modale con
  * l'elenco delle scorciatoie da tastiera realmente attive.
  *
  * Fonte di verità: components/ShortcutListener.tsx (Ctrl+Z/Y/D, Canc, G, W, P)
@@ -15,6 +15,7 @@
  */
 
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
+import { Icon } from './ui';
 
 interface ShortcutItem {
   label: string;
@@ -301,7 +302,7 @@ export function HelpPopover() {
                 onClick={close}
                 aria-label="Chiudi scorciatoie"
               >
-                ✕
+                <Icon name="close" size={16} />
               </button>
             </div>
             <div style={gridStyle}>
@@ -336,7 +337,21 @@ export function HelpPopover() {
         title="Scorciatoie da tastiera"
         onClick={() => setOpen(current => !current)}
       >
-        ?
+        <svg
+          width="20"
+          height="20"
+          viewBox="0 0 20 20"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="1.5"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          aria-hidden="true"
+          focusable="false"
+        >
+          <path d="M7.5 7.2a2.5 2.5 0 1 1 4.1 1.9c-.9.7-1.6 1.2-1.6 2.6" />
+          <path d="M10 15.2h.01" />
+        </svg>
       </button>
     </div>
   );

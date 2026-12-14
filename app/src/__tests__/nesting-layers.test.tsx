@@ -414,15 +414,13 @@ describe('LayersPanel', () => {
   }
 
   function rowHead(item: Element): string {
-    const labelSpan = item.querySelector('span');
+    const labelSpan = item.querySelector('[data-layer-label]');
     return labelSpan?.textContent ?? '';
   }
 
   function itemWithText(container: HTMLElement, label: string) {
-    const escaped = label.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-    const pattern = new RegExp(`^#\\d+ ${escaped}$`);
     return Array.from(container.querySelectorAll('[role="treeitem"]')).find(
-      item => pattern.test(rowHead(item)),
+      item => rowHead(item) === label,
     );
   }
 
@@ -472,15 +470,15 @@ describe('LayersPanel', () => {
 
     const containerItem = itemWithText(
       container,
-      "CONTAINER · 'Contenitore A'",
+      'Contenitore · Contenitore A',
     );
     expect(containerItem?.getAttribute('aria-level')).toBe('1');
 
-    const childItem = itemWithText(container, "SHAPE · 'Figlio A'");
+    const childItem = itemWithText(container, 'Forma · Figlio A');
     expect(childItem?.getAttribute('aria-level')).toBe('2');
     expect(childItem?.textContent).toContain('Contenitore A');
 
-    const rootItem = itemWithText(container, "SHAPE · 'Radice'");
+    const rootItem = itemWithText(container, 'Forma · Radice');
     expect(rootItem?.getAttribute('aria-level')).toBe('1');
     unmount();
   });
@@ -494,7 +492,7 @@ describe('LayersPanel', () => {
     });
 
     const { container, unmount } = renderPanel();
-    const childItem = itemWithText(container, 'SHAPE · chil')!;
+    const childItem = itemWithText(container, 'Forma · chil')!;
     const select = childItem.querySelector('select')!;
     expect(select.value).toBe('container-1');
 
@@ -509,7 +507,7 @@ describe('LayersPanel', () => {
     ).toBeUndefined();
     // Dopo il detach l'elemento torna al livello 1 dell'albero
     expect(
-      itemWithText(container, 'SHAPE · chil')?.getAttribute('aria-level'),
+      itemWithText(container, 'Forma · chil')?.getAttribute('aria-level'),
     ).toBe('1');
     unmount();
   });
@@ -523,7 +521,7 @@ describe('LayersPanel', () => {
     });
 
     const { container, unmount } = renderPanel();
-    const rootItem = itemWithText(container, 'SHAPE · root')!;
+    const rootItem = itemWithText(container, 'Forma · root')!;
     const select = rootItem.querySelector('select')!;
     expect(select.value).toBe('');
 
@@ -557,7 +555,7 @@ describe('LayersPanel', () => {
     });
 
     const { container, unmount } = renderPanel();
-    const childItem = itemWithText(container, 'CONTAINER · chil')!;
+    const childItem = itemWithText(container, 'Contenitore · chil')!;
     const select = childItem.querySelector('select')!;
     const values = Array.from(select.querySelectorAll('option')).map(
       option => option.value,
@@ -577,7 +575,7 @@ describe('LayersPanel', () => {
     });
 
     const { container, unmount } = renderPanel();
-    const item = itemWithText(container, 'SHAPE · el-1')!;
+    const item = itemWithText(container, 'Forma · el-1')!;
 
     const hideButton = item.querySelector<HTMLElement>(
       '[aria-label="Nascondi elemento"]',
