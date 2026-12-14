@@ -2,7 +2,7 @@
 
 > Documento unico di orchestrazione per il refactoring dell'editor LOOKOUT.
 > Riscritto il 2026-12-14 con roadmap di implementazione a 10 step pensata per massimizzare la parallelizzazione agentica. Sostituisce `DOCS/REFACTOR-MASTER.md` (rimosso) e, per la parte editor UI, `DOCS/PIANO-RIFATTURA-UI.md` (resta come storico).
-> Stato esecuzione: **Step 1–5 completati** (`0edf3dd`, `c9dee31`, `8469116`, `26a5f9d`; Fase 1 pushata in `80c7910`). **Step 6 in corso** in parallelo: W12 (autosave/versioni) e W14 (pre-flight/guardrail). Poi Step 7 (W15+W18+W19), Step 8 QA finale + push, Step 9 verifica, Step 10 rilascio. Test minimali negli step (D25), suite completa solo allo Step 8.
+> Stato esecuzione: **Step 1–6 completati** (`0edf3dd`, `c9dee31`, `8469116`, `26a5f9d`, `11c9bb8`; Fase 1 pushata in `80c7910`). **In pausa su richiesta utente prima dello Step 7** (W15+W18+W19 in parallelo), poi Step 8 QA finale + push, Step 9 verifica, Step 10 rilascio. Test minimali negli step (D25), suite completa solo allo Step 8.
 
 ---
 
@@ -19,7 +19,7 @@
 | Node/npm | Ambiente locale attuale: Node v22.23.5 / npm 10.9.4 (baseline originale: v26.12.1 / 11.20.0) |
 | Debito noto | `app/package-lock.json` disallineato: **risolto** nel commit `57d4df8` |
 | Fasi | Fase 1 = 9 richieste + 6 aggiunte seconda tornata (W1–W6, W20); Fase 2 = 15 proposte accettate (W7–W19) |
-| Roadmap | **10 step** paralleli (Step 1–5 fatti, Fase 1 pushata; Step 6 in corso) |
+| Roadmap | **10 step** paralleli (Step 1–6 fatti, Fase 1 pushata; pausa prima dello Step 7) |
 | Orchestrazione | Agenti sugli **stessi modelli del CTO** (scelti in CTO, nessun override Muse); revisione e gate all'orchestratore |
 
 ---
@@ -127,6 +127,12 @@ Rendere l'editor più rapido, coerente e adatto a chi non è tecnico, con un out
 - D24: rail 10px, drawer 360px, scrollbar con gutter, controlli livello dentro il box.
 - Controlli D25: typecheck, lint, tokens, policy verdi; test mirati dei workstream verdi; committato.
 - Step 6 avviato: W12 + W14 in parallelo.
+
+**Stato Step 6 (completato — commit `11c9bb8`):**
+- W12: indicatore "Salvato alle HH:MM" in Topbar, ultime 10 versioni per progetto in IndexedDB (schema v3, store `projectVersions`, fallback localStorage), ripristino con conferma e salvataggio dello stato corrente prima del ripristino, pulizia automatica, migrazione v2→v3 transazionale testata senza perdita dati.
+- W14: pre-flight (`utils/preflight.ts`) su alt mancanti, link vuoti/#, contrasto, immagini pesanti, dimensione HTML; blocco solo con safeOutlook + errori; "Vai al problema"; fallback colore su gradiente; opzione "Forza tema chiaro nell'email" default ON con meta color-scheme, classe `lk-force-light`, fallback `[data-ogsc]`/Gmail; matrice client in `DOCS/preflight-guardrail.md`.
+- Controlli D25: typecheck, lint, tokens, policy verdi; test mirati storage/versioni/preflight/export/page-settings/state-contract/App-shell verdi; golden export aggiornati intenzionalmente. Committato.
+- Pausa utente prima dello Step 7 (W15 + W18 + W19).
 
 ---
 
@@ -259,7 +265,7 @@ Ogni brief di workstream include queste regole; non vanno ripetute diversamente.
 | **3** | Fase 1 QA | Orchestratore (revisione deepseek-flash) + fix mirati con agente | Step 1–2 | Tutti i test/snapshot | **FATTO** — gate verdi, review diff, **push `master`** (`80c7910`); Fase 1 chiusa |
 | **4** | Fase 2 | **W7** Icone + design system · **W11** Onboarding + checklist · **W16** Font fallback (anticipato, 3) | Step 3 | W7: componenti/DS/`ui.css`; W11: `App.tsx` + `Onboarding.tsx` + storage checklist; W16: `compiler/cssRules.ts` + golden; nessun overlap | **FATTO** — gate verdi (42 file, 514 test), commit `8469116` |
 | **5** | Fase 2 | **W9** Topbar/tema chiaro · **W8** Livelli · **W10** Format painter · **W13** Export pack · **W17** Blocchi Outlook-safe · **W21** Pulizia emoji-icona · **D24** pannello laterale (7) | Step 4 (W7, W11, W16) | File disgiunti; W9 unico proprietario di `App.tsx`/`Topbar`/`main.css`/`design-tokens.css`; W17 crea test nuovi, non tocca i golden W16; W21 solo componenti residui | **FATTO** — controlli minimi verdi, commit `26a5f9d` |
-| **6** | Fase 2 | **W12** Autosave/versioni · **W14** Pre-flight/guardrail (2) | Step 5 (W9, W13) e Step 4 (W7, W11) | W12: storage/`App.tsx`/`Topbar`; W14: export/`preflight`/`htmlBuilder`/`PageSettingsPanel`; disgiunti | gate → commit `feat: versioni progetto, pre-flight e guardrail export` |
+| **6** | Fase 2 | **W12** Autosave/versioni · **W14** Pre-flight/guardrail (2) | Step 5 (W9, W13) e Step 4 (W7, W11) | W12: storage/`App.tsx`/`Topbar`; W14: export/`preflight`/`htmlBuilder`/`PageSettingsPanel`; disgiunti | **FATTO** — controlli D25 verdi, commit `11c9bb8` |
 | **7** | Fase 2 | **W15** Gestione progetti · **W18** Simulatore Outlook · **W19** Budget Gmail (3) | Step 6 (W12, W14) | W15: storage/`App.tsx`; W18: `ExportPreviewModal`; W19: `preflight`/`ExportPanel`/asset; W19 non tocca `storage/types.ts` (peso da `blob.size`) | gate → commit `feat: gestione progetti, simulatore Outlook e budget Gmail` |
 | **8** | Fase 2 QA | Orchestratore + fix mirati con agenti | Step 4–7 | Tutti i test/snapshot | Suite completa (2× se ci sono fix), review diff, gate Sezione 9, commit fix, **push `master`** |
 | **9** | Verifica finale | Team UI/QA (Playwright/visual su :5187, se disponibile) + orchestratore | Step 8 | Solo lettura/test; fix minimi solo se documentati | Checklist Sezione 11, `rtk npm run test:e2e` opzionale su Windows, verifica 1280×720 e 1024 px, esito documentato |
@@ -778,6 +784,7 @@ Accettate il 2026-12-14. Scartate: PR-04, PR-06, PR-07, PR-08, PR-15.
 | 2026-12-14 | Aggiunta D24: rifinitura pannello laterale sinistro (etichette rail più piccole, padding interno, scrollbar senza sovrapposizioni, drawer più largo per i controlli livello) |
 | 2026-12-14 | Aggiunta D25: riduzione test — solo test mirati/necessari durante gli step; suite completa solo a fine fase (Step 8) |
 | 2026-12-14 | Step 5 completato (W9 bis, W8, W10, W13, W17, W21, D24): commit `26a5f9d`; controlli D25 verdi. Step 6 avviato (W12 + W14 in parallelo) |
+| 2026-12-14 | Step 6 completato (W12, W14): commit `11c9bb8`; controlli D25 verdi. Pausa utente prima dello Step 7 |
 | — | Esecuzione fase 1 (in corso: Step 2–3 da eseguire) |
 | — | Esecuzione fase 2 (da avviare: Step 4–10) |
 | — | Pausa utente a fine Fase 1 (dopo Step 3) |
