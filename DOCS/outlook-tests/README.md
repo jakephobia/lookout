@@ -67,3 +67,7 @@ Per ciascun test (01 → 05):
 ### Bonus — Per Arianna (`08-per-arianna`)
 - Email sgargiante di prova: decorazioni colorate (stelle, cerchi, chevron, triangolo, badge, ribbon, freccia), hero overlay viola con "Ciao Arianna!", due box pastello affiancati ("Dolcezza" e "Energia"), divider rosa, frase in corsivo serif, due pulsanti-link e footer con firma.
 - File: `08-per-arianna.html` (anteprima browser) e `08-per-arianna.eml` (da aprire/inviare in Outlook). Oggetto: "Per Arianna — una piccola sorpresa". Il campo To è un indirizzo di esempio: sostituiscilo con l'indirizzo reale di Arianna prima di inviare. I link puntano a `example.com/arianna` (da cambiare se serve).
+
+### Bonus — Per Jess (`09-per-jess`)
+- Email in stile nerd/terminale: sfondo scuro, verde neon/ciano/giallo, font monospace Courier New, hero overlay "CIAO JESS_", finta finestra terminale (`$ whoami`, `$ cat interessi.txt`, `[OK]`), box DEBUG/DEPLOY, forme geometriche neon, riga di codice `if (giornata.noiosa) { jess.fix(); }`, pulsanti "Apri il terminale" e "Esegui il sorriso", footer con exit code 0.
+- File: `09-per-jess.html` (anteprima) e `09-per-jess.eml` (Outlook). Oggetto: "Per Jess — modalità nerd attivata". Sostituire l'indirizzo di esempio `jess@example.com` con quello reale di Jess prima di inviare; i link puntano a `example.com/jess`.
