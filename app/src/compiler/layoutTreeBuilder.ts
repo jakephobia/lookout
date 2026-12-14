@@ -6,6 +6,11 @@ import {
   getParentCycleIds,
   getVisibleElements,
 } from '../utils/elementTree';
+import { resolveAssetUrl } from './assetResolver';
+import {
+  computeOverlayFallbackColor,
+  findOverlayGroups,
+} from './overlayGroups';
 import type { LayoutNode } from './types';
 
 /* eslint-disable no-undefined */
@@ -56,6 +61,50 @@ export function buildLayoutTree(project: Project): LayoutNode[] {
     })
     .sort((a, b) => a.zIndex - b.zIndex);
 
+  /**
+   * Sostituisce immagine + elementi contenuti con un unico nodo composito
+   * (overlay) che occupa il rettangolo dell'immagine e conserva i figli
+   * sovrapposti in ordine di zIndex.
+   */
+  function applyOverlayGroups(nodes: LayoutNode[]): LayoutNode[] {
+    const groups = findOverlayGroups(nodes);
+    if (groups.length === 0) {
+      return nodes;
+    }
+    const groupByImageId = new Map(groups.map(group => [group.image.id, group]));
+    const consumed = new Set<string>();
+    for (const group of groups) {
+      for (const item of group.contained) {
+        consumed.add(item.id);
+      }
+    }
+    const result: LayoutNode[] = [];
+    for (const node of nodes) {
+      if (consumed.has(node.id)) {
+        continue;
+      }
+      const group = groupByImageId.get(node.id);
+      const backgroundSrc = group ? resolveAssetUrl(node.src) : null;
+      if (!group || !backgroundSrc) {
+        result.push(node);
+        continue;
+      }
+      const overlayChildren = [...group.contained].sort(
+        (a, b) => a.zIndex - b.zIndex,
+      );
+      result.push({
+        ...node,
+        children: overlayChildren,
+        overlay: {
+          backgroundSrc,
+          fallbackColor: computeOverlayFallbackColor(overlayChildren),
+          ...(node.alt ? { backgroundAlt: node.alt } : {}),
+        },
+      });
+    }
+    return result;
+  }
+
   function buildNode(element: CanvasElement, depth: number): LayoutNode {
     if (depth >= MAX_NESTING_LEVEL) {
       throw new Error('Layout nesting exceeds the maximum supported depth');
@@ -68,9 +117,8 @@ export function buildLayoutTree(project: Project): LayoutNode[] {
       const directChildren = [...(childrenByParent.get(element.id) ?? [])]
         .filter(child => visibleIdSet.has(child.id))
         .sort((a, b) => a.zIndex - b.zIndex);
-      for (const child of directChildren) {
-        children.push(buildNode(child, depth + 1));
-      }
+      const built = directChildren.map(child => buildNode(child, depth + 1));
+      children.push(...applyOverlayGroups(built));
     }
 
     return {
@@ -93,5 +141,5 @@ export function buildLayoutTree(project: Project): LayoutNode[] {
     };
   }
 
-  return roots.map(root => buildNode(root, 0));
+  return applyOverlayGroups(roots.map(root => buildNode(root, 0)));
 }

@@ -363,7 +363,7 @@ export const OUTLOOK_BLOCK_PRESETS: readonly OutlookBlockPreset[] = [
         type: 'TEXT',
         offsetX: 24,
         offsetY: 20,
-        width: 300,
+        width: 512,
         height: 32,
         defaults: {
           label: 'Titolo intestazione',

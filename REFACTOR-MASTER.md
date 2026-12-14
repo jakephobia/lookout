@@ -928,3 +928,10 @@ Per ogni test l'utente fornirà screenshot da Outlook Desktop (visualizzazione e
   - `triangle`, `pentagon`, `hexagon`, `octagon`, `star-5/6/8`, frecce, `chevron`, `ribbon`, `streamer`, `tag`, `speech`, `callout-rect`, `balloon` → `clip-path: polygon(...)` con gli stessi vertici delle geometrie VML/editor (bordo tagliato accettato in fallback).
 - VML resta per Outlook classico; verificare che `validateHtmlString`/whitelist CSS non segnalino `clip-path` come violazione (o consentirlo nel solo output fallback).
 - Obiettivo: una sola prova; se Nuovo Outlook non rende clip-path o peggiora la leggibilità, documentare il limite e tornare al fallback rettangolare.
+
+### Esito fallback e terza generazione (2026-12-14)
+- Fix row-table (una `<table class="lk-row-table">` per riga/spacer, nessun whitespace tra tabelle) + preset header title 512: posizioni verificate in Chromium (immagini x=40/x=320, pulsanti x=40/x=320, CTA hero centrata, box Test 05 con gap reale).
+- Fallback overlay implementato (`overlayGroups.ts`, `htmlBuilder.ts`, `safeOutlookValidator.ts`): immagine di sfondo CSS + VML `fill`, testi/pulsanti posizionati sopra, fallback color per contrasto, overlap gestito non più segnalato; 13 test nuovi.
+- Fallback forme Nuovo Outlook (`shapeVml.ts` + `htmlBuilder.ts`): `border-radius:50%/999px` per cerchio/ellisse/seal/badge, `clip-path:polygon(...)` per poligoni/stelle/frecce/chevron/ribbon/path; VML MSO invariato; verificato in Chromium (triangolo/stella/chevron non rettangolari).
+- Rigenerati 7 file `.html/.eml` in `DOCS/outlook-tests/` (nuovo `07-immagini-box-bordo`, README aggiornato). Status v3: 01 SAFE, 02 PARTIAL (radius/opacità), 03 PARTIAL (radius/object-fit), 04 SAFE, 05 PARTIAL (radius), 06 PARTIAL (solo radius; overlay gestito), 07 SAFE.
+- In attesa terza prova Outlook Desktop (7 test).

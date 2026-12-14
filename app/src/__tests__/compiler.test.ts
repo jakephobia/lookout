@@ -5,6 +5,7 @@ import { buildHtml } from '../compiler/htmlBuilder';
 import { normalizeFontFamily } from '../compiler/cssRules';
 import { resolveAssetUrl } from '../compiler/assetResolver';
 import { applyVmlFallback } from '../compiler/vmlFallback';
+import { buildShapeCssFallback } from '../compiler/shapeVml';
 import {
   getGlobalStatus,
   validateHtmlString,
@@ -331,6 +332,103 @@ describe('Outlook compiler', () => {
         }
       }
       expect(sameRow).toBe(true);
+    });
+
+    it('emette una tabella separata per ogni riga preservando spacer e width', () => {
+      const title = makeElement({
+        id: 'title',
+        x: 40,
+        y: 20,
+        width: 520,
+        height: 40,
+        rotation: 0,
+        cornerRadius: 0,
+        text: 'Titolo',
+      });
+      const img2 = makeElement({
+        id: 'img-2',
+        type: 'IMAGE',
+        x: 40,
+        y: 100,
+        width: 240,
+        height: 120,
+        rotation: 0,
+        cornerRadius: 0,
+        src: 'https://cdn.example.com/immagine-2.png',
+        alt: 'IMMAGINE 2',
+      });
+      const img3 = makeElement({
+        id: 'img-3',
+        type: 'IMAGE',
+        x: 320,
+        y: 100,
+        width: 240,
+        height: 120,
+        rotation: 0,
+        cornerRadius: 0,
+        src: 'https://cdn.example.com/immagine-3.png',
+        alt: 'IMMAGINE 3',
+      });
+      const buttonLeft = makeElement({
+        id: 'btn-left',
+        type: 'BUTTON',
+        x: 40,
+        y: 260,
+        width: 260,
+        height: 40,
+        rotation: 0,
+        cornerRadius: 0,
+        href: 'https://example.com',
+        text: 'Apri example.com',
+      });
+      const buttonRight = makeElement({
+        id: 'btn-right',
+        type: 'BUTTON',
+        x: 320,
+        y: 260,
+        width: 240,
+        height: 40,
+        rotation: 0,
+        cornerRadius: 0,
+        href: 'mailto:test@example.com',
+        text: 'Scrivi una email',
+      });
+
+      const html = buildHtml(
+        buildEmailLayoutTree(
+          buildLayoutTree(
+            makeProject([title, img2, img3, buttonLeft, buttonRight]),
+          ),
+        ),
+      );
+
+      // Ogni tabella-riga contiene esattamente una <tr> (riga celle o spacer).
+      const rowTables = [
+        ...html.matchAll(
+          /<table role="presentation"[^>]*class="lk-row-table">([\s\S]*?)<\/table>/g,
+        ),
+      ];
+      expect(rowTables).toHaveLength(6);
+      for (const match of rowTables) {
+        const inner = match[1] ?? '';
+        expect((inner.match(/<tr\b/g) ?? []).length).toBe(1);
+        expect(inner).toMatch(/<tr class="(?:lk-row|lk-spacer-row)">/);
+      }
+
+      // Le tabelle-riga consecutive non hanno whitespace/newline tra loro.
+      expect(html).not.toMatch(/<\/table>\s+<table[^>]*class="lk-row-table"/);
+
+      // Righe con strutture diverse restano tabelle indipendenti: banner/titolo
+      // 40+520+40, immagini 40+240+40+240+40, pulsanti 40+260+40+240+40.
+      expect(html).toContain('<td class="lk-cell" width="520"');
+      expect(html).toContain('<td class="lk-cell" width="240"');
+      expect(html).toContain('<td class="lk-cell" width="260"');
+      const rowTableTags =
+        html.match(/<table[^>]*class="lk-row-table"[^>]*>/g) ?? [];
+      expect(rowTableTags.length).toBeGreaterThan(0);
+      for (const tag of rowTableTags) {
+        expect(tag).toMatch(/width="600"/);
+      }
     });
 
     it("non include blob:/asset: nell'HTML esportato per asset locali", () => {
@@ -687,6 +785,162 @@ describe('Outlook compiler', () => {
         expect(validateHtmlString(html)).toHaveLength(0);
       });
 
+      function shapeFallbackStyle(html: string): string {
+        return (
+          html.match(/<!--\[if !mso\]><!--><div style="([^"]*)"/)?.[1] ?? ''
+        );
+      }
+
+      function shapeMsoComment(html: string): string {
+        return (
+          html.match(/<!--\[if mso\]>(<v:[\s\S]*?)<!\[endif\]-->/)?.[1] ?? ''
+        );
+      }
+
+      it('buildShapeCssFallback è puro e non modifica il css di input', () => {
+        const css = { 'background-color': '#dbeafe' };
+        expect(buildShapeCssFallback('circle', 100, 50, css)).toEqual({
+          'border-radius': '50%',
+        });
+        expect(
+          buildShapeCssFallback('triangle', 100, 100, css)['clip-path'],
+        ).toBe('polygon(50% 0%, 93.3% 75%, 6.7% 75%)');
+        expect(css).toEqual({ 'background-color': '#dbeafe' });
+      });
+
+      it('fallback HTML: circle/ellipse/seal usano border-radius 50% e badge 999px', () => {
+        for (const shapeType of ['circle', 'ellipse', 'seal']) {
+          const style = shapeFallbackStyle(
+            renderShapes([makeShape(shapeType, { cornerRadius: 20 })]),
+          );
+          expect(style, shapeType).toContain('border-radius:50%');
+          expect(style, shapeType).not.toContain('border-radius:20px');
+          expect(style, shapeType).not.toContain('clip-path');
+        }
+
+        const badgeStyle = shapeFallbackStyle(
+          renderShapes([makeShape('badge')]),
+        );
+        expect(badgeStyle).toContain('border-radius:999px');
+        expect(badgeStyle).not.toContain('clip-path');
+      });
+
+      it('fallback HTML: poligoni, stelle e frecce usano clip-path polygon in percentuale', () => {
+        const triangleStyle = shapeFallbackStyle(
+          renderShapes([makeShape('triangle', { width: 160, height: 80 })]),
+        );
+        expect(triangleStyle).toContain(
+          'clip-path:polygon(50% 0%, 71.65% 75%, 28.35% 75%)',
+        );
+
+        for (const shapeType of [
+          'pentagon',
+          'hexagon',
+          'octagon',
+          'star-5',
+          'star-6',
+          'star-8',
+          'arrow-right',
+          'arrow-left',
+          'arrow-up',
+          'arrow-down',
+          'arrow-double',
+        ]) {
+          const style = shapeFallbackStyle(
+            renderShapes([makeShape(shapeType)]),
+          );
+          expect(style, shapeType).toContain('clip-path:polygon(');
+          expect(style, shapeType).not.toContain('NaN');
+        }
+
+        const star5Style = shapeFallbackStyle(
+          renderShapes([makeShape('star-5')]),
+        );
+        expect(star5Style.match(/%/g) ?? []).toHaveLength(20);
+
+        const arrowStyle = shapeFallbackStyle(
+          renderShapes([makeShape('arrow-right')]),
+        );
+        expect(arrowStyle.match(/%/g) ?? []).toHaveLength(14);
+
+        const doubleArrowStyle = shapeFallbackStyle(
+          renderShapes([makeShape('arrow-double')]),
+        );
+        expect(doubleArrowStyle.match(/%/g) ?? []).toHaveLength(20);
+      });
+
+      it('fallback HTML: chevron e tracciati nominati usano gli stessi vertici in percentuale', () => {
+        const chevronStyle = shapeFallbackStyle(
+          renderShapes([makeShape('chevron')]),
+        );
+        expect(chevronStyle).toContain(
+          'clip-path:polygon(0% 50%, 80% 0%, 100% 50%, 80% 100%)',
+        );
+
+        for (const shapeType of [
+          'ribbon',
+          'streamer',
+          'tag',
+          'speech',
+          'callout-rect',
+          'balloon',
+        ]) {
+          const style = shapeFallbackStyle(
+            renderShapes([makeShape(shapeType)]),
+          );
+          expect(style, shapeType).toContain('clip-path:polygon(');
+          expect(style, shapeType).not.toContain('NaN');
+        }
+      });
+
+      it('fallback HTML: rect, tipi rettangolari e sconosciuti non hanno clip-path', () => {
+        for (const shapeType of [
+          'rect',
+          'square',
+          'label',
+          'spacer',
+          'image',
+          'gif',
+          'svg',
+          'line',
+          'tipo-sconosciuto',
+        ]) {
+          const style = shapeFallbackStyle(
+            renderShapes([makeShape(shapeType)]),
+          );
+          expect(style, shapeType).not.toContain('clip-path');
+        }
+
+        const roundedStyle = shapeFallbackStyle(
+          renderShapes([makeShape('rect', { cornerRadius: 16 })]),
+        );
+        expect(roundedStyle).toContain('border-radius:16px');
+        expect(roundedStyle).not.toContain('clip-path');
+      });
+
+      it('fallback HTML: il VML MSO resta invariato e il fallback resta fuori dal commento MSO', () => {
+        for (const shapeType of [
+          'circle',
+          'badge',
+          'triangle',
+          'star-5',
+          'chevron',
+        ]) {
+          const html = renderShapes([makeShape(shapeType)]);
+          const mso = shapeMsoComment(html);
+          expect(mso, shapeType).toContain('<v:');
+          expect(mso, shapeType).not.toContain('clip-path');
+          expect(mso, shapeType).not.toContain('border-radius:50%');
+          const fallbackIndex = html.indexOf('<!--[if !mso]><!-->');
+          expect(fallbackIndex, shapeType).toBeGreaterThan(-1);
+          if (html.includes('clip-path')) {
+            expect(html.indexOf('clip-path'), shapeType).toBeGreaterThan(
+              fallbackIndex,
+            );
+          }
+        }
+      });
+
       it('i tipi sconosciuti ricadono su un rettangolo VML valido', () => {
         const html = renderShapes([makeShape('tipo-sconosciuto')]);
         expect(shapeVmlTag(html, 'rect')).toContain('fillcolor="#dbeafe"');
@@ -894,8 +1148,12 @@ describe('Outlook compiler', () => {
       expect(dividerRow).not.toBe(legalRow);
       expect(legalRow).not.toContain('<hr');
 
-      // Tabella annidata con width esplicito, celle con width e spacer 24+512+24.
-      expect(html).toMatch(/<table[^>]*width="560"[^>]*class="lk-container"/);
+      // Tabelle-riga annidate con width esplicito, celle con width e spacer
+      // 24+512+24 (una tabella per riga e per gap verticale).
+      expect(html).toMatch(/<table[^>]*width="560"[^>]*class="lk-row-table"/);
+      expect(
+        html.match(/<table[^>]*width="560"[^>]*class="lk-row-table"/g) ?? [],
+      ).toHaveLength(6);
       expect(html).toContain('<td class="lk-spacer" width="24" height="0"');
       expect(html).toContain('<td class="lk-cell" width="512"');
 
@@ -1340,11 +1598,11 @@ describe('Outlook compiler', () => {
       expect(textboxDiv).not.toBe('');
       expect(textboxDiv).not.toMatch(/background/i);
       expect(textboxDiv).not.toMatch(/border-radius/i);
-      const innerTableStyle =
-        html.match(/<div style="[^"]*"><table[^>]*style="([^"]*)"/)?.[1] ?? '';
-      expect(innerTableStyle).not.toBe('');
-      expect(innerTableStyle).not.toMatch(/background/i);
-      expect(innerTableStyle).not.toMatch(/border(?:-|:)/i);
+      // Le tabelle-riga annidate non portano stili visivi duplicati dal VML.
+      for (const tag of html.match(/<table[^>]*class="lk-row-table"[^>]*>/g) ??
+        []) {
+        expect(tag).not.toMatch(/style="[^"]*(?:background|border)/i);
+      }
     });
 
     it('salta il VML quando width/height non sono px espliciti', () => {
@@ -1399,9 +1657,10 @@ describe('Outlook compiler', () => {
       });
       const html = renderResponsiveHtml([container, child, image]);
 
-      // Container pagina (shell) e container annidato.
+      // Shell pagina unica; righe (root e container annidato) in tabelle-riga.
       expect(html).toMatch(/<table[^>]*width="600"[^>]*class="lk-container"/);
-      expect(html.match(/class="lk-container"/g) ?? []).toHaveLength(2);
+      expect(html.match(/class="lk-container"/g) ?? []).toHaveLength(1);
+      expect(html).toMatch(/<table[^>]*class="lk-row-table"/);
       expect(html).toContain('class="lk-row"');
       expect(html).toContain('class="lk-cell"');
       expect(html).toMatch(/<img[^>]*class="lk-img"/);

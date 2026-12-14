@@ -12,7 +12,7 @@ import {
 } from './cssRules';
 import { groupChildrenByRow } from './rowGrouping';
 import { resolveAssetUrl } from './assetResolver';
-import { buildShapeVml } from './shapeVml';
+import { buildShapeCssFallback, buildShapeVml } from './shapeVml';
 import type { EmailLayoutNode, EmailTableNode, LayoutNode } from './types';
 
 export interface SanitizeCssForOutlookOptions {
@@ -21,6 +21,32 @@ export interface SanitizeCssForOutlookOptions {
    * di Outlook Desktop (motore Word).
    */
   readonly dropDisplay?: boolean;
+  /**
+   * Consente le proprietà di sfondo del solo blocco overlay generato dal
+   * compiler (`background-size`, `background-position`, `background-repeat`).
+   * Non riguarda il CSS proveniente dagli elementi del progetto.
+   */
+  readonly allowOverlayBackground?: boolean;
+}
+
+const OVERLAY_BACKGROUND_CSS_PROPERTIES = new Set([
+  'background-image',
+  'background-size',
+  'background-position',
+  'background-repeat',
+]);
+
+function isAllowedCssProperty(
+  property: string,
+  options: SanitizeCssForOutlookOptions,
+): boolean {
+  if (OUTLOOK_SAFE_CSS_PROPERTIES.has(property)) {
+    return true;
+  }
+  return (
+    options.allowOverlayBackground === true &&
+    OVERLAY_BACKGROUND_CSS_PROPERTIES.has(property)
+  );
 }
 
 /**
@@ -39,7 +65,7 @@ export function sanitizeCssForOutlook(
     }
     const rule = FORBIDDEN_CSS[prop];
     if (
-      !OUTLOOK_SAFE_CSS_PROPERTIES.has(prop) ||
+      !isAllowedCssProperty(prop, options) ||
       (rule && rule.test(value.trim()))
     ) {
       continue;
@@ -213,15 +239,22 @@ function renderSpacerCell(width: number): string {
   return `<td class="lk-spacer" width="${spacerWidth}" height="0" style="height:0;font-size:0;line-height:0;mso-line-height-rule:exactly"></td>`;
 }
 
-function renderRows(rows: RowLayout[]): string {
+function renderRowTable(rowHtml: string, tableWidth: number): string {
+  return `<table role="presentation" cellspacing="0" cellpadding="0" border="0" width="${tableWidth}" class="lk-row-table">${rowHtml}</table>`;
+}
+
+function renderRows(rows: RowLayout[], tableWidth: number): string {
   let html = '';
   let previousBottom: number | null = null;
   for (const row of rows) {
     const gap = previousBottom === null ? row.top : row.top - previousBottom;
-    html += renderVerticalGap(gap);
-    html += '<tr class="lk-row">';
+    const gapRow = renderVerticalGap(gap);
+    if (gapRow) {
+      html += renderRowTable(gapRow, tableWidth);
+    }
+    let rowHtml = '<tr class="lk-row">';
     for (const segment of row.segments) {
-      html +=
+      rowHtml +=
         segment.kind === 'spacer'
           ? renderSpacerCell(segment.width)
           : renderNode(
@@ -229,7 +262,8 @@ function renderRows(rows: RowLayout[]): string {
               segment.width,
             );
     }
-    html += '</tr>';
+    rowHtml += '</tr>';
+    html += renderRowTable(rowHtml, tableWidth);
     previousBottom = row.bottom;
   }
   return html;
@@ -263,7 +297,12 @@ function tdAttributes(node: EmailTableNode, cellWidth: number): string {
  */
 function nodeStyle(node: EmailTableNode, cellWidth: number): string {
   const type = node.node.type;
-  if (type === 'DIVIDER' || type === 'BUTTON' || type === 'SHAPE') {
+  if (
+    node.node.overlay ||
+    type === 'DIVIDER' ||
+    type === 'BUTTON' ||
+    type === 'SHAPE'
+  ) {
     return styleAttribute({
       width: `${cellWidth}px`,
       height: `${elementHeight(node.node)}px`,
@@ -484,6 +523,9 @@ function renderNode(node: EmailTableNode, cellWidth: number): string {
  * Renderizza il contenuto di una cella (se è un container annidato, tabella annidata).
  */
 function renderNodeContent(node: LayoutNode, cellWidth: number): string {
+  if (node.overlay) {
+    return renderOverlayContent(node, cellWidth);
+  }
   if (node.isContainer && node.children.length > 0) {
     return renderContainerTable(node, cellWidth);
   }
@@ -551,14 +593,19 @@ function renderLeafContent(node: LayoutNode, cellWidth: number): string {
     case 'SHAPE': {
       // La td è solo layout: la forma vive nel VML MSO per Outlook Desktop
       // e nel div HTML con stili box per gli altri client. Niente doppioni.
-      const fallbackCss = { ...css, width: `${cellWidth}px` };
+      const height = elementHeight(node);
+      const fallbackCss = {
+        ...css,
+        width: `${cellWidth}px`,
+        ...buildShapeCssFallback(node.shapeType, cellWidth, height, css),
+      };
       const fallback = `<div${styleAttribute(fallbackCss)}>${escapeHtml(
         node.text || '',
       )}</div>`;
       const vml = buildShapeVml({
         shapeType: node.shapeType,
         width: cellWidth,
-        height: elementHeight(node),
+        height,
         css,
         text: node.text || '',
       });
@@ -582,28 +629,85 @@ function renderLeafContent(node: LayoutNode, cellWidth: number): string {
 }
 
 /**
- * Proprietà visive già rappresentate dalla <td> esterna del container (e
- * dal suo VML roundrect): la tabella annidata non deve duplicarle, altrimenti
- * lo stesso bordo/angolo viene dipinto più volte.
+ * Attributo style per il blocco overlay: a differenza di `styleAttribute`
+ * non codifica gli apici singoli, così `url('...')` resta leggibile nel CSS
+ * inline. Gli apici doppi (delimitatori dell'attributo) e `& < >` sono
+ * comunque escapati.
  */
-const CONTAINER_TABLE_NON_VISUAL_CSS = [
-  'background',
-  'background-color',
-  'background-image',
-  'border',
-  'border-top',
-  'border-right',
-  'border-bottom',
-  'border-left',
-  'border-width',
-  'border-style',
-  'border-color',
-  'border-radius',
-] as const;
+function overlayStyleAttribute(css: Record<string, string>): string {
+  const serialized = inlineCssString(css)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+  return ` style="${serialized}"`;
+}
+
+function cssUrlValue(src: string): string {
+  const escaped = src
+    .replace(/\\/g, '\\\\')
+    .replace(/'/g, "\\'")
+    .replace(/[\r\n]/g, '');
+  return `url('${escaped}')`;
+}
 
 /**
- * Renderizza un container come tabella annidata (nested table) con larghezza
- * esplicita e righe posizionate tramite celle spaziatrici.
+ * Fallback composito per immagine + testi/pulsanti sovrapposti.
+ *
+ * - Non-MSO (Nuovo Outlook/Chromium/Gmail): div con immagine di sfondo CSS
+ *   `background-size:cover` + colore solido di riserva per contrasto.
+ * - MSO (Outlook classico): v:rect con v:fill `type="tile"` e textbox
+ *   contenente le stesse righe interne posizionate.
+ *
+ * Le righe interne usano lo stesso layout a tabelle-riga/spacer del
+ * container, con origine nell'angolo dell'immagine.
+ */
+function renderOverlayContent(node: LayoutNode, cellWidth: number): string {
+  const overlay = node.overlay;
+  if (!overlay) {
+    return '';
+  }
+  const tableWidth = Math.max(1, roundedFinite(cellWidth, 1));
+  const height = elementHeight(node);
+  const rows = layoutRowGroups(
+    groupChildrenByRow(node.children),
+    node.x,
+    node.y,
+    tableWidth,
+  );
+  const innerHtml = renderRows(rows, tableWidth);
+  const fallbackColor = sanitizeCssColor(overlay.fallbackColor, '#1e293b');
+  const backgroundCss = sanitizeCssForOutlook(
+    {
+      width: `${tableWidth}px`,
+      height: `${height}px`,
+      'background-color': fallbackColor,
+      'background-image': cssUrlValue(overlay.backgroundSrc),
+      'background-size': 'cover',
+      'background-position': 'center',
+      'background-repeat': 'no-repeat',
+    },
+    { dropDisplay: true, allowOverlayBackground: true },
+  );
+  const titleAttr = overlay.backgroundAlt
+    ? ` title="${escapeHtml(overlay.backgroundAlt)}"`
+    : '';
+  const htmlBlock = `<div class="lk-overlay"${titleAttr}${overlayStyleAttribute(
+    backgroundCss,
+  )}>${innerHtml}</div>`;
+  const vml = `<v:rect xmlns:v="urn:schemas-microsoft-com:vml" xmlns:w="urn:schemas-microsoft-com:office:word" style="width:${tableWidth}px;height:${height}px" filled="true" fillcolor="${escapeHtml(
+    fallbackColor,
+  )}"><v:fill type="tile" src="${escapeHtml(
+    overlay.backgroundSrc,
+  )}" /><v:textbox inset="0,0,0,0">${innerHtml}</v:textbox></v:rect>`;
+  return `<!--[if mso]>${vml}<![endif]--><!--[if !mso]><!-->${htmlBlock}<!--<![endif]-->`;
+}
+
+/**
+ * Renderizza un container annidato come sequenza di tabelle-riga (una per
+ * riga, con larghezza esplicita pari al container) così che Outlook e i
+ * browser non allineino le colonne tra righe con struttura diversa. Le
+ * proprietà visive del container restano sulla <td> esterna del nodo.
  */
 function renderContainerTable(
   container: LayoutNode,
@@ -616,20 +720,7 @@ function renderContainerTable(
     container.y,
     tableWidth,
   );
-  const tableCss = sanitizeCssForOutlook(container.css, {
-    dropDisplay: true,
-  });
-  for (const property of CONTAINER_TABLE_NON_VISUAL_CSS) {
-    delete tableCss[property];
-  }
-  tableCss.width = `${tableWidth}px`;
-  const tableStyle = styleAttribute(tableCss);
-  let html = `<table role="presentation" cellspacing="0" cellpadding="0" border="0" width="${tableWidth}" class="lk-container"${tableStyle}>`;
-
-  html += renderRows(rows);
-
-  html += '</table>';
-  return html;
+  return renderRows(rows, tableWidth);
 }
 
 const FORCE_LIGHT_BODY_CLASS = 'lk-force-light';
@@ -752,8 +843,9 @@ ${lightThemeStyle(forceLightTheme, backgroundColor)}  </style>
 }
 
 /**
- * Renderizza un singolo nodo EmailLayoutNode in una tabella HTML con larghezza
- * esplicita pari alla larghezza pagina e righe/celle posizionate con spacer.
+ * Renderizza un singolo nodo EmailLayoutNode in una sequenza di tabelle-riga
+ * (una per riga/riga spaziatrice) con larghezza esplicita pari alla larghezza
+ * pagina e celle posizionate con spacer.
  */
 function renderEmailLayoutNode(
   node: EmailLayoutNode,
@@ -762,10 +854,5 @@ function renderEmailLayoutNode(
   const tableWidth = Math.max(1, roundedFinite(pageWidth, 600));
   const groups = node.rows.map(row => row.nodes.map(cell => cell.node));
   const rows = layoutRowGroups(groups, 0, 0, tableWidth);
-  let html = `<table role="presentation" cellspacing="0" cellpadding="0" border="0" width="${tableWidth}" class="lk-row-table">`;
-
-  html += renderRows(rows);
-
-  html += '</table>';
-  return html;
+  return renderRows(rows, tableWidth);
 }

@@ -540,6 +540,108 @@ function renderStarShape(
   return renderPathShape(points, width, height, css, text);
 }
 
+const CSS_PERCENT_SCALE = 100;
+
+function formatCssPercent(value: number): string {
+  const rounded =
+    Math.round(value * CSS_PERCENT_SCALE) / CSS_PERCENT_SCALE;
+  if (!Number.isFinite(rounded) || Object.is(rounded, -0)) {
+    return '0%';
+  }
+  return `${rounded}%`;
+}
+
+function pointsToCssPolygon(
+  points: readonly Point[],
+  width: number,
+  height: number,
+): string {
+  return points
+    .map(
+      ([x, y]) =>
+        `${formatCssPercent((x / width) * 100)} ${formatCssPercent(
+          (y / height) * 100,
+        )}`,
+    )
+    .join(', ');
+}
+
+function cssFallbackPolygonPoints(
+  shapeType: string,
+  width: number,
+  height: number,
+): Point[] | null {
+  const sides = POLYGON_SIDES[shapeType];
+  if (sides) {
+    return regularPolygonPoints(sides, width, height);
+  }
+  const starMatch = /^star-(\d+)$/.exec(shapeType);
+  if (starMatch) {
+    const numPoints = Number.parseInt(starMatch[1] ?? '', 10);
+    if (Number.isFinite(numPoints) && numPoints >= 3) {
+      return starPoints(numPoints, width, height);
+    }
+  }
+  const arrow = arrowPointsFor(shapeType, width, height);
+  if (arrow) {
+    return arrow;
+  }
+  const pathData = SHAPE_PATHS[shapeType];
+  if (pathData) {
+    return parseSvgPathPoints(pathData, width, height);
+  }
+  return null;
+}
+
+/**
+ * Proprietà CSS aggiuntive per il fallback HTML non-MSO delle forme
+ * (Nuovo Outlook/Chromium/Gmail, che ignorano i commenti condizionali VML).
+ *
+ * Riusa le stesse geometrie del VML convertendo i vertici in percentuale
+ * rispetto al box, così la sagoma coincide con quella dell'editor. Il bordo
+ * viene tagliato dal clip-path: è accettato in questa prova di fallback.
+ * Il VML MSO per Outlook classico resta invariato.
+ */
+export function buildShapeCssFallback(
+  shapeType: string | undefined,
+  width: number,
+  height: number,
+  css: Record<string, string>,
+): Record<string, string> {
+  const type = shapeType ?? '';
+  if (type === 'circle' || type === 'ellipse' || type === 'seal') {
+    return { 'border-radius': '50%' };
+  }
+  if (type === 'badge') {
+    return { 'border-radius': '999px' };
+  }
+
+  const normalizedWidth = normalizeDimension(width);
+  const normalizedHeight = normalizeDimension(height);
+  const points = cssFallbackPolygonPoints(
+    type,
+    normalizedWidth,
+    normalizedHeight,
+  );
+  if (points && points.length > 0) {
+    return {
+      'clip-path': `polygon(${pointsToCssPolygon(
+        points,
+        normalizedWidth,
+        normalizedHeight,
+      )})`,
+    };
+  }
+
+  // Tipi rettangolari (rect/square/label/spacer/image/gif/svg e sconosciuti):
+  // nessun clip-path; conserva il cornerRadius già mappato in border-radius.
+  const radius = parseBorderRadius(css);
+  if (radius > 0) {
+    return { 'border-radius': `${radius}px` };
+  }
+  return {};
+}
+
 /**
  * Costruisce il frammento VML MSO per un elemento SHAPE. I tipi non
  * rappresentabili (o sconosciuti) ricadono su un rettangolo valido.

@@ -337,6 +337,22 @@ describe('VALIDATION_CODES - input → code + message + fixHint', () => {
     ).toBe(false);
   });
 
+  it('accetta clip-path polygon del fallback forme ma rifiuta style non sicuri', () => {
+    const allowed = validateHtmlString(
+      '<div style="background-color:#dbeafe;clip-path:polygon(50% 0%, 100% 100%, 0% 100%)">Forma</div>',
+    );
+    expect(allowed).toHaveLength(0);
+
+    const dangerous = validateHtmlString(
+      '<div style="clip-path:url(javascript:alert(1));background:expression(alert(1))">x</div>',
+    );
+    expect(
+      dangerous.filter(
+        issue => issue.code === VALIDATION_CODES.CSS_PROPERTY_NOT_ALLOWED,
+      ).length,
+    ).toBeGreaterThan(0);
+  });
+
   it('GRADIENT_NOT_SUPPORTED: fill con gradiente produce background-image', () => {
     const element = makeElement({
       type: 'SHAPE',

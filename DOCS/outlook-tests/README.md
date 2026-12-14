@@ -48,12 +48,17 @@ Per ciascun test (01 → 05):
 - Controlla: larghezza email, tema chiaro con Outlook in dark mode (dovrebbe restare chiaro per quanto possibile), testi, box con bordo tratteggiato, footer, e resa nel destinatario/inoltro.
 
 ### 06 — Immagine con testo sovrapposto (`06-immagine-testo-sovrapposto`)
-- Valida PARTIAL (avvisi attesi: border-radius sul pulsante, `OVERLAP_NOT_SUPPORTED` perché testo e pulsante sono sovrapposti all'immagine).
+- Valida PARTIAL (avviso atteso solo border-radius sul pulsante; l'overlap è gestito dal fallback overlay, niente più `OVERLAP_NOT_SUPPORTED`).
 - Controlla: immagine banner con titolo/sottotitolo/paragrafo/pulsante sovrapposti sul canvas + testo di controllo sotto.
-- Outlook non supporta l'overlay assoluto: annota dove finiscono i testi sovrapposti (sopra/sotto l'immagine), se restano leggibili, l'ordine di lettura e se il pulsante resta cliccabile. Serve a decidere se aggiungere un fallback (immagine piatta con testo bruciato dentro oppure VML background).
+- **Fallback overlay**: l'export usa l'immagine come sfondo (CSS `background-image` per Nuovo Outlook/Chromium + VML `fill` per Outlook classico) con i testi/pulsanti posizionati sopra; se l'immagine non carica resta un fondo di contrasto scuro. Verifica che il testo sia leggibile sopra il banner e che il pulsante sia cliccabile. Annota differenze tra Nuovo Outlook e Outlook classico/Gmail.
+
+### 07 — Immagini in box e con bordo (`07-immagini-box-bordo`)
+- Valida SAFE.
+- Controlla: immagine dentro un box/contenitore con sfondo e bordo (con testo didascalia a destra) e due immagini con bordo (solido rosso 4px e tratteggiato arancione 3px).
+- Annota se il bordo immagine viene mostrato, se l'immagine resta dentro il box e se il layout regge.
 
 ## Note tecniche
 - File generati con `compileExport()` e `buildTestEml()` dell'app; nessuno script nel file HTML.
-- Avvisi/status: 01 e 04 SAFE; 02, 03, 05, 06 PARTIAL con soli warning (nessun errore bloccante).
-- **Rigenerazione v2** dopo fix compiler: righe/colonne con offset e gap reali, divider singola linea, stili non duplicati, fallback VML per le forme; aggiunto Test 06. Riapri questi file aggiornati in Outlook Desktop per la seconda prova.
+- Avvisi/status: 01, 04, 07 SAFE; 02, 03, 05, 06 PARTIAL con soli warning (nessun errore bloccante).
+- **Rigenerazione v3** dopo fix compiler: una tabella per riga (offset/colonne corretti), fallback overlay Test 06 (immagine di sfondo + testi sopra), fallback forme per Nuovo Outlook con `border-radius`/`clip-path` (VML resta per Outlook classico), preset header allargato; aggiunto Test 07. Riapri questi file aggiornati in Outlook Desktop per la terza prova.
 - Dettaglio regole e matrice client: `DOCS/preflight-guardrail.md`.

@@ -294,10 +294,11 @@ describe('Export e validazione Outlook dei blocchi', () => {
       expect(result.issues).toHaveLength(0);
       expect(result.html).toContain('<table role="presentation"');
       expect(result.html).toContain('class="lk-container"');
-      // Una tabella per ogni container (radice/colonne) più il wrapper pagina.
-      expect((result.html.match(/class="lk-container"/g) ?? []).length).toBe(
-        containerCount + 1,
-      );
+      // Unico wrapper pagina; ogni riga (root e annidata) ha una tabella-riga.
+      expect((result.html.match(/class="lk-container"/g) ?? []).length).toBe(1);
+      expect(
+        (result.html.match(/class="lk-row-table"/g) ?? []).length,
+      ).toBeGreaterThanOrEqual(containerCount + 1);
       expect(result.html).toContain(expectedText);
       expect(result.html).not.toMatch(/display\s*:\s*(flex|grid)/i);
 

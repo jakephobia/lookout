@@ -17,6 +17,7 @@ import {
   shouldUseApproximateColor,
   VML_REQUIRED_CSS,
 } from './cssRules';
+import { elementOverlayNode, findOverlayGroups } from './overlayGroups';
 import type { ValidationIssue, GlobalStatus } from './types';
 
 /**
@@ -424,6 +425,42 @@ export function validateElement(element: CanvasElement): ValidationIssue[] {
 }
 
 /**
+ * True se esiste almeno una coppia di elementi root sovrapposti che NON è
+ * gestita come blocco overlay immagine+contenuti. La logica di rilevamento è
+ * la stessa di layoutTreeBuilder (overlayGroups.ts).
+ */
+function hasUnmanagedRootOverlap(roots: CanvasElement[]): boolean {
+  const geometries = roots.map(element => elementOverlayNode(element));
+  const groups = findOverlayGroups(geometries);
+  const groupByElementId = new Map<string, number>();
+  groups.forEach((group, groupIndex) => {
+    groupByElementId.set(group.image.id, groupIndex);
+    for (const node of group.contained) {
+      groupByElementId.set(node.id, groupIndex);
+    }
+  });
+  const sameOverlayGroup = (firstId: string, secondId: string): boolean => {
+    const groupIndex = groupByElementId.get(firstId);
+    return (
+      typeof groupIndex === 'number' &&
+      groupIndex === groupByElementId.get(secondId)
+    );
+  };
+  return geometries.some((first, firstIndex) =>
+    geometries.slice(firstIndex + 1).some(second => {
+      if (sameOverlayGroup(first.id, second.id)) {
+        return false;
+      }
+      const horizontal =
+        first.x < second.x + second.width && second.x < first.x + first.width;
+      const vertical =
+        first.y < second.y + second.height && second.y < first.y + first.height;
+      return horizontal && vertical;
+    }),
+  );
+}
+
+/**
  * Valida l'intero progetto per compatibilità Outlook.
  * Gli elementi nascosti (o dentro container nascosti) sono esclusi: non
  * finiscono nell'export e non devono influenzare lo status.
@@ -480,16 +517,7 @@ export function validateOutlookCompatibility(
     const parent = map.get(element.parentId);
     return !parent || parent.type !== 'CONTAINER';
   });
-  const hasOverlap = roots.some((first, firstIndex) =>
-    roots.slice(firstIndex + 1).some(second => {
-      const horizontal =
-        first.x < second.x + second.width && second.x < first.x + first.width;
-      const vertical =
-        first.y < second.y + second.height && second.y < first.y + first.height;
-      return horizontal && vertical;
-    }),
-  );
-  if (hasOverlap) {
+  if (hasUnmanagedRootOverlap(roots)) {
     issues.push({
       elementId: 'project',
       type: 'WARNING',

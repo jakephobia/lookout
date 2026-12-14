@@ -1,6 +1,18 @@
 import type { CanvasElement } from '../store/types';
 
 /**
+ * Metadati del blocco composito overlay: immagine di sfondo + elementi
+ * (TEXT/BUTTON/SHAPE) posizionati sopra. `backgroundSrc` è già risolto e
+ * sicuro per l'export; `fallbackColor` garantisce contrasto se l'immagine
+ * non viene caricata.
+ */
+export interface OverlayMeta {
+  backgroundSrc: string;
+  backgroundAlt?: string;
+  fallbackColor: string;
+}
+
+/**
  * Livello di annidamento del layout (container → figli).
  * Il campo `depth` indica l'annidamento del nodo rispetto alla radice.
  */
@@ -33,6 +45,11 @@ export interface LayoutNode {
   alt?: string;
   /** URL di destinazione (per BUTTON) */
   href?: string;
+  /**
+   * Presente solo sull'immagine capofila di un gruppo overlay: i figli
+   * sovrapposti sono in `children` e il nodo occupa il rettangolo dell'immagine.
+   */
+  overlay?: OverlayMeta;
 }
 
 /** Albero di annidamento delle colonne delle tabelle Outlook */

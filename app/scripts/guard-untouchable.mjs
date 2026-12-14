@@ -11,7 +11,7 @@ const UNTOUCHABLE_PATTERNS = [
   // W6 -> safeOutlookValidator.ts (solo messaggi/helper di presentazione),
   // W14 -> htmlBuilder.ts (solo meta color-scheme), W16 -> cssRules.ts (font stack),
   // Fix post-prove Outlook -> rowGrouping/emailLayoutTreeBuilder/layoutTreeBuilder/vmlFallback/htmlBuilder.
-  '^app/src/compiler/(?!safeOutlookValidator\\.ts$|htmlBuilder\\.ts$|cssRules\\.ts$|rowGrouping\\.ts$|emailLayoutTreeBuilder\\.ts$|layoutTreeBuilder\\.ts$|vmlFallback\\.ts$|shapeVml\\.ts$|types\\.ts$)',
+  '^app/src/compiler/(?!safeOutlookValidator\\.ts$|htmlBuilder\\.ts$|cssRules\\.ts$|rowGrouping\\.ts$|emailLayoutTreeBuilder\\.ts$|layoutTreeBuilder\\.ts$|vmlFallback\\.ts$|shapeVml\\.ts$|overlayGroups\\.ts$|types\\.ts$)',
   '^app/src/persistence/',
   // Schemi .maildesigner e snapshot del contratto Zustand
   '^app/src/store/.*schema.*\\.ts$',
