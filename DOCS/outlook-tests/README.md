@@ -71,3 +71,5 @@ Per ciascun test (01 → 05):
 ### Bonus — Per Jess (`09-per-jess`)
 - Email in stile nerd/terminale: sfondo scuro, verde neon/ciano/giallo, font monospace Courier New, hero overlay "CIAO JESS_", finta finestra terminale (`$ whoami`, `$ cat interessi.txt`, `[OK]`), box DEBUG/DEPLOY, forme geometriche neon, riga di codice `if (giornata.noiosa) { jess.fix(); }`, pulsanti "Apri il terminale" e "Esegui il sorriso", footer con exit code 0.
 - File: `09-per-jess.html` (anteprima) e `09-per-jess.eml` (Outlook). Oggetto: "Per Jess — modalità nerd attivata". Sostituire l'indirizzo di esempio `jess@example.com` con quello reale di Jess prima di inviare; i link puntano a `example.com/jess`.
+
+Aggiornamento `09-per-jess` (v2): aggiunta sezione **"// loot dalla rete"** con immagini online (Pikachu artwork da pokemondb, Iron Throne/Game of Thrones e dadi da Wikimedia Commons) con bordi neon e didascalie, più pulsante-link **Melodice** (`https://melodice.org/` — playlist musicali per ogni gioco da tavolo). Le immagini sono URL esterni: in Outlook potrebbero richiedere "Scarica immagini".
