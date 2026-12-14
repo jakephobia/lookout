@@ -2,7 +2,7 @@
 
 > Documento unico di orchestrazione per il refactoring dell'editor LOOKOUT.
 > Riscritto il 2026-12-14 con roadmap di implementazione a 10 step pensata per massimizzare la parallelizzazione agentica. Sostituisce `DOCS/REFACTOR-MASTER.md` (rimosso) e, per la parte editor UI, `DOCS/PIANO-RIFATTURA-UI.md` (resta come storico).
-> Stato esecuzione: **Step 1 completato** (commit `0edf3dd`). **Step 2 in corso**: W1 e W4 sono stati implementati dagli agenti ma non ancora committati; vanno rivisti secondo le nuove decisioni D16–D21 e completati con W20 (zoom/altezza pagina) prima della QA. Step 3–10 da eseguire. Pausa utente prevista a fine Fase 1 (dopo Step 3).
+> Stato esecuzione: **Step 1 completato** (commit `0edf3dd`). **Step 2 quasi chiuso**: W1 (shell/Topbar, senza mini barra strumenti), W4 (etichette D17) e W20 (zoom scalato, altezza pagina, griglia orizzontale con snap) sono in revisione finale; mancano gate completi, review e commit dello Step 2. Step 3–10 da eseguire. Pausa utente prevista a fine Fase 1 (dopo Step 3).
 
 ---
 
@@ -40,12 +40,13 @@ Rendere l'editor più rapido, coerente e adatto a chi non è tecnico, con un out
 9. Griglia invisibile a 12 colonne Outlook con snapping e guide durante il drag.
 
 **Seconda tornata (richieste utente 2026-12-14, D16–D21):**
-10. Toolbar con solo "Seleziona" (modalità di default del puntatore); niente Forma/Testo: gli elementi si inseriscono solo cliccando l'elemento nel pannello strumenti.
+10. Nessuna mini barra strumenti sopra il menu sinistro (dietrofront): il puntatore è sempre in modalità selezione; gli elementi si inseriscono solo cliccando l'elemento nel pannello strumenti e i controlli dell'elemento stanno nel pannello Proprietà che si apre cliccando sull'elemento.
 11. Etichette leggibili: via le etichette tecniche da codice (`font-weight`, `text-align`, ecc.); dove servono diventano parole normali (es. `text-align` → "Allineamento testo"), dove sono superflue o duplicate si tolgono.
 12. Zoom (`+`/`-` in basso a destra): deve scalare insieme contenuto e canvas/pagina; niente contenuto tagliato a destra dopo lo zoom.
 13. Altezza pagina regolabile in fondo: maniglia/pallino per allungare o accorciare la pagina; non si può accorciare sopra l'ultimo pixel dell'elemento più in basso (si riduce solo lo spazio vuoto); si può allungare se serve più spazio.
 14. "Anteprima", "Esporta HTML" e "Impostazioni pagina" spostati a destra nell'header, allineati tra loro.
 15. La X di chiusura del pannello laterale sta sul pannello stesso, non nell'header in alto a destra.
+16. Griglia anche con righe orizzontali e snapping verticale, con passo intero a 20 px per la massima compatibilità Outlook.
 
 **Fase 2:** le 15 proposte accettate (Sezione 12), da eseguire dopo la chiusura della fase 1.
 
@@ -70,12 +71,13 @@ Rendere l'editor più rapido, coerente e adatto a chi non è tecnico, con un out
 | D13 | Safe Outlook | Blocca l'export sugli errori bloccanti, messaggi in italiano semplice |
 | D14 | Font | Arial, Helvetica, Georgia, Verdana, Tahoma, Times New Roman, Trebuchet MS, Courier New, Segoe UI |
 | D15 | Consegna | Commit e push su `master` |
-| D16 | Toolbar | Solo "Seleziona", modalità default del puntatore; niente pulsanti Forma/Testo; inserimento elementi solo cliccando l'elemento nel pannello strumenti (Toolbox). Supera D2 |
+| D16 | Mini barra strumenti | **Rimossa**: nessuna barra strumenti sopra il menu sinistro; il puntatore è sempre in modalità selezione; inserimento elementi solo cliccando l'elemento nel pannello strumenti (Toolbox); controlli dell'elemento solo nel pannello Proprietà. Supera D2 e la parte toolbar di D3 |
 | D17 | Etichette | Mai nomi tecnici di proprietà CSS visibili: etichette in italiano semplice (es. `text-align` → "Allineamento testo", `font-weight` → "Grassetto", `border-style` → "Stile bordo", `opacity` → "Opacità", `fill` → "Riempimento", `stroke` → "Contorno"); rimuovere etichette superflue o duplicate |
 | D18 | Zoom | Lo zoom scala insieme contenuto e pagina/canvas: la pagina si allarga/restringe con lo zoom, nessun taglio a destra |
 | D19 | Altezza pagina | Maniglia/pallino in fondo alla pagina per allungare/accorciare: clamp inferiore all'ultimo pixel dell'elemento più in basso (si riduce solo lo spazio vuoto), allungamento libero entro un massimo ragionevole |
 | D20 | Azioni header | "Anteprima", "Esporta HTML" e "Impostazioni pagina" allineati a destra nell'header |
 | D21 | Chiusura pannello | La X di chiusura del pannello laterale è sul pannello stesso, non nell'header in alto a destra |
+| D22 | Griglia orizzontale | Griglia anche con righe orizzontali, snap verticale dei bordi superiore/inferiore, passo fisso intero di 20 px (niente subpixel) per compatibilità e resa stabile Outlook; guida orizzontale solo durante il drag agganciato |
 
 ---
 
@@ -96,11 +98,11 @@ Rendere l'editor più rapido, coerente e adatto a chi non è tecnico, con un out
 - `view.snapEnabled` sostituisce il vecchio `snap`; `safeOutlook` è `true` anche nello stato iniziale.
 - Nota: il pre-commit hook esegue Prettier + ESLint + guard + policy + suite completa (`npm run test`), quindi un commit può durare 2–3 minuti.
 
-**Stato Step 2 (in corso):**
-- W1 (Shell/Toolbar) e W4 (Proprietà/PageSettings) sono stati implementati in parallelo dagli agenti ma **non sono ancora committati**.
-- Prima del commit vanno riallineati alle nuove decisioni: W1 per D16 (toolbar solo Seleziona), D17 (etichette semplici nei controlli contestuali), D20 (azioni a destra nell'header), D21 (X sul pannello); W4 per D17 (etichette semplici nei pannelli).
-- Manca W20 (zoom scalato + maniglia altezza pagina), da eseguire nello Step 2 in parallelo alla revisione di W1/W4.
-- Solo dopo W1+W4+W20 si esegue la QA dello Step 3 (gate completi, review diff, commit, push).
+**Stato Step 2 (quasi chiuso):**
+- W1 (Shell/Topbar): inspector destro rimosso, azioni Anteprima/Impostazioni/Esporta a destra (D20), X sul pannello laterale (D21), **mini barra strumenti eliminata** (D16, dietrofront utente); controlli element solo nel pannello Proprietà. Non committato.
+- W4 (Proprietà/PageSettings): etichette in italiano semplice senza nomi tecnici né duplicati (D17). Non committato.
+- W20: zoom che scala canvas/pagina senza clipping (D18), maniglia altezza pagina con clamp sull'ultimo elemento e tastiera (D19), griglia con righe orizzontali a 20 px e snap Y (D22). Non committato.
+- Restano solo i gate completi, la review del diff e il commit dello Step 2 (non ancora eseguiti). La QA/push resta nello Step 3.
 
 ---
 
@@ -144,8 +146,17 @@ export function getColumnLines(pageWidth: number): number[];
 export function snapElementX(input: {
   x: number; width: number; pageWidth: number; threshold?: number;
 }): { x: number; guideX: number | null; snapped: boolean };
-// Regole: snap bordo sinistro/destro al confine colonna; niente snap verticale;
+// Regole: snap bordo sinistro/destro al confine colonna; niente snap verticale qui;
 // clamp [0, pageWidth - width]; threshold default 6 px.
+
+// W20 / D22 — righe orizzontali Outlook-safe (passo intero 20 px, niente subpixel)
+export const OUTLOOK_ROW_STEP = 20;
+export function getRowLines(pageHeight: number): number[];
+export function snapElementY(input: {
+  y: number; height: number; pageHeight: number; threshold?: number;
+}): { y: number; guideY: number | null; snapped: boolean };
+// Regole: snap bordo superiore/inferiore alla riga più vicina; clamp
+// [0, pageHeight - height]; threshold default 6 px; output interi.
 ```
 
 ---
@@ -219,7 +230,7 @@ Ogni brief di workstream include queste regole; non vanno ripetute diversamente.
 | Step | Fase | Agenti in parallelo | Dipendenze | Vincoli di file nello step | Uscita / commit |
 |---|---|---|---|---|---|
 | **1** | Fase 1 | **W3** ColorPicker · **W2** Toolbox · **W5** Griglia · **W6** Export/Preview (4) | Nessuna | File disgiunti | **FATTO** — gate verdi, 433 test, commit `0edf3dd` |
-| **2** | Fase 1 | **W1** Shell/Toolbar (revisione D16–D21) · **W4** Proprietà/PageSettings (revisione D17) · **W20** Zoom scalato + altezza pagina (3) | Step 1 (file `ColorPicker.tsx` presente) | W1: App/Topbar/LeftToolbar/useElementDrag; W4: Properties/PageSettings; W20: CanvasLayer/ElementRenderer/ZoomGridPill/useProjectStore/main.css (layout canvas/pagina); nessun overlap | gate → commit `feat(ui): shell, toolbar solo selezione, etichette semplici, zoom scalato e altezza pagina` |
+| **2** | Fase 1 | **W1** Shell/Topbar senza mini barra (revisione D16–D21) · **W4** Proprietà/PageSettings (revisione D17) · **W20** Zoom + altezza pagina + righe orizzontali (3) | Step 1 (file `ColorPicker.tsx` presente) | W1: App/Topbar/useElementDrag/main.css (topbar/drawer); W4: Properties/PageSettings; W20: CanvasStage/CanvasLayer/ElementRenderer/snapping/main.css (canvas/pagina); nessun overlap | gate → commit `feat(ui): shell senza mini barra, etichette semplici, zoom scalato, altezza pagina e griglia orizzontale` |
 | **3** | Fase 1 QA | Orchestratore (revisione deepseek-flash) + fix mirati con agente | Step 1–2 | Tutti i test/snapshot | Gate completi Sezione 9, review diff, fix, commit eventuale, **push `master`**, **PAUSA utente a fine Fase 1** |
 | **4** | Fase 2 | **W7** Icone + design system · **W11** Onboarding + checklist (2) | Step 3 | W7: componenti/DS/`ui.css`; W11: `App.tsx` + nuovo `Onboarding.tsx` + storage checklist; nessun overlap | gate → commit `feat(ui): design system interno e onboarding con checklist` |
 | **5** | Fase 2 | **W9** Topbar/chrome scuro · **W8** Livelli · **W10** Format painter · **W13** Export pack · **W16** Font fallback · **W17** Blocchi Outlook-safe (6) | Step 4 (W7) | File disgiunti; W9 unico proprietario di `App.tsx`/`Topbar`/`main.css`/`design-tokens.css`; W16 unico proprietario dei golden compiler; W17 crea test nuovi | gate → commit `feat(ui): chrome scuro, livelli avanzati, format painter, export pack, font fallback e blocchi Outlook` |
@@ -231,9 +242,9 @@ Ogni brief di workstream include queste regole; non vanno ripetute diversamente.
 
 ### 6.2 Perché questa sequenza
 
-- **Step 1 → Step 2:** W1 e W4 importano `ColorPicker` (contratto congelato) ma il file deve esistere per compilare; W2, W3, W5, W6 non si sovrapponevano a nessun altro file. W1 e W4 sono disgiunti tra loro. W20 (zoom + altezza pagina) tocca canvas/store/ZoomGridPill e non condivide file con W1/W4: può girare in parallelo alla revisione di W1/W4.
+- **Step 1 → Step 2:** W1 e W4 importano `ColorPicker` (contratto congelato) ma il file deve esistere per compilare; W2, W3, W5, W6 non si sovrapponevano a nessun altro file. W1 e W4 sono disgiunti tra loro. W20 (zoom + altezza pagina + righe orizzontali con snap) tocca canvas/snapping/main.css (sezioni canvas) e non condivide file con W1/W4: può girare in parallelo alla revisione di W1/W4.
 - **Step 3:** chiusura Fase 1 prima di toccare i componenti condivisi in Fase 2. La QA la tiene l'orchestratore.
-- **Step 4:** W7 tocca molti componenti (Topbar, LeftToolbar, Toolbox, LayersPanel, PropertiesPanel, PageSettingsPanel, ExportPanel, ExportPreviewModal, ZoomGridPill), quindi non deve avere concorrenti su quei file. W11 non condivide alcun file con W7 (lavora su `App.tsx`, nuovo `Onboarding.tsx` e storage checklist) e può partire in parallelo: riduce la catena `App.tsx` di uno step.
+- **Step 4:** W7 tocca molti componenti (Topbar, Toolbox, LayersPanel, PropertiesPanel, PageSettingsPanel, ExportPanel, ExportPreviewModal, ZoomGridPill), quindi non deve avere concorrenti su quei file. W11 non condivide alcun file con W7 (lavora su `App.tsx`, nuovo `Onboarding.tsx` e storage checklist) e può partire in parallelo: riduce la catena `App.tsx` di uno step.
 - **Step 5:** tutti i workstream che dipendono solo da W7 (o dalla chiusura Fase 1) e che non condividono file tra loro: 6 agenti in parallelo.
 - **Step 6:** W12 e W14 chiudono due catene diverse: W12 dipende da W9/W11 su `App.tsx`/storage; W14 dipende da W13 sugli export. File disgiunti.
 - **Step 7:** W15 (dopo W12 su storage/`App.tsx`), W18 e W19 (entrambi dopo W14 su `ExportPreviewModal`/`ExportPanel`/`preflight`) sono su file disgiunti.
@@ -245,12 +256,13 @@ Ogni brief di workstream include queste regole; non vanno ripetute diversamente.
 |---|---|
 | `app/src/App.tsx` | W1 (2) → W11 (4) → W9 (5) → W12 (6) → W15 (7) |
 | `app/src/components/Topbar.tsx` | W1 (2) → W9 (5) → W12 (6) |
-| `app/src/styles/main.css` | W20 (2, solo regole layout canvas/pagina) → W9 (5, esclusivo in fase 2) |
+| `app/src/main.css` | W1 (2, sezioni topbar/drawer/close per D20–D21) → W20 (2, sezioni canvas/pagina per D18–D19) → W9 (5, esclusivo in fase 2) |
 | `app/src/styles/design-tokens.css` | W9 (esclusivo in fase 2, step 5) |
 | `app/src/components/ExportPreviewModal.tsx` | W6 (1) → W13 (5) → W14 (6) → W18 (7) |
 | `app/src/components/ExportPanel.tsx` | W6 (1) → W13 (5) → W14 (6) → W19 (7) |
 | `app/src/store/useProjectStore.ts` | W5 (1) → W20 (2) → W10 (5) |
 | `app/src/store/types.ts` | W5 (1) → W20 (2) |
+| `app/src/canvas/CanvasStage.tsx` | W20 (2) |
 | `app/src/canvas/CanvasLayer.tsx`, `ElementRenderer.tsx` | W5 (1) → W20 (2) |
 | `app/src/storage/projectRepository.ts`, `migrations.ts`, `types.ts` | W11 (4) → W12 (6) → W15 (7) |
 | `app/src/storage/assetRepository.ts` | W19 (7) — non tocca `storage/types.ts` |
@@ -259,9 +271,9 @@ Ogni brief di workstream include queste regole; non vanno ripetute diversamente.
 | `app/src/compiler/safeOutlookValidator.ts` | W6 (1, solo messaggi/helper; nessuna modifica delle regole) |
 | Golden compiler (`compiler-golden.test.ts`, `roundtrip.golden.test.ts`, `elementCss.test.ts`) | W16 (5) — W17 crea solo test nuovi, non tocca i golden |
 | `app/src/components/Toolbox.tsx` | W2 (1) → W7 (4) → W17 (5) |
-| `app/src/components/LeftToolbar.tsx` | W1 (2) → W7 (4) → W10 (5) |
 | `app/src/components/LayersPanel.tsx` | W7 (4) → W8 (5) |
-| `app/src/components/PropertiesPanel.tsx` | W4 (2, revisione D17) → W7 (4) |
+| `app/src/components/PropertiesPanel.tsx` | W4 (2, revisione D17) → W7 (4) → W10 (5) |
+| `app/src/utils/snapping.ts` | W5 (1) → W20 (2, righe orizzontali) |
 | `app/src/components/PageSettingsPanel.tsx` | W4 (2, revisione D17) → W7 (4) → W14 (6) |
 | `app/src/components/ZoomGridPill.tsx` | W5 (1) → W20 (2) → W7 (4) |
 | `app/src/hooks/useElementDrag.ts` | W1 (2) |
@@ -283,22 +295,20 @@ Regola: se due workstream dello stesso step dovessero toccare lo stesso file, lo
 
 **Obiettivo:** layout senza inspector destro, toolbar orizzontale sopra il pannello sinistro, anteprima funzionante, safeOutlook sui nuovi progetti, etichette leggibili, azioni header a destra, X sul pannello laterale.
 
-**File:** `App.tsx`, `Topbar.tsx`, `ContextualToolbar.tsx` (eliminabile), nuovi `LeftToolbar.tsx` + `styles/left-toolbar.css`, `hooks/useElementDrag.ts`, test `App-shell`, `App`, `app-bootstrap`.
+**File:** `App.tsx`, `Topbar.tsx`, `ContextualToolbar.tsx` (eliminabile), `hooks/useElementDrag.ts`, `main.css` (solo sezioni topbar/drawer/close per D20–D21), test `App-shell`, `App`, `app-bootstrap`. La mini barra `LeftToolbar` e `styles/left-toolbar.css` sono **eliminate** (D16).
 
 **Requisiti:**
 - Rimuovere `<aside className="lookout-inspector">`; canvas più largo.
 - Colonna sinistra: toolbar in cima, poi rail + drawer. Drawer iniziale desktop `'pages'`.
-- **D16 — Toolbar solo Seleziona:** unico strumento "Seleziona" (modalità default del puntatore, attiva all'avvio e dopo ogni inserimento). Niente pulsanti Forma/Testo e niente creazione di elementi con click/drag dalla toolbar: gli elementi si inseriscono esclusivamente cliccando l'elemento nel pannello strumenti (Toolbox). Rimuovere il codice di disegno/DRAW_TYPE non più usato.
+- **D16 — Nessuna mini barra strumenti:** elimina `LeftToolbar` e il relativo CSS. Il puntatore è sempre in modalità selezione (default implicito, anche dopo un inserimento). Niente creazione di elementi con click/drag da barra: gli elementi si inseriscono esclusivamente cliccando l'elemento nel pannello strumenti (Toolbox). I controlli dell'elemento (colore, dimensione testo, allineamento, opacità) restano solo nel pannello Proprietà che si apre cliccando sull'elemento. Rimuovere il codice di disegno/DRAW_TYPE non più usato.
 - **D20 — Azioni header a destra:** "Anteprima", "Esporta HTML" e "Impostazioni pagina" allineati a destra nell'header. Via badge Outlook e prop `preview`; "Anteprima" → `onPreview` che fa `saveProject()` + `setExportSignal(+1)`.
 - **D21 — Chiusura pannello:** la X di chiusura del pannello laterale sta sul pannello stesso (intestazione del pannello/rail), non nell'header in alto a destra; l'header non mostra X di chiusura del pannello.
-- **D17 — Etichette controlli contestuali:** niente nomi tecnici (`font-weight`, `text-align`, `fill`, `opacity`, ecc.); etichette in italiano semplice (es. "Dimensione testo", "Allineamento testo", "Opacità", "Riempimento"/"Colore testo"); rimuovere etichette superflue o duplicate.
-- Controlli contestuali con 1 elemento selezionato: `ColorPicker` compatto (fill per SHAPE/CONTAINER, color per TEXT/BUTTON), font size numerico, allineamento segmentato, slider opacità; niente controlli con selezione 0/multipla; tutto disabilitato se lock.
 - Rail invariato: testid `shell-toggle-toolbox`, `shell-toggle-pages`, `shell-toggle-assets`.
 - Modalità stretta (<1024 px): toolbar sopra il viewport canvas, drawer in overlay.
 - `safeOutlook: true` nei 3 oggetti PageSettings creati in `App`.
 - `role="toolbar"`, `aria-label="Strumenti di editing"`, label/title su ogni pulsante. Solo token.
 
-**Accettazione:** typecheck; test shell verdi; nessun pannello destro; toolbar con solo Seleziona; elementi inseribili solo dal pannello strumenti; etichette senza nomi tecnici; Anteprima/Esporta HTML/Impostazioni pagina a destra; X sul pannello; toolbar accessibile; anteprima incrementa il segnale export.
+**Accettazione:** typecheck; test shell verdi; nessun pannello destro; **nessuna mini barra strumenti**; elementi inseribili solo dal pannello strumenti; controlli element solo nel pannello Proprietà; Anteprima/Esporta HTML/Impostazioni pagina a destra; X sul pannello; anteprima incrementa il segnale export.
 
 ### W2 — Toolbox collassabile `[Step 1 — FATTO]`
 
@@ -327,6 +337,7 @@ Regola: se due workstream dello stesso step dovessero toccare lo stesso file, lo
 **File:** `PropertiesPanel.tsx`, `PageSettingsPanel.tsx`, test `page-settings`.
 
 **Requisiti:**
+- I controlli dell'elemento selezionato vivono **solo qui** (D16): nessuna mini barra esterna.
 - `fill`/`stroke`/`color` e sfondo pagina → `ColorPicker`.
 - `fontFamily` select D14; `fontWeight` select 400/600/700; `textAlign` segmenti left/center/right/justify; `borderStyle` select; `opacity` slider 0–1 con percentuale.
 - **D17 — Etichette leggibili:** nessuna etichetta tecnica da codice (`font-weight`, `text-align`, `border-style`, `opacity`, `fill`, `stroke`, `background-color`, `font-family`, `font-size`); usarne di normali in italiano (es. "Grassetto"/"Spessore", "Allineamento testo", "Stile bordo", "Opacità", "Riempimento", "Contorno", "Sfondo", "Tipo di carattere", "Dimensione testo").
@@ -358,11 +369,11 @@ Regola: se due workstream dello stesso step dovessero toccare lo stesso file, lo
 
 **Accettazione:** test export verdi; helper testato; typecheck.
 
-### W20 — Zoom scalato e altezza pagina `[Step 2]`
+### W20 — Zoom scalato, altezza pagina e griglia orizzontale `[Step 2]`
 
-**Obiettivo:** lo zoom scala insieme contenuto e pagina/canvas senza tagli; l'altezza della pagina si regola dalla maniglia in fondo rispettando gli elementi presenti.
+**Obiettivo:** lo zoom scala insieme contenuto e pagina/canvas senza tagli; l'altezza della pagina si regola dalla maniglia in fondo rispettando gli elementi presenti; la griglia ha anche righe orizzontali con snap.
 
-**File:** `store/types.ts`, `store/useProjectStore.ts`, `canvas/CanvasLayer.tsx`, `canvas/ElementRenderer.tsx`, `components/ZoomGridPill.tsx`, `styles/main.css` (solo regole di layout canvas/pagina), test `canvas`, `canvas-geometry`, `state-contract` (+snapshot solo se il contratto cambia), nuovi test per zoom/pagina.
+**File:** `store/types.ts`, `store/useProjectStore.ts`, `canvas/CanvasStage.tsx`, `canvas/CanvasLayer.tsx`, `canvas/ElementRenderer.tsx`, `components/ZoomGridPill.tsx`, `utils/snapping.ts`, `main.css` (solo regole di layout canvas/pagina), test `canvas`, `canvas-geometry`, `snapping`, `state-contract` (+snapshot solo se il contratto cambia), nuovi test per zoom/pagina/griglia.
 
 **Requisiti:**
 - **D18 — Zoom che scala la pagina:** i controlli `+`/`-` (e scorciatoie esistenti) scalano insieme contenuto e canvas/pagina: la pagina (base 600 px) si allarga/restringe proporzionalmente allo zoom del contenuto. Nessun clipping a destra, nessun elemento tagliato dopo lo zoom; il foglio resta centrato e scrollabile correttamente nell'area di lavoro. La geometria di snapping/griglia resta coerente alla scala.
@@ -372,9 +383,10 @@ Regola: se due workstream dello stesso step dovessero toccare lo stesso file, lo
   - Altezza minima di pagina (es. 200 px); il valore è arrotondato a interi px.
   - Accessibilità: maniglia focusabile, `role="separator"`, `aria-orientation="horizontal"`, `aria-valuenow`/`aria-valuemin`/`aria-valuemax`, `aria-label="Altezza pagina"`; frecce su/giù da tastiera; stato hover/focus/drag visibile con token; niente emoji.
 - Persistenza dell'altezza nella PageSettings del progetto, coerenza con undo/redo (azione store), roundtrip/load e export invariati salvo la dimensione pagina già prevista.
+- **D22 — Righe orizzontali con snap:** griglia anche orizzontale con passo fisso **intero di 20 px** (`OUTLOOK_ROW_STEP = 20`, linee a 0, 20, 40, … fino a pageHeight). `getRowLines(pageHeight)` e `snapElementY({ y, height, pageHeight, threshold? })` con snap del bordo superiore/inferiore alla riga più vicina entro 6 px, clamp `[0, pageHeight - height]`, output interi. Snap X e Y live e indipendenti durante il drag; guida orizzontale solo durante il drag agganciato; righe visibili col toggle griglia; una sola Line per orientamento (niente nodi per riga) per prestazioni e resa stabile nei client email (niente subpixel).
 - Solo token CSS; nessun colore hardcoded.
 
-**Accettazione:** test zoom (pagina e contenuto scalano insieme, nessun taglio a destra); test altezza (clamp inferiore sull'ultimo elemento, allungamento, tastiera, persistenza/undo); `canvas`, `canvas-geometry`, `state-contract` verdi; snapshot aggiornati solo per cambi attesi.
+**Accettazione:** test zoom (pagina e contenuto scalano insieme, nessun taglio a destra); test altezza (clamp inferiore sull'ultimo elemento, allungamento, tastiera, persistenza/undo); test righe orizzontali (linee a 20 px, snap superiore/inferiore, soglia, clamp, drag Y, guide); `canvas`, `canvas-geometry`, `snapping`, `state-contract` verdi; snapshot aggiornati solo per cambi attesi.
 
 ---
 
@@ -384,7 +396,7 @@ Prerequisito comune: fase 1 committata (dopo Step 3). Valgono le regole della Se
 
 ### W7 — Icone SVG + mini design system (PR-01, PR-02) `[Step 4]`
 
-**File:** nuovi `components/ui/` (`Icon`, `Button`, `IconButton`, `Input`, `Select`, `SegmentedControl`, `Slider`, `Swatch`), nuovo `styles/ui.css`; migrazione controlli in Topbar, LeftToolbar, Toolbox, LayersPanel, PropertiesPanel, PageSettingsPanel, ExportPanel, ExportPreviewModal, ZoomGridPill.
+**File:** nuovi `components/ui/` (`Icon`, `Button`, `IconButton`, `Input`, `Select`, `SegmentedControl`, `Slider`, `Swatch`), nuovo `styles/ui.css`; migrazione controlli in Topbar, Toolbox, LayersPanel, PropertiesPanel, PageSettingsPanel, ExportPanel, ExportPreviewModal, ZoomGridPill (la LeftToolbar non esiste più, D16).
 
 **Requisiti:** set icone 20×20 a tratto, zero emoji-icona; controlli unici con token; nessun cambio di logica; a11y invariata; audit trasversale D17 su tutti i componenti migrati per rimuovere etichette tecniche/duplicate residue e usare italiano semplice.
 
@@ -408,9 +420,9 @@ Prerequisito comune: fase 1 committata (dopo Step 3). Valgono le regole della Se
 
 ### W10 — Format painter (PR-09) `[Step 5]`
 
-**File:** `store/useProjectStore.ts` (nuova azione stile), `LeftToolbar.tsx`, test.
+**File:** `store/useProjectStore.ts` (nuova azione stile), `PropertiesPanel.tsx` (pulsanti copia/incolla stile; la LeftToolbar non esiste più, D16), test.
 
-**Requisiti:** copia/incolla stile limitato a tipografia, colori, bordi; esclusi posizione/dimensioni; undo singolo per incollata; pulsanti con stato.
+**Requisiti:** copia/incolla stile limitato a tipografia, colori, bordi; esclusi posizione/dimensioni; undo singolo per incollata; pulsanti con stato, collocati nel pannello Proprietà.
 
 **Accettazione:** applica a più elementi; test store e toolbar.
 
@@ -513,10 +525,11 @@ Da eseguire in `app/`:
 Test nuovi minimi:
 - `utils/color.test.ts`: normalizzazione HEX, HEX↔RGB, HSV↔RGB, input invalido. `[fatto]`
 - `ColorPicker.test.tsx`: apertura, onChange, palette documento, no crash jsdom. `[fatto]`
-- `snapping.test.ts`: colonne, linee, snap sinistra/destra, soglia, clamp. `[fatto]`
+- `snapping.test.ts`: colonne verticali, linee, snap sinistra/destra, soglia, clamp. `[fatto]`; righe orizzontali a 20 px, snap superiore/inferiore, soglia, clamp Y (Step 2, D22).
 - `export-friendly-errors.test.ts`: mapping messaggi + blocco. `[fatto]`
 - `zoom-page.test.ts` (Step 2, W20): zoom scala pagina e contenuto insieme, nessun clipping a destra, coerenza griglia/snapping alla scala.
 - `page-height.test.ts` (Step 2, W20): maniglia, clamp inferiore all'ultimo elemento più in basso, allungamento, minimo, tastiera, persistenza/undo.
+- Griglia orizzontale (Step 2, D22): righe a 20 px visibili col toggle, guida orizzontale durante il drag agganciato, nessun nodo per riga.
 - `preflight.test.ts` (fase 2): regole e soglie.
 - Aggiornamenti: `toolbox*`, `App*`, `page-settings`, `state-contract`, `app-project-cycle`, `canvas*`, golden compiler (fase 2).
 - Audit etichette (Step 2, D17): nessun nome tecnico CSS visibile nei pannelli/controlli; nessuna etichetta duplicata.
@@ -616,7 +629,8 @@ Regola: se un'etichetta ripete il titolo della sezione o è ovvia dal controllo,
 ### Fase 1
 
 - [ ] Toolbox: tutte chiuse; apertura/chiusura; drag di una card.
-- [ ] Toolbar: solo "Seleziona" (default); niente Forma/Testo; inserimento elementi solo cliccando l'elemento nel pannello strumenti.
+- [ ] Nessuna mini barra strumenti sopra il menu sinistro; inserimento elementi solo cliccando l'elemento nel pannello strumenti; controlli dell'elemento nel pannello Proprietà cliccando l'elemento.
+- [ ] Griglia: colonne verticali E righe orizzontali (passo 20 px); snap in entrambe le direzioni, guide durante il drag, nessun taglio con lo zoom.
 - [ ] Color picker contestuale, slider opacità, allineamento e dimensione testo funzionanti; tutto disabilitato con elemento bloccato.
 - [ ] Etichette: nessun nome tecnico (`font-weight`, `text-align`, `border-style`, `opacity`, `fill`, `stroke`, `background-color`); testi in italiano semplice; niente etichette duplicate/superflue.
 - [ ] Zoom `+`/`-`: pagina e contenuto scalano insieme; nessun contenuto tagliato a destra; griglia/snapping coerenti alla scala.
@@ -720,6 +734,7 @@ Accettate il 2026-12-14. Scartate: PR-04, PR-06, PR-07, PR-08, PR-15.
 | 2026-12-14 | Roadmap riorganizzata in 10 step paralleli; matrice file contesi aggiornata (W11 in catena `App.tsx`) |
 | 2026-12-14 | Seconda tornata richieste utente integrate (D16–D21, W20): toolbar solo Seleziona, etichette semplici, zoom scalato con pagina, maniglia altezza pagina, azioni header a destra, X sul pannello; Step 2 ampliato a W1+W4+W20 |
 | 2026-12-14 | Step 2: W1 e W4 implementati dagli agenti (non committati) e da riallineare a D16–D21; W20 da avviare |
+| 2026-12-14 | Dietrofront mini barra: rimossa del tutto (D16 aggiornata); controlli solo nel pannello Proprietà. Aggiunta griglia orizzontale a 20 px con snap Y (D22, W20) |
 | — | Esecuzione fase 1 (in corso: Step 2–3 da eseguire) |
 | — | Esecuzione fase 2 (da avviare: Step 4–10) |
 | — | Pausa utente a fine Fase 1 (dopo Step 3) |
