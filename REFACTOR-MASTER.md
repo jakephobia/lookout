@@ -2,7 +2,7 @@
 
 > Documento unico di orchestrazione per il refactoring dell'editor LOOKOUT.
 > Riscritto il 2026-12-14 con roadmap di implementazione a 10 step pensata per massimizzare la parallelizzazione agentica. Sostituisce `DOCS/REFACTOR-MASTER.md` (rimosso) e, per la parte editor UI, `DOCS/PIANO-RIFATTURA-UI.md` (resta come storico).
-> Stato esecuzione: **Step 1–4 completati** (`0edf3dd`, `c9dee31`, `8469116`; Fase 1 pushata in `80c7910`). **Step 5 in corso** con 6 agenti in parallelo: W9 (Topbar/tema chiaro — correzione D23, niente dark mode), W8 (Livelli), W10 (Format painter), W13 (Export pack), W17 (Blocchi Outlook-safe) e W21 (pulizia emoji-icona residue). Poi Step 6–10.
+> Stato esecuzione: **Step 1–5 completati** (`0edf3dd`, `c9dee31`, `8469116`, `26a5f9d`; Fase 1 pushata in `80c7910`). **Step 6 in corso** in parallelo: W12 (autosave/versioni) e W14 (pre-flight/guardrail). Poi Step 7 (W15+W18+W19), Step 8 QA finale + push, Step 9 verifica, Step 10 rilascio. Test minimali negli step (D25), suite completa solo allo Step 8.
 
 ---
 
@@ -19,7 +19,7 @@
 | Node/npm | Ambiente locale attuale: Node v22.23.5 / npm 10.9.4 (baseline originale: v26.12.1 / 11.20.0) |
 | Debito noto | `app/package-lock.json` disallineato: **risolto** nel commit `57d4df8` |
 | Fasi | Fase 1 = 9 richieste + 6 aggiunte seconda tornata (W1–W6, W20); Fase 2 = 15 proposte accettate (W7–W19) |
-| Roadmap | **10 step** paralleli (Step 1–4 fatti, Fase 1 pushata; Step 5 in corso con 6 agenti in parallelo) |
+| Roadmap | **10 step** paralleli (Step 1–5 fatti, Fase 1 pushata; Step 6 in corso) |
 | Orchestrazione | Agenti sugli **stessi modelli del CTO** (scelti in CTO, nessun override Muse); revisione e gate all'orchestratore |
 
 ---
@@ -116,6 +116,17 @@ Rendere l'editor più rapido, coerente e adatto a chi non è tecnico, con un out
 - W16: stack font D14 completi in `compiler/cssRules.ts` (Helvetica, Courier New, Segoe UI aggiunti; Trebuchet MS resta `'Trebuchet MS', Tahoma, sans-serif`), test aggiornati.
 - Gate: typecheck, lint, 42 file / **514 test**, build, tokens, policy, guard, size, audit verdi; committato.
 - Step 5 avviato con W9, W8, W10, W13, W17 e W21 (6 agenti paralleli).
+
+**Stato Step 5 (completato — commit `26a5f9d`):**
+- W9 bis: Topbar a gruppi File/Modifica/Vista/Esporta, azioni principali a destra (D20), **solo tema chiaro** (D23, nessuna dark mode), X drawer con IconButton, PropertiesPanel montato anche su selezione multipla (integrazione format painter).
+- W10: format painter `copyStyle`/`pasteStyle` con undo singolo, pulsanti in Proprietà.
+- W8: livelli con drag&drop + tastiera, ricerca, anteprima, "Elimina livello" con undo e blocco su lock/figli.
+- W13: export pack (HTML self-contained, `.eml`, README) senza ZIP.
+- W17: categoria Blocchi Outlook-safe (Intestazione, Apertura, Due colonne, Piè di pagina) table-based, validazione SAFE.
+- W21: emoji-icona rimosse dai componenti residui.
+- D24: rail 10px, drawer 360px, scrollbar con gutter, controlli livello dentro il box.
+- Controlli D25: typecheck, lint, tokens, policy verdi; test mirati dei workstream verdi; committato.
+- Step 6 avviato: W12 + W14 in parallelo.
 
 ---
 
@@ -247,7 +258,7 @@ Ogni brief di workstream include queste regole; non vanno ripetute diversamente.
 | **2** | Fase 1 | **W1** Shell/Topbar senza mini barra (revisione D16–D21) · **W4** Proprietà/PageSettings (revisione D17) · **W20** Zoom + altezza pagina + righe orizzontali (3) | Step 1 (file `ColorPicker.tsx` presente) | W1: App/Topbar/useElementDrag/main.css (topbar/drawer); W4: Properties/PageSettings; W20: CanvasStage/CanvasLayer/ElementRenderer/snapping/main.css (canvas/pagina); nessun overlap | gate → commit `feat(ui): shell senza mini barra, etichette semplici, zoom scalato, altezza pagina e griglia orizzontale` |
 | **3** | Fase 1 QA | Orchestratore (revisione deepseek-flash) + fix mirati con agente | Step 1–2 | Tutti i test/snapshot | **FATTO** — gate verdi, review diff, **push `master`** (`80c7910`); Fase 1 chiusa |
 | **4** | Fase 2 | **W7** Icone + design system · **W11** Onboarding + checklist · **W16** Font fallback (anticipato, 3) | Step 3 | W7: componenti/DS/`ui.css`; W11: `App.tsx` + `Onboarding.tsx` + storage checklist; W16: `compiler/cssRules.ts` + golden; nessun overlap | **FATTO** — gate verdi (42 file, 514 test), commit `8469116` |
-| **5** | Fase 2 | **W9** Topbar/tema chiaro · **W8** Livelli · **W10** Format painter · **W13** Export pack · **W17** Blocchi Outlook-safe · **W21** Pulizia emoji-icona (6) | Step 4 (W7, W11, W16) | File disgiunti; W9 unico proprietario di `App.tsx`/`Topbar`/`main.css`/`design-tokens.css`; W17 crea test nuovi, non tocca i golden W16; W21 solo componenti residui | gate → commit `feat(ui): topbar a gruppi e tema chiaro, livelli avanzati, format painter, export pack, blocchi Outlook e pulizia icone` |
+| **5** | Fase 2 | **W9** Topbar/tema chiaro · **W8** Livelli · **W10** Format painter · **W13** Export pack · **W17** Blocchi Outlook-safe · **W21** Pulizia emoji-icona · **D24** pannello laterale (7) | Step 4 (W7, W11, W16) | File disgiunti; W9 unico proprietario di `App.tsx`/`Topbar`/`main.css`/`design-tokens.css`; W17 crea test nuovi, non tocca i golden W16; W21 solo componenti residui | **FATTO** — controlli minimi verdi, commit `26a5f9d` |
 | **6** | Fase 2 | **W12** Autosave/versioni · **W14** Pre-flight/guardrail (2) | Step 5 (W9, W13) e Step 4 (W7, W11) | W12: storage/`App.tsx`/`Topbar`; W14: export/`preflight`/`htmlBuilder`/`PageSettingsPanel`; disgiunti | gate → commit `feat: versioni progetto, pre-flight e guardrail export` |
 | **7** | Fase 2 | **W15** Gestione progetti · **W18** Simulatore Outlook · **W19** Budget Gmail (3) | Step 6 (W12, W14) | W15: storage/`App.tsx`; W18: `ExportPreviewModal`; W19: `preflight`/`ExportPanel`/asset; W19 non tocca `storage/types.ts` (peso da `blob.size`) | gate → commit `feat: gestione progetti, simulatore Outlook e budget Gmail` |
 | **8** | Fase 2 QA | Orchestratore + fix mirati con agenti | Step 4–7 | Tutti i test/snapshot | Suite completa (2× se ci sono fix), review diff, gate Sezione 9, commit fix, **push `master`** |
@@ -766,6 +777,7 @@ Accettate il 2026-12-14. Scartate: PR-04, PR-06, PR-07, PR-08, PR-15.
 | 2026-12-14 | Correzione utente D23: interfaccia SOLO tema chiaro, nessuna dark mode; W9 "chrome scuro" sostituito da "tema chiaro" (nessun toggle tema) |
 | 2026-12-14 | Aggiunta D24: rifinitura pannello laterale sinistro (etichette rail più piccole, padding interno, scrollbar senza sovrapposizioni, drawer più largo per i controlli livello) |
 | 2026-12-14 | Aggiunta D25: riduzione test — solo test mirati/necessari durante gli step; suite completa solo a fine fase (Step 8) |
+| 2026-12-14 | Step 5 completato (W9 bis, W8, W10, W13, W17, W21, D24): commit `26a5f9d`; controlli D25 verdi. Step 6 avviato (W12 + W14 in parallelo) |
 | — | Esecuzione fase 1 (in corso: Step 2–3 da eseguire) |
 | — | Esecuzione fase 2 (da avviare: Step 4–10) |
 | — | Pausa utente a fine Fase 1 (dopo Step 3) |
