@@ -945,3 +945,9 @@ Per ogni test l'utente fornirà screenshot da Outlook Desktop (visualizzazione e
 - Fallback Nuovo Outlook: `border-radius` copiato anche sull'`<img>`.
 - Rigenerati 7 test v4 (`06` con sfondo scuro senza testo concorrente). Verifica Chromium: 1 solo link visibile, 1 overlay, testi completi; immagine Test 03 con radius 12px.
 - QA completa finale verde; commit e push.
+
+### Esito finale prove Outlook (v4, 2026-12-14)
+- Test 03 v4: PASS — IMMAGINE 2 con angoli arrotondati su Nuovo Outlook, posizioni/pulsanti corretti, fallback alt ok.
+- Test 06 v4: PASS — un solo pulsante "Scopri di più" dentro il blocco overlay, titolo/sottotitolo/paragrafo leggibili sopra lo sfondo scuro, testo di controllo sotto corretto.
+- Tutti i 7 test export/Outlook verificati su Nuovo Outlook: 01, 02, 03, 04, 05, 06, 07 PASS (limiti noti documentati: opacità non esportata, bordo tagliato sui poligoni clip-path, VML per Outlook classico).
+- Prossimo passo opzionale: invio reale al destinatario per verifica ricezione/client (Gmail/Apple/Outlook mobile) e dark mode.
