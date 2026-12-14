@@ -321,7 +321,7 @@ describe('Outlook compiler', () => {
         buildEmailLayoutTree(buildLayoutTree(makeProject([left, right]))),
       );
 
-      const trRegex = /<tr>([\s\S]*?)<\/tr>/g;
+      const trRegex = /<tr class="lk-row">([\s\S]*?)<\/tr>/g;
       let match: RegExpExecArray | null = null;
       let sameRow = false;
       while ((match = trRegex.exec(html)) !== null) {
@@ -426,6 +426,274 @@ describe('Outlook compiler', () => {
       expect(html).toContain('<!--<![endif]-->');
     });
 
+    describe('fallback VML forme complesse in Outlook Desktop', () => {
+      function makeShape(
+        shapeType: string,
+        overrides: Partial<CanvasElement> = {},
+      ): CanvasElement {
+        return makeElement({
+          id: `shape-${shapeType}`,
+          type: 'SHAPE',
+          x: 20,
+          y: 20,
+          width: 160,
+          height: 80,
+          text: '',
+          rotation: 0,
+          fill: '#dbeafe',
+          stroke: '#2563eb',
+          strokeWidth: 2,
+          borderStyle: 'solid',
+          cornerRadius: 0,
+          shapeType,
+          ...overrides,
+        });
+      }
+
+      function renderShapes(elements: CanvasElement[]): string {
+        const project = makeProject(elements);
+        return applyVmlFallback(
+          buildHtml(
+            buildEmailLayoutTree(
+              buildLayoutTree(project),
+              project.data.page.width,
+            ),
+            project.data.page,
+          ),
+        );
+      }
+
+      function shapeVmlTag(html: string, tag: string): string {
+        return html.match(new RegExp(`<v:${tag}\\b[^>]*>`))?.[0] ?? '';
+      }
+
+      it('circle, ellipse e seal usano v:oval e la td resta solo layout', () => {
+        for (const shapeType of ['circle', 'ellipse', 'seal']) {
+          const html = renderShapes([makeShape(shapeType)]);
+          const oval = shapeVmlTag(html, 'oval');
+          expect(oval).toContain('style="width:160px;height:80px;"');
+          expect(oval).toContain('fillcolor="#dbeafe"');
+          expect(oval).toContain('stroked="true"');
+          expect(html.match(/<v:oval\b/g) ?? []).toHaveLength(1);
+          expect(html).not.toContain('<v:roundrect');
+
+          const td = html.match(/<td class="lk-cell"[^>]*>/)?.[0] ?? '';
+          expect(td).toContain('style="width:160px;height:80px"');
+          expect(td).not.toMatch(/background|border|radius|color|font/i);
+        }
+      });
+
+      it('rettangolo e badge usano v:rect/v:roundrect con arcsize corretto', () => {
+        const plainRect = renderShapes([makeShape('rect')]);
+        expect(shapeVmlTag(plainRect, 'rect')).toContain('fillcolor="#dbeafe"');
+
+        const roundedRect = renderShapes([
+          makeShape('rect', { cornerRadius: 16 }),
+        ]);
+        expect(shapeVmlTag(roundedRect, 'roundrect')).toContain(
+          'arcsize="20%"',
+        );
+
+        const badge = renderShapes([makeShape('badge')]);
+        const roundrect = shapeVmlTag(badge, 'roundrect');
+        expect(roundrect).toContain('arcsize="50%"');
+        expect(roundrect).toContain('fillcolor="#dbeafe"');
+      });
+
+      it('la linea usa v:line orizzontale con strokeWidth', () => {
+        const html = renderShapes([
+          makeShape('line', {
+            width: 160,
+            height: 2,
+            fill: 'transparent',
+            stroke: '#0f172a',
+            strokeWidth: 3,
+          }),
+        ]);
+        const line = shapeVmlTag(html, 'line');
+        expect(line).toContain('from="0,0"');
+        expect(line).toContain('to="160,0"');
+        expect(line).toContain('stroked="true"');
+        expect(line).toContain('strokecolor="#0f172a"');
+        expect(line).toContain('strokeweight="3px"');
+      });
+
+      it('i poligoni regolari usano v:shape con vertice in alto', () => {
+        const triangle = renderShapes([
+          makeShape('triangle', { width: 120, height: 104 }),
+        ]);
+        const shape = triangle.match(/<v:shape\b[^>]*>/)?.[0] ?? '';
+        expect(shape).toContain('coordsize="1000,1000"');
+        expect(shape).toContain('path="m500,0l');
+        expect(shape).toMatch(/x e"/);
+
+        for (const shapeType of ['pentagon', 'hexagon', 'octagon']) {
+          const html = renderShapes([makeShape(shapeType)]);
+          const tag = shapeVmlTag(html, 'shape');
+          expect(tag).toContain('coordsize="1000,1000"');
+          expect(tag).toMatch(/path="m-?\d+,-?\d+l/);
+          expect(tag).toMatch(/x e"/);
+        }
+      });
+
+      it('le stelle replicano innerRadius 0.5 e il numero di punte', () => {
+        const html = renderShapes([makeShape('star-5')]);
+        const shape = html.match(/<v:shape\b[^>]*>/)?.[0] ?? '';
+        const path = shape.match(/path="([^"]*)"/)?.[1] ?? '';
+        const coordinates = path.match(/-?\d+,-?\d+/g) ?? [];
+        expect(coordinates).toHaveLength(10);
+        expect(path.startsWith('m500,0l')).toBe(true);
+
+        const star8 = renderShapes([makeShape('star-8')]);
+        const path8 = star8.match(/<v:shape\b[^>]*path="([^"]*)"/)?.[1] ?? '';
+        expect(path8.match(/-?\d+,-?\d+/g) ?? []).toHaveLength(16);
+      });
+
+      it('le frecce usano v:shape con asta e punta (anche doppia)', () => {
+        for (const shapeType of [
+          'arrow-right',
+          'arrow-left',
+          'arrow-up',
+          'arrow-down',
+        ]) {
+          const html = renderShapes([makeShape(shapeType)]);
+          const shape = html.match(/<v:shape\b[^>]*>/)?.[0] ?? '';
+          const path = shape.match(/path="([^"]*)"/)?.[1] ?? '';
+          expect(path.match(/-?\d+,-?\d+/g) ?? []).toHaveLength(7);
+          expect(shape).toContain('filled="true"');
+        }
+
+        const doubleArrow = renderShapes([makeShape('arrow-double')]);
+        const doublePath =
+          doubleArrow.match(/<v:shape\b[^>]*path="([^"]*)"/)?.[1] ?? '';
+        expect(doublePath.match(/-?\d+,-?\d+/g) ?? []).toHaveLength(10);
+      });
+
+      it('ribbon, chevron, streamer, tag e callout usano path poligonali', () => {
+        for (const shapeType of [
+          'ribbon',
+          'chevron',
+          'streamer',
+          'tag',
+          'speech',
+          'callout-rect',
+          'balloon',
+        ]) {
+          const html = renderShapes([makeShape(shapeType)]);
+          const shape = html.match(/<v:shape\b[^>]*>/)?.[0] ?? '';
+          expect(shape).toContain('coordsize="1000,1000"');
+          const path = shape.match(/path="([^"]*)"/)?.[1] ?? '';
+          expect(path).toMatch(/^m-?\d+,-?\d+l/);
+          expect(path).toMatch(/x e$/);
+          expect(path).not.toContain('NaN');
+        }
+
+        const chevronPath =
+          renderShapes([makeShape('chevron')]).match(
+            /<v:shape\b[^>]*path="([^"]*)"/,
+          )?.[1] ?? '';
+        expect(chevronPath.match(/-?\d+,-?\d+/g) ?? []).toHaveLength(4);
+      });
+
+      it('mantiene testo, tipografia e allineamento nel v:textbox e nel fallback', () => {
+        const html = renderShapes([
+          makeShape('circle', {
+            text: 'Ciao & <ok>',
+            color: '#ffffff',
+            fontFamily: 'Arial',
+            fontSize: 18,
+            textAlign: 'center',
+          }),
+        ]);
+        const vml = html.match(/<v:oval\b[\s\S]*?<\/v:oval>/)?.[0] ?? '';
+        expect(vml).toContain('<v:textbox inset="0,0,0,0">');
+        expect(vml).toContain('color:#ffffff');
+        expect(vml).toContain('font-family:Arial, Helvetica, sans-serif');
+        expect(vml).toContain('font-size:18px');
+        expect(vml).toContain('text-align:center');
+        expect(vml).toContain('Ciao &amp; &lt;ok&gt;');
+        expect(html).toContain('<!--[if !mso]><!--><div style="');
+        expect(html).toContain('background-color:#dbeafe');
+        expect(html).toContain('>Ciao &amp; &lt;ok&gt;</div><!--<![endif]-->');
+      });
+
+      it('supporta fill trasparente e dashstyle per bordi tratteggiati/puntinati', () => {
+        const transparent = renderShapes([
+          makeShape('circle', {
+            fill: 'transparent',
+            stroke: '#2563eb',
+          }),
+        ]);
+        const oval = shapeVmlTag(transparent, 'oval');
+        expect(oval).toContain('filled="false"');
+        expect(oval).not.toContain('fillcolor');
+
+        const dashed = renderShapes([
+          makeShape('rect', { borderStyle: 'dashed' }),
+        ]);
+        expect(shapeVmlTag(dashed, 'rect')).toContain('dashstyle="dash"');
+
+        const dotted = renderShapes([
+          makeShape('rect', { borderStyle: 'dotted' }),
+        ]);
+        expect(shapeVmlTag(dotted, 'rect')).toContain('dashstyle="dot"');
+      });
+
+      it('applyVmlFallback non avvolge una seconda volta la td della forma', () => {
+        const html = renderShapes([
+          makeShape('circle', { cornerRadius: 20 }),
+          makeShape('badge'),
+        ]);
+        expect(html.match(/<v:oval\b/g) ?? []).toHaveLength(1);
+        expect(html.match(/<v:roundrect\b/g) ?? []).toHaveLength(1);
+        expect(html).toContain('xmlns:v="urn:schemas-microsoft-com:vml"');
+      });
+
+      it('tutti i tipi forma passano validateHtmlString senza violazioni', () => {
+        const shapeTypes = [
+          'rect',
+          'square',
+          'circle',
+          'ellipse',
+          'line',
+          'triangle',
+          'pentagon',
+          'hexagon',
+          'octagon',
+          'star-5',
+          'star-6',
+          'star-8',
+          'arrow-right',
+          'arrow-left',
+          'arrow-up',
+          'arrow-down',
+          'arrow-double',
+          'badge',
+          'seal',
+          'label',
+          'spacer',
+          'tag',
+          'ribbon',
+          'chevron',
+          'streamer',
+          'balloon',
+          'speech',
+          'callout-rect',
+          'tipo-sconosciuto',
+        ];
+        const html = renderShapes(
+          shapeTypes.map(shapeType => makeShape(shapeType)),
+        );
+        expect(validateHtmlString(html)).toHaveLength(0);
+      });
+
+      it('i tipi sconosciuti ricadono su un rettangolo VML valido', () => {
+        const html = renderShapes([makeShape('tipo-sconosciuto')]);
+        expect(shapeVmlTag(html, 'rect')).toContain('fillcolor="#dbeafe"');
+        expect(html).not.toContain('<v:shape');
+      });
+    });
+
     it('testo lungo/overflow non rompe la struttura tabellare', () => {
       const longText = 'A'.repeat(1000);
       const text = makeElement({
@@ -526,7 +794,7 @@ describe('Outlook compiler', () => {
       ]);
 
       // HTML: entrambe le celle nella stessa tr
-      const trRegex = /<tr>([\s\S]*?)<\/tr>/g;
+      const trRegex = /<tr class="lk-row">([\s\S]*?)<\/tr>/g;
       let match: RegExpExecArray | null = null;
       let sameRow = false;
       while ((match = trRegex.exec(html)) !== null) {
@@ -537,8 +805,153 @@ describe('Outlook compiler', () => {
       }
       expect(sameRow).toBe(true);
 
+      // Larghezze reali con spacer: left 20..170, gap 150, right 320..470,
+      // riempimento finale 130; totale 20+150+150+150+130 = 600.
+      expect(html).toContain(
+        '<td class="lk-cell" width="150" style="width:150px;',
+      );
+      expect(html).toContain('<td class="lk-spacer" width="20" height="0"');
+      expect(html).toContain('<td class="lk-spacer" width="150" height="0"');
+      expect(html).toContain('<td class="lk-spacer" width="130" height="0"');
+      expect(html).toContain('<tr class="lk-spacer-row"><td height="100"');
+
       // Nessun display:block sulle celle
       expect(html).not.toMatch(/<td[^>]*display\s*:\s*block/i);
+    });
+
+    it('separa divider e testo legale sovrapposti in righe distinte (footer)', () => {
+      const container = makeElement({
+        id: 'footer',
+        type: 'CONTAINER',
+        x: 20,
+        y: 20,
+        width: 560,
+        height: 110,
+        rotation: 0,
+        cornerRadius: 0,
+        fill: '#f1f5f9',
+        stroke: '#e2e8f0',
+        strokeWidth: 1,
+        borderStyle: 'solid',
+      });
+      const divider = makeElement({
+        id: 'footer-divider',
+        type: 'DIVIDER',
+        parentId: 'footer',
+        x: 44,
+        y: 38,
+        width: 512,
+        height: 2,
+        rotation: 0,
+        cornerRadius: 0,
+        fill: 'transparent',
+        stroke: '#cbd5e1',
+        strokeWidth: 1,
+        borderStyle: 'solid',
+      });
+      const legal = makeElement({
+        id: 'footer-legal',
+        parentId: 'footer',
+        x: 44,
+        y: 58,
+        width: 512,
+        height: 20,
+        text: 'Tutti i diritti riservati',
+        rotation: 0,
+        cornerRadius: 0,
+      });
+      const reason = makeElement({
+        id: 'footer-reason',
+        parentId: 'footer',
+        x: 44,
+        y: 86,
+        width: 512,
+        height: 18,
+        text: 'Motivo ricezione',
+        rotation: 0,
+        cornerRadius: 0,
+      });
+      const html = buildHtml(
+        buildEmailLayoutTree(
+          buildLayoutTree(makeProject([container, divider, legal, reason])),
+        ),
+      );
+
+      // Il footer ha 3 righe distinte: divider e legal NON nello stesso tr.
+      const footerRows = [
+        ...html.matchAll(/<tr class="lk-row">([\s\S]*?)<\/tr>/g),
+      ].map(match => match[1] ?? '');
+      const dividerRow = footerRows.find(row => row.includes('<hr'));
+      const legalRow = footerRows.find(row =>
+        row.includes('Tutti i diritti riservati'),
+      );
+      const reasonRow = footerRows.find(row =>
+        row.includes('Motivo ricezione'),
+      );
+      expect(dividerRow).toBeDefined();
+      expect(legalRow).toBeDefined();
+      expect(reasonRow).toBeDefined();
+      expect(dividerRow).not.toBe(legalRow);
+      expect(legalRow).not.toContain('<hr');
+
+      // Tabella annidata con width esplicito, celle con width e spacer 24+512+24.
+      expect(html).toMatch(/<table[^>]*width="560"[^>]*class="lk-container"/);
+      expect(html).toContain('<td class="lk-spacer" width="24" height="0"');
+      expect(html).toContain('<td class="lk-cell" width="512"');
+
+      // Gap verticali: top 18, tra divider/legal 18, tra legal/reason 8.
+      expect(html).toContain('<tr class="lk-spacer-row"><td height="18"');
+      expect(html).toContain('<tr class="lk-spacer-row"><td height="8"');
+      expect(html).toContain(
+        '<td class="lk-cell" width="512" style="width:512px;height:2px"><hr style="border:0;border-top:1px solid #cbd5e1;height:0;width:512px;background:transparent;margin:0" /></td>',
+      );
+    });
+
+    it('per gli SHAPE la td è solo layout: box e testo stanno in VML e div fallback', () => {
+      const shape = makeElement({
+        id: 'shape-1',
+        type: 'SHAPE',
+        x: 20,
+        y: 20,
+        width: 240,
+        height: 64,
+        text: 'Box',
+        rotation: 0,
+        fill: '#dbeafe',
+        stroke: '#2563eb',
+        strokeWidth: 3,
+        borderStyle: 'solid',
+        cornerRadius: 14,
+      });
+      const html = buildHtml(
+        buildEmailLayoutTree(buildLayoutTree(makeProject([shape]))),
+      );
+
+      const td = html.match(/<td class="lk-cell"[^>]*>/)?.[0] ?? '';
+      expect(td).toContain('width="240"');
+      expect(td).toContain('style="width:240px;height:64px"');
+      expect(td).not.toMatch(/background|border|radius|color|font/i);
+
+      const vml =
+        html.match(
+          /<!--\[if mso\]>(<v:roundrect\b[\s\S]*?<\/v:roundrect>)<!\[endif\]-->/,
+        )?.[1] ?? '';
+      expect(vml).toContain('fillcolor="#dbeafe"');
+      expect(vml).toContain('strokecolor="#2563eb"');
+      expect(vml).toContain('strokeweight="3px"');
+      expect(vml).toContain('arcsize="22%"');
+      expect(vml).toContain('Box');
+
+      const innerDiv =
+        html.match(
+          /<!--\[if !mso\]><!--><div style="([^"]*)">Box<\/div><!--<!\[endif\]-->/,
+        )?.[1] ?? '';
+      expect(innerDiv).not.toBe('');
+      expect(innerDiv).toContain('background-color:#dbeafe');
+      expect(innerDiv).toContain('border-radius:14px');
+      expect(innerDiv).toContain('border-color:#2563eb');
+      expect(innerDiv).toContain('color:');
+      expect(innerDiv).toContain('font-family:');
     });
 
     it("preserva posizioni x/y e affiancamento nell'albero email (regressione)", () => {
@@ -833,7 +1246,7 @@ describe('Outlook compiler', () => {
       expect(anchor).toContain('border-radius:10px');
     });
 
-    it('emette line-height px e mso-line-height-rule nel bottone isolato', () => {
+    it('emette line-height px nel VML/anchor e cella solo layout', () => {
       const html = renderHtml([makeButton()]);
 
       expect(html.match(/<v:roundrect\b/g) ?? []).toHaveLength(1);
@@ -847,8 +1260,13 @@ describe('Outlook compiler', () => {
       expect(anchor).toContain('line-height:50px');
       expect(anchor).toContain('mso-line-height-rule:exactly');
 
-      // Anche la cella del bottone usa px espliciti: 1.2 * 16px = 19px.
-      expect(html).toContain('line-height:19px');
+      // La td del pulsante è solo layout: il contorno/sfondo è nel VML/anchor.
+      const buttonTd = html.match(/<td class="lk-cell"[^>]*>/)?.[0] ?? '';
+      expect(buttonTd).toContain('width="200"');
+      expect(buttonTd).toContain('style="width:200px;height:50px"');
+      expect(buttonTd).not.toMatch(
+        /background|border|radius|color|font|line-height/i,
+      );
       expect(html).not.toMatch(/line-height:1\.2(?:;|")/);
     });
 
@@ -996,8 +1414,12 @@ describe('Outlook compiler', () => {
         /<!--\[if !mso\]><!-->\s*<style>[\s\S]*?@media only screen and \(max-width: 620px\) \{[\s\S]*?<\/style>\s*<!--<!\[endif\]-->/,
       );
       expect(html).toContain('.lk-container { width: 100% !important; }');
+      expect(html).toContain('.lk-row-table { width: 100% !important; }');
       expect(html).toContain(
-        '.lk-row > td, .lk-cell { display: block !important; width: 100% !important; box-sizing: border-box; }',
+        '.lk-spacer, .lk-spacer-row { display: none !important; }',
+      );
+      expect(html).toContain(
+        '.lk-row > td:not(.lk-spacer), .lk-cell { display: block !important; width: 100% !important; box-sizing: border-box; }',
       );
       expect(html).toContain(
         '.lk-img { width: 100% !important; height: auto !important; }',

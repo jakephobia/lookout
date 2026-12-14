@@ -876,10 +876,11 @@ Dopo il push completo della Fase 2, generare 5 email di test self-contained (HTM
 | 3 | Immagini e link | Immagini incorporate base64 (PNG/JPG, GIF/SVG se supportati), alt e fallback, link su testo e su pulsante cliccabili dal destinatario, immagini con dimensioni/ombre/angoli (semplificati da Outlook) |
 | 4 | Blocchi Outlook-safe e layout | Blocchi Intestazione, Apertura (hero), Due colonne, Piè di pagina; contenitore annidato con figli; spaziature e larghezze table-based; verifica impilamento/colonne |
 | 5 | Email completa realistica | Progetto ampio (es. 700/800 px), tema chiaro forzato nell'email (`color-scheme`, fallback Outlook/Gmail), combinazione di header/hero/testi/immagine/button/link/divider/due colonne/footer, contenuto lungo e budget Gmail; verifica ricezione, inoltro/risposta e resa finale |
+| 6 | Immagine con testo sovrapposto | Immagine banner con sopra titolo, sottotitolo, paragrafo e pulsante sovrapposti sul canvas (stessa area dell'immagine) + testo di controllo sotto. Outlook non supporta overlay assoluti: il test documenta cosa succede davvero (atteso avviso `OVERLAP_NOT_SUPPORTED`, testo che finisce sotto/sopra l'immagine, ordine di lettura, leggibilità) e serve a decidere se introdurre un fallback (es. immagine piatta o VML background) |
 
 Per ogni test l'utente fornirà screenshot da Outlook Desktop (visualizzazione email aperta, eventuale modalità lettura) e dal client del destinatario. Le differenze attese vanno annotate (es. border-radius non supportato, immagini esterne bloccate, font fallback) e confrontate con le regole del validator/preflight e la matrice `DOCS/preflight-guardrail.md`.
 
-**Stato (2026-12-14):** file generati in `DOCS/outlook-tests/` con la pipeline reale dell'app: `01`–`05` in `.html` e `.eml` + `README.md` con istruzioni/checklist. Esiti validazione: 01 SAFE, 02 PARTIAL (border-radius/opacità), 03 PARTIAL (border-radius/object-fit), 04 SAFE, 05 PARTIAL (border-radius). In attesa degli screenshot da Outlook Desktop e dal destinatario.
+**Stato (2026-12-14):** file generati in `DOCS/outlook-tests/` con la pipeline reale dell'app: `01`–`05` in `.html` e `.eml` + `README.md` con istruzioni/checklist; **06 Immagine con testo sovrapposto da aggiungere alla rigenerazione post-fix compiler**. Esiti validazione prima prova: 01 SAFE, 02 PARTIAL (border-radius/opacità), 03 PARTIAL (border-radius/object-fit), 04 SAFE, 05 PARTIAL (border-radius). Prima prova Outlook Desktop eseguita; seconda prova dopo fix layout+forme.
 
 ### Esito prima prova Outlook Desktop (2026-12-14)
 - Funziona: Test 01 tipografia/allineamenti/pesi; Test 03 immagini, alt fallback e link (confermati funzionanti); struttura blocchi Test 04/05; colori e bordi Test 02.
@@ -892,3 +893,10 @@ Per ogni test l'utente fornirà screenshot da Outlook Desktop (visualizzazione e
 - Fix 1–4 applicato: rowGrouping con controllo sovrapposizione orizzontale; width/spacer espliciti e gap verticali con righe spaziatrici; divider solo hr; stili box una sola volta; golden/test aggiornati (114 test compiler verdi).
 - Fix 5 in corso: fallback VML per forme (rect/oval/line/poligoni/stelle/frecce/chevron/ribbon/badge) + whitelist validator.
 - Dopo il fix 5: rigenerare i 5 file in `DOCS/outlook-tests/` e chiedere la seconda prova Outlook Desktop.
+
+### Esito seconda generazione (2026-12-14)
+- Fix layout 1–4 + fallback VML forme (5) completati; guard aggiornato per i file compiler coinvolti.
+- Rigenerati 6 file `.html/.eml` in `DOCS/outlook-tests/` (aggiunto `06-immagine-testo-sovrapposto`, accorciata riga Times New Roman).
+- Status v2: 01 SAFE, 02 PARTIAL (radius/opacità), 03 PARTIAL (radius/object-fit), 04 SAFE, 05 PARTIAL (radius), 06 PARTIAL (radius pulsante + `OVERLAP_NOT_SUPPORTED` atteso).
+- QA completa: 52 file / 642 test verdi, build/tokens/policy/guard/size/audit OK; commit e push.
+- In attesa seconda prova Outlook Desktop (6 test).

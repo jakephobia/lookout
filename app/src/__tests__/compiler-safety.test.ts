@@ -431,33 +431,49 @@ describe('QA-23 — griglia calcolata sulla larghezza pagina', () => {
     expect(buildHtml(emailLayout, page)).toContain('width="800"');
   });
 
-  it('il cap dei colspan segue page.width, non max(600, extents)', () => {
+  it('usa larghezze reali, spacer e clamp alla pagina invece dei colspan', () => {
     const left = makeElement({
       id: 'left',
       x: 20,
       y: 40,
-      width: 350,
+      width: 300,
       height: 40,
       text: 'LEFT',
     });
     const right = makeElement({
       id: 'right',
-      x: 300,
+      x: 320,
       y: 40,
-      width: 350,
+      width: 300,
       height: 40,
       text: 'RIGHT',
     });
     const layout = buildLayoutTree(makeProject([left, right]));
+    const page800 = makePage({ width: 800 });
+    const page600 = makePage({ width: 600 });
 
     const onPage800 = buildEmailLayoutTree(layout, 800);
     const onPage600 = buildEmailLayoutTree(layout, 600);
 
     expect(onPage800[0]?.rows[0]?.nodes.map(node => node.colspan)).toEqual([
-      4, 4,
+      1, 1,
     ]);
     expect(onPage600[0]?.rows[0]?.nodes.map(node => node.colspan)).toEqual([
-      4, 2,
+      1, 1,
     ]);
+
+    const html800 = buildHtml(onPage800, page800);
+    expect(html800).toContain('width="800"');
+    expect(html800).toContain('<td class="lk-cell" width="300"');
+    expect(html800).not.toMatch(/colspan="[2-9]/);
+
+    const html600 = buildHtml(onPage600, page600);
+    expect(html600).toContain('width="600"');
+    // RIGHT (320..620) viene clampato al bordo pagina: 600 - 320 = 280,
+    // sia sulla cella sia sul contenuto interno.
+    expect(html600).toContain(
+      '<td class="lk-cell" width="280" style="width:280px;height:40px;',
+    );
+    expect(html600).toContain('<div style="width:280px;height:40px;');
   });
 });

@@ -273,21 +273,22 @@ function transformCell(
   const attrs = openTag.slice(3, openTag.length - 1);
   const css = parseStyle(attrs);
 
-  // Un pulsante bulletproof contiene già il proprio v:roundrect: avvolgere
-  // anche la td produrrebbe un doppio VML. `w:anchorlock` è il marker del
-  // pattern emesso da HtmlBuilder. Il test usa il contenuto proprio della
-  // cella, non quello delle td figlie.
+  // Un pulsante bulletproof o una forma contengono già il proprio VML:
+  // avvolgere anche la td produrrebbe un doppio VML. `w:anchorlock` è il
+  // marker del bottone; `v:shape/rect/roundrect/oval/line` quello delle
+  // forme. Il test usa il contenuto proprio della cella, non quello delle
+  // td figlie.
   const hostsBulletproofButton = /<w:anchorlock\b/i.test(ownContent);
+  const hostsShapeVml = /<v:(?:shape|rect|roundrect|oval|line)\b/i.test(
+    ownContent,
+  );
+  const hostsInlineVml = hostsBulletproofButton || hostsShapeVml;
 
   let processed = innerHtml;
-  if (config.enableGradient && css['background-image']) {
+  if (config.enableGradient && css['background-image'] && !hostsInlineVml) {
     processed = wrapGradient(processed, css);
   }
-  if (
-    config.enableRoundRect &&
-    css['border-radius'] &&
-    !hostsBulletproofButton
-  ) {
+  if (config.enableRoundRect && css['border-radius'] && !hostsInlineVml) {
     processed = wrapRoundRect(processed, css);
   }
 

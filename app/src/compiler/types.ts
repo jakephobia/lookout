@@ -25,6 +25,8 @@ export interface LayoutNode {
   isContainer: boolean;
   /** Testo dell'elemento (per TEXT, BUTTON, SHAPE) */
   text?: string;
+  /** Sotto-tipologia geometrica delle forme (per SHAPE) */
+  shapeType?: string;
   /** Sorgente immagine (per IMAGE) */
   src?: string;
   /** Testo alternativo immagine */

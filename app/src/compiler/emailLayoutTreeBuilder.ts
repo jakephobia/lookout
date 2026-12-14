@@ -1,4 +1,3 @@
-/* eslint-disable @typescript-eslint/no-use-before-define */
 import type {
   LayoutNode,
   EmailLayoutNode,
@@ -19,9 +18,9 @@ const DEFAULT_PAGE_WIDTH = 600;
  * (e quindi il CSS) dentro la cella, dove HtmlBuilder renderizza la tabella
  * annidata.
  *
- * QA-23: la griglia usa la larghezza reale della pagina (`page.width`), non
- * `max(600, extents)`. La stessa width va passata a `buildHtml`: una sola
- * fonte di verità per il layout esportato.
+ * QA-23: la larghezza reale della pagina (`page.width`) è la sola fonte di
+ * verità. `columnCount` resta un metadato della griglia; le larghezze reali,
+ * offset e gap vengono calcolati da HtmlBuilder con celle spaziatrici.
  */
 export function buildEmailLayoutTree(
   layoutTree: LayoutNode[],
@@ -43,7 +42,6 @@ export function buildEmailLayoutTree(
       colspan: 1,
       rowspan: 1,
     }));
-    adjustColspans(tableNodes, totalCols);
     return { nodes: tableNodes };
   });
 
@@ -55,20 +53,4 @@ export function buildEmailLayoutTree(
       columnCount: totalCols,
     },
   ];
-}
-
-/**
- * Aggiusta i colspan basati sulla larghezza degli elementi nella riga.
- * Se un elemento è largo, occupa più colonne; la somma per riga non supera
- * mai le colonne della griglia pagina.
- */
-function adjustColspans(tableNodes: EmailTableNode[], totalCols: number): void {
-  let currentCol = 0;
-  for (const tn of tableNodes) {
-    const colSpan = Math.max(1, Math.round(tn.node.width / COL_WIDTH));
-    // Non scendere a zero/negativo quando la riga è già piena: ogni cella
-    // deve occupare almeno una colonna.
-    tn.colspan = Math.max(1, Math.min(colSpan, totalCols - currentCol));
-    currentCol += tn.colspan;
-  }
 }

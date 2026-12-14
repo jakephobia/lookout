@@ -47,7 +47,13 @@ Per ciascun test (01 → 05):
 - Pagina larga 700 px, tema chiaro forzato nell'email, combinazione di header/hero/testi/immagine/box tratteggiato/divider/due colonne/footer.
 - Controlla: larghezza email, tema chiaro con Outlook in dark mode (dovrebbe restare chiaro per quanto possibile), testi, box con bordo tratteggiato, footer, e resa nel destinatario/inoltro.
 
+### 06 — Immagine con testo sovrapposto (`06-immagine-testo-sovrapposto`)
+- Valida PARTIAL (avvisi attesi: border-radius sul pulsante, `OVERLAP_NOT_SUPPORTED` perché testo e pulsante sono sovrapposti all'immagine).
+- Controlla: immagine banner con titolo/sottotitolo/paragrafo/pulsante sovrapposti sul canvas + testo di controllo sotto.
+- Outlook non supporta l'overlay assoluto: annota dove finiscono i testi sovrapposti (sopra/sotto l'immagine), se restano leggibili, l'ordine di lettura e se il pulsante resta cliccabile. Serve a decidere se aggiungere un fallback (immagine piatta con testo bruciato dentro oppure VML background).
+
 ## Note tecniche
 - File generati con `compileExport()` e `buildTestEml()` dell'app; nessuno script nel file HTML.
-- Avvisi/status: 01 e 04 SAFE; 02, 03, 05 PARTIAL con soli warning (nessun errore bloccante).
+- Avvisi/status: 01 e 04 SAFE; 02, 03, 05, 06 PARTIAL con soli warning (nessun errore bloccante).
+- **Rigenerazione v2** dopo fix compiler: righe/colonne con offset e gap reali, divider singola linea, stili non duplicati, fallback VML per le forme; aggiunto Test 06. Riapri questi file aggiornati in Outlook Desktop per la seconda prova.
 - Dettaglio regole e matrice client: `DOCS/preflight-guardrail.md`.

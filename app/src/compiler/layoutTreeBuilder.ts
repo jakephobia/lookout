@@ -86,6 +86,7 @@ export function buildLayoutTree(project: Project): LayoutNode[] {
       depth,
       isContainer,
       text: getElementExportText(element),
+      shapeType: element.shapeType || undefined,
       src: element.src || element.imageSrc || undefined,
       alt: element.alt || undefined,
       href: element.href || undefined,

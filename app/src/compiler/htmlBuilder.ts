@@ -12,6 +12,7 @@ import {
 } from './cssRules';
 import { groupChildrenByRow } from './rowGrouping';
 import { resolveAssetUrl } from './assetResolver';
+import { buildShapeVml } from './shapeVml';
 import type { EmailLayoutNode, EmailTableNode, LayoutNode } from './types';
 
 export interface SanitizeCssForOutlookOptions {
@@ -87,17 +88,166 @@ function styleAttribute(css: Record<string, string>): string {
 }
 
 /**
- * Converte un nodo tabella (EmailTableNode) in una stringa di attributi HTML per <td>.
+ * Proprietà visive che appartengono solo alla cella esterna (o al VML):
+ * il contenuto interno non deve ridisegnarle, altrimenti si ottengono
+ * doppi bordi/angoli/riquadri nel motore Word.
  */
-function tdAttributes(node: EmailTableNode): string {
-  const parts: string[] = [];
+const BOX_CSS_PROPERTIES = new Set([
+  'background',
+  'background-color',
+  'background-image',
+  'border',
+  'border-top',
+  'border-right',
+  'border-bottom',
+  'border-left',
+  'border-width',
+  'border-style',
+  'border-color',
+  'border-radius',
+  'box-shadow',
+  'text-shadow',
+]);
+
+function stripBoxCss(css: Record<string, string>): Record<string, string> {
+  return Object.fromEntries(
+    Object.entries(css).filter(([property]) => !BOX_CSS_PROPERTIES.has(property)),
+  );
+}
+
+type RowSegment =
+  | { readonly kind: 'cell'; readonly node: LayoutNode; readonly width: number }
+  | { readonly kind: 'spacer'; readonly width: number };
+
+interface RowLayout {
+  readonly segments: RowSegment[];
+  readonly top: number;
+  readonly bottom: number;
+}
+
+function roundedFinite(value: number, fallback: number): number {
+  const rounded = Math.round(value);
+  return Number.isFinite(rounded) ? rounded : fallback;
+}
+
+function elementHeight(node: LayoutNode): number {
+  return Math.max(0, roundedFinite(node.height, 0));
+}
+
+/**
+ * Converte una singola riga (già raggruppata) in segmenti che sommano
+ * esattamente alla larghezza del contenitore: celle reali con width esplicito
+ * intervallate da celle spaziatrici per offset e gap. Elementi oltre il bordo
+ * vengono clampati alla larghezza del contenitore.
+ */
+function buildRowSegments(
+  row: LayoutNode[],
+  originX: number,
+  tableWidth: number,
+): RowSegment[] {
+  const segments: RowSegment[] = [];
+  let cursor = 0;
+  const sorted = [...row].sort((a, b) => a.x - b.x);
+
+  for (const node of sorted) {
+    const rawLeft = roundedFinite(node.x - originX, 0);
+    const clampedLeft = Math.min(tableWidth, Math.max(0, rawLeft));
+    const cellLeft = Math.max(clampedLeft, cursor);
+    const available = tableWidth - cellLeft;
+    if (available <= 0) {
+      continue;
+    }
+    const desired = Math.max(1, roundedFinite(node.width, 1));
+    const cellWidth = Math.min(desired, available);
+    if (cellLeft > cursor) {
+      segments.push({ kind: 'spacer', width: cellLeft - cursor });
+    }
+    segments.push({ kind: 'cell', node, width: cellWidth });
+    cursor = cellLeft + cellWidth;
+  }
+
+  if (cursor < tableWidth) {
+    segments.push({ kind: 'spacer', width: tableWidth - cursor });
+  }
+  return segments;
+}
+
+/**
+ * Prepara righe, offset superiore e gap verticali rispetto all'origine del
+ * contenitore (o della pagina per le righe root).
+ */
+function layoutRowGroups(
+  groups: LayoutNode[][],
+  originX: number,
+  originY: number,
+  width: number,
+): RowLayout[] {
+  const tableWidth = Math.max(1, roundedFinite(width, 1));
+  return groups.map(group => {
+    const top = Math.min(
+      ...group.map(child => roundedFinite(child.y - originY, 0)),
+    );
+    const bottom = Math.max(
+      ...group.map(child =>
+        roundedFinite(child.y + child.height - originY, elementHeight(child)),
+      ),
+    );
+    return {
+      segments: buildRowSegments(group, originX, tableWidth),
+      top,
+      bottom,
+    };
+  });
+}
+
+function renderVerticalGap(gap: number): string {
+  const height = Math.max(0, roundedFinite(gap, 0));
+  if (height <= 0) {
+    return '';
+  }
+  return `<tr class="lk-spacer-row"><td height="${height}" style="height:${height}px;font-size:0;line-height:0;mso-line-height-rule:exactly"></td></tr>`;
+}
+
+function renderSpacerCell(width: number): string {
+  const spacerWidth = Math.max(1, roundedFinite(width, 1));
+  return `<td class="lk-spacer" width="${spacerWidth}" height="0" style="height:0;font-size:0;line-height:0;mso-line-height-rule:exactly"></td>`;
+}
+
+function renderRows(rows: RowLayout[]): string {
+  let html = '';
+  let previousBottom: number | null = null;
+  for (const row of rows) {
+    const gap = previousBottom === null ? row.top : row.top - previousBottom;
+    html += renderVerticalGap(gap);
+    html += '<tr class="lk-row">';
+    for (const segment of row.segments) {
+      html +=
+        segment.kind === 'spacer'
+          ? renderSpacerCell(segment.width)
+          : renderNode(
+              { node: segment.node, colspan: 1, rowspan: 1 },
+              segment.width,
+            );
+    }
+    html += '</tr>';
+    previousBottom = row.bottom;
+  }
+  return html;
+}
+
+/**
+ * Converte un nodo tabella (EmailTableNode) in una stringa di attributi HTML
+ * per `<td>`: larghezza esplicita (richiesta da Outlook) più eventuali span.
+ */
+function tdAttributes(node: EmailTableNode, cellWidth: number): string {
+  const parts: string[] = [`width="${cellWidth}"`];
   if (node.colspan && node.colspan > 1) {
     parts.push(`colspan="${node.colspan}"`);
   }
   if (node.rowspan && node.rowspan > 1) {
     parts.push(`rowspan="${node.rowspan}"`);
   }
-  return parts.length > 0 ? ` ${parts.join(' ')}` : '';
+  return ` ${parts.join(' ')}`;
 }
 
 /**
@@ -106,14 +256,21 @@ function tdAttributes(node: EmailTableNode): string {
  * Le celle `<td` non devono mai ricevere `display:block`: romperebbe
  * l'affiancamento delle celle affiancate in Outlook Desktop. La proprietà
  * `display` viene quindi rimossa dagli stili di cella.
+ *
+ * DIVIDER e BUTTON sono solo layout: il divider disegna la linea con `<hr>`,
+ * il pulsante bulletproof disegna già VML/anchor. Evitare bordi/sfondo duplicati
+ * sulla td impedisce riquadri e doppi contorni in Outlook.
  */
-function nodeStyle(node: EmailTableNode): string {
-  const css = sanitizeCssForOutlook(node.node.css, { dropDisplay: true });
-  // La cella del bottone non deve restare con un line-height unitless:
-  // Word richiede px espliciti e la regola mso-line-height-rule.
-  if (node.node.type === 'BUTTON') {
-    applyOutlookLineHeight(css);
+function nodeStyle(node: EmailTableNode, cellWidth: number): string {
+  const type = node.node.type;
+  if (type === 'DIVIDER' || type === 'BUTTON' || type === 'SHAPE') {
+    return styleAttribute({
+      width: `${cellWidth}px`,
+      height: `${elementHeight(node.node)}px`,
+    });
   }
+  const css = sanitizeCssForOutlook(node.node.css, { dropDisplay: true });
+  css.width = `${cellWidth}px`;
   return styleAttribute(css);
 }
 
@@ -143,9 +300,12 @@ function applyOutlookLineHeight(css: Record<string, string>): void {
  * Attributi HTML numerici richiesti da Outlook per le immagini. Lo stile
  * inline da solo non basta: Word/Outlook usa width/height dell'attributo.
  */
-function imageDimensionAttributes(node: LayoutNode): string {
+function imageDimensionAttributes(
+  node: LayoutNode,
+  widthOverride?: number,
+): string {
   const parts: string[] = [];
-  const width = Math.round(node.width);
+  const width = Math.round(widthOverride ?? node.width);
   const height = Math.round(node.height);
   if (Number.isFinite(width) && width > 0) {
     parts.push(`width="${width}"`);
@@ -312,10 +472,10 @@ function renderButton(node: LayoutNode, css: Record<string, string>): string {
 /**
  * Renderizza ricorsivamente un layout node (container o foglia) in HTML.
  */
-function renderNode(node: EmailTableNode): string {
-  const attrs = tdAttributes(node);
-  const style = nodeStyle(node);
-  const content = renderNodeContent(node);
+function renderNode(node: EmailTableNode, cellWidth: number): string {
+  const attrs = tdAttributes(node, cellWidth);
+  const style = nodeStyle(node, cellWidth);
+  const content = renderNodeContent(node.node, cellWidth);
 
   return `<td class="lk-cell"${attrs}${style}>${content}</td>`;
 }
@@ -323,31 +483,50 @@ function renderNode(node: EmailTableNode): string {
 /**
  * Renderizza il contenuto di una cella (se è un container annidato, tabella annidata).
  */
-function renderNodeContent(node: EmailTableNode): string {
-  if (node.node.isContainer && node.node.children.length > 0) {
-    return renderContainerTable(node.node);
+function renderNodeContent(node: LayoutNode, cellWidth: number): string {
+  if (node.isContainer && node.children.length > 0) {
+    return renderContainerTable(node, cellWidth);
   }
-  return renderLeafContent(node.node);
+  return renderLeafContent(node, cellWidth);
+}
+
+function renderDivider(
+  css: Record<string, string>,
+  cellWidth: number,
+): string {
+  const strokeWidth = css['border-width'] ?? '1px';
+  const borderStyle = css['border-style'] ?? 'solid';
+  const stroke = css['border-color'] ?? '#000000';
+  const width = Math.max(1, cellWidth);
+  return `<hr${styleAttribute({
+    border: '0',
+    'border-top': `${strokeWidth} ${borderStyle} ${stroke}`,
+    height: '0',
+    width: `${width}px`,
+    background: 'transparent',
+    margin: '0',
+  })} />`;
 }
 
 /**
  * Renderizza un contenuto foglia (testo, immagine, shape, pulsante, divider).
  */
 // eslint-disable-next-line complexity
-function renderLeafContent(node: EmailTableNode['node']): string {
+function renderLeafContent(node: LayoutNode, cellWidth: number): string {
   const css = sanitizeCssForOutlook(node.css);
   const type = node.type;
   if (type === 'TEXT' || type === 'BUTTON') {
     applyOutlookLineHeight(css);
   }
-  if (type === 'IMAGE' && css.display !== 'none') {
-    css.display = 'block';
-  }
-  const style = styleAttribute(css);
 
   switch (type) {
-    case 'TEXT':
-      return `<div${style}>${escapeHtml(node.text || '')}</div>`;
+    case 'TEXT': {
+      const innerCss = stripBoxCss(css);
+      innerCss.width = `${cellWidth}px`;
+      return `<div${styleAttribute(innerCss)}>${escapeHtml(
+        node.text || '',
+      )}</div>`;
+    }
 
     case 'IMAGE': {
       const src = resolveAssetUrl(node.src);
@@ -356,17 +535,41 @@ function renderLeafContent(node: EmailTableNode['node']): string {
       if (!src) {
         return '';
       }
-      return `<img src="${escapeHtml(src)}" alt="${escapeHtml(node.alt || '')}"${imageDimensionAttributes(node)} class="lk-img"${style} />`;
+      const innerCss = stripBoxCss(css);
+      innerCss.width = `${cellWidth}px`;
+      if (innerCss.display !== 'none') {
+        innerCss.display = 'block';
+      }
+      return `<img src="${escapeHtml(src)}" alt="${escapeHtml(
+        node.alt || '',
+      )}"${imageDimensionAttributes(
+        node,
+        cellWidth,
+      )} class="lk-img"${styleAttribute(innerCss)} />`;
     }
 
-    case 'SHAPE':
-      return `<div${style}>${escapeHtml(node.text || '')}</div>`;
+    case 'SHAPE': {
+      // La td è solo layout: la forma vive nel VML MSO per Outlook Desktop
+      // e nel div HTML con stili box per gli altri client. Niente doppioni.
+      const fallbackCss = { ...css, width: `${cellWidth}px` };
+      const fallback = `<div${styleAttribute(fallbackCss)}>${escapeHtml(
+        node.text || '',
+      )}</div>`;
+      const vml = buildShapeVml({
+        shapeType: node.shapeType,
+        width: cellWidth,
+        height: elementHeight(node),
+        css,
+        text: node.text || '',
+      });
+      return `<!--[if mso]>${vml}<![endif]--><!--[if !mso]><!-->${fallback}<!--<![endif]-->`;
+    }
 
     case 'BUTTON':
       return renderButton(node, css);
 
     case 'DIVIDER':
-      return `<hr${style} />`;
+      return renderDivider(css, cellWidth);
 
     case 'CONTAINER':
     case 'GROUP':
@@ -399,26 +602,31 @@ const CONTAINER_TABLE_NON_VISUAL_CSS = [
 ] as const;
 
 /**
- * Renderizza un container come tabella annidata (nested table).
+ * Renderizza un container come tabella annidata (nested table) con larghezza
+ * esplicita e righe posizionate tramite celle spaziatrici.
  */
-function renderContainerTable(container: LayoutNode): string {
-  const rows = groupChildrenByRow(container.children);
+function renderContainerTable(
+  container: LayoutNode,
+  effectiveWidth: number,
+): string {
+  const tableWidth = Math.max(1, roundedFinite(effectiveWidth, 1));
+  const rows = layoutRowGroups(
+    groupChildrenByRow(container.children),
+    container.x,
+    container.y,
+    tableWidth,
+  );
   const tableCss = sanitizeCssForOutlook(container.css, {
     dropDisplay: true,
   });
   for (const property of CONTAINER_TABLE_NON_VISUAL_CSS) {
     delete tableCss[property];
   }
+  tableCss.width = `${tableWidth}px`;
   const tableStyle = styleAttribute(tableCss);
-  let html = `<table role="presentation" cellspacing="0" cellpadding="0" border="0" class="lk-container"${tableStyle}>`;
+  let html = `<table role="presentation" cellspacing="0" cellpadding="0" border="0" width="${tableWidth}" class="lk-container"${tableStyle}>`;
 
-  for (const row of rows) {
-    html += '<tr class="lk-row">';
-    for (const child of row) {
-      html += renderNode({ node: child, colspan: 1, rowspan: 1 });
-    }
-    html += '</tr>';
-  }
+  html += renderRows(rows);
 
   html += '</table>';
   return html;
@@ -473,13 +681,13 @@ export function buildHtml(
   emailTree: EmailLayoutNode[],
   page?: HtmlPageOptions,
 ): string {
-  const tablesHtml = emailTree
-    .map(node => renderEmailLayoutNode(node))
-    .join('');
   const width =
     Number.isFinite(page?.width) && (page?.width ?? 0) > 0
       ? Math.round(page!.width)
       : 600;
+  const tablesHtml = emailTree
+    .map(node => renderEmailLayoutNode(node, width))
+    .join('');
   const backgroundColor = sanitizeCssColor(
     page?.backgroundColor || '#ffffff',
     '#ffffff',
@@ -509,12 +717,15 @@ ${colorSchemeMeta(forceLightTheme)}  <title>Lookout Export</title>
     body { width: 100%; }
     img { border: 0; outline: none; text-decoration: none; -ms-interpolation-mode: bicubic; }
     table { border-collapse: collapse; }
+    hr { margin: 0; border: 0; }
 ${lightThemeStyle(forceLightTheme, backgroundColor)}  </style>
   <!--[if !mso]><!-->
   <style>
     @media only screen and (max-width: 620px) {
       .lk-container { width: 100% !important; }
-      .lk-row > td, .lk-cell { display: block !important; width: 100% !important; box-sizing: border-box; }
+      .lk-row-table { width: 100% !important; }
+      .lk-spacer, .lk-spacer-row { display: none !important; }
+      .lk-row > td:not(.lk-spacer), .lk-cell { display: block !important; width: 100% !important; box-sizing: border-box; }
       .lk-img { width: 100% !important; height: auto !important; }
     }
   </style>
@@ -541,19 +752,19 @@ ${lightThemeStyle(forceLightTheme, backgroundColor)}  </style>
 }
 
 /**
- * Renderizza un singolo nodo EmailLayoutNode in una tabella HTML.
+ * Renderizza un singolo nodo EmailLayoutNode in una tabella HTML con larghezza
+ * esplicita pari alla larghezza pagina e righe/celle posizionate con spacer.
  */
-function renderEmailLayoutNode(node: EmailLayoutNode): string {
-  let html =
-    '<table role="presentation" cellspacing="0" cellpadding="0" border="0" width="100%">';
+function renderEmailLayoutNode(
+  node: EmailLayoutNode,
+  pageWidth: number,
+): string {
+  const tableWidth = Math.max(1, roundedFinite(pageWidth, 600));
+  const groups = node.rows.map(row => row.nodes.map(cell => cell.node));
+  const rows = layoutRowGroups(groups, 0, 0, tableWidth);
+  let html = `<table role="presentation" cellspacing="0" cellpadding="0" border="0" width="${tableWidth}" class="lk-row-table">`;
 
-  for (const row of node.rows) {
-    html += '<tr class="lk-row">';
-    for (const cell of row.nodes) {
-      html += renderNode(cell);
-    }
-    html += '</tr>';
-  }
+  html += renderRows(rows);
 
   html += '</table>';
   return html;
