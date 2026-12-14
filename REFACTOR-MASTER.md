@@ -2,7 +2,7 @@
 
 > Documento unico di orchestrazione per il refactoring dell'editor LOOKOUT.
 > Riscritto il 2026-12-14 con roadmap di implementazione a 10 step pensata per massimizzare la parallelizzazione agentica. Sostituisce `DOCS/REFACTOR-MASTER.md` (rimosso) e, per la parte editor UI, `DOCS/PIANO-RIFATTURA-UI.md` (resta come storico).
-> Stato esecuzione: **Step 1–4 completati** (`0edf3dd`, `c9dee31`, `8469116`; Fase 1 pushata in `80c7910`). **Step 5 in corso** con 6 agenti in parallelo: W9 (Topbar/chrome scuro), W8 (Livelli), W10 (Format painter), W13 (Export pack), W17 (Blocchi Outlook-safe) e W21 (pulizia emoji-icona residue). Poi Step 6–10.
+> Stato esecuzione: **Step 1–4 completati** (`0edf3dd`, `c9dee31`, `8469116`; Fase 1 pushata in `80c7910`). **Step 5 in corso** con 6 agenti in parallelo: W9 (Topbar/tema chiaro — correzione D23, niente dark mode), W8 (Livelli), W10 (Format painter), W13 (Export pack), W17 (Blocchi Outlook-safe) e W21 (pulizia emoji-icona residue). Poi Step 6–10.
 
 ---
 
@@ -47,6 +47,7 @@ Rendere l'editor più rapido, coerente e adatto a chi non è tecnico, con un out
 14. "Anteprima", "Esporta HTML" e "Impostazioni pagina" spostati a destra nell'header, allineati tra loro.
 15. La X di chiusura del pannello laterale sta sul pannello stesso, non nell'header in alto a destra.
 16. Griglia anche con righe orizzontali e snapping verticale, con passo intero a 20 px per la massima compatibilità Outlook.
+17. Interfaccia solo in tema chiaro: nessuna dark mode (D23).
 
 **Fase 2:** le 15 proposte accettate (Sezione 12), da eseguire dopo la chiusura della fase 1.
 
@@ -78,6 +79,7 @@ Rendere l'editor più rapido, coerente e adatto a chi non è tecnico, con un out
 | D20 | Azioni header | "Anteprima", "Esporta HTML" e "Impostazioni pagina" allineati a destra nell'header |
 | D21 | Chiusura pannello | La X di chiusura del pannello laterale è sul pannello stesso, non nell'header in alto a destra |
 | D22 | Griglia orizzontale | Griglia anche con righe orizzontali, snap verticale dei bordi superiore/inferiore, passo fisso intero di 20 px (niente subpixel) per compatibilità e resa stabile Outlook; guida orizzontale solo durante il drag agganciato |
+| D23 | Tema UI | **Solo tema chiaro** nell'interfaccia: nessuna dark mode, nessun toggle tema; editor e pannelli chiari, foglio bianco. Sostituisce "chrome scuro" di W9/PR-05 |
 
 ---
 
@@ -241,7 +243,7 @@ Ogni brief di workstream include queste regole; non vanno ripetute diversamente.
 | **2** | Fase 1 | **W1** Shell/Topbar senza mini barra (revisione D16–D21) · **W4** Proprietà/PageSettings (revisione D17) · **W20** Zoom + altezza pagina + righe orizzontali (3) | Step 1 (file `ColorPicker.tsx` presente) | W1: App/Topbar/useElementDrag/main.css (topbar/drawer); W4: Properties/PageSettings; W20: CanvasStage/CanvasLayer/ElementRenderer/snapping/main.css (canvas/pagina); nessun overlap | gate → commit `feat(ui): shell senza mini barra, etichette semplici, zoom scalato, altezza pagina e griglia orizzontale` |
 | **3** | Fase 1 QA | Orchestratore (revisione deepseek-flash) + fix mirati con agente | Step 1–2 | Tutti i test/snapshot | **FATTO** — gate verdi, review diff, **push `master`** (`80c7910`); Fase 1 chiusa |
 | **4** | Fase 2 | **W7** Icone + design system · **W11** Onboarding + checklist · **W16** Font fallback (anticipato, 3) | Step 3 | W7: componenti/DS/`ui.css`; W11: `App.tsx` + `Onboarding.tsx` + storage checklist; W16: `compiler/cssRules.ts` + golden; nessun overlap | **FATTO** — gate verdi (42 file, 514 test), commit `8469116` |
-| **5** | Fase 2 | **W9** Topbar/chrome scuro · **W8** Livelli · **W10** Format painter · **W13** Export pack · **W17** Blocchi Outlook-safe · **W21** Pulizia emoji-icona (6) | Step 4 (W7, W11, W16) | File disgiunti; W9 unico proprietario di `App.tsx`/`Topbar`/`main.css`/`design-tokens.css`; W17 crea test nuovi, non tocca i golden W16; W21 solo componenti residui | gate → commit `feat(ui): chrome scuro, livelli avanzati, format painter, export pack, blocchi Outlook e pulizia icone` |
+| **5** | Fase 2 | **W9** Topbar/tema chiaro · **W8** Livelli · **W10** Format painter · **W13** Export pack · **W17** Blocchi Outlook-safe · **W21** Pulizia emoji-icona (6) | Step 4 (W7, W11, W16) | File disgiunti; W9 unico proprietario di `App.tsx`/`Topbar`/`main.css`/`design-tokens.css`; W17 crea test nuovi, non tocca i golden W16; W21 solo componenti residui | gate → commit `feat(ui): topbar a gruppi e tema chiaro, livelli avanzati, format painter, export pack, blocchi Outlook e pulizia icone` |
 | **6** | Fase 2 | **W12** Autosave/versioni · **W14** Pre-flight/guardrail (2) | Step 5 (W9, W13) e Step 4 (W7, W11) | W12: storage/`App.tsx`/`Topbar`; W14: export/`preflight`/`htmlBuilder`/`PageSettingsPanel`; disgiunti | gate → commit `feat: versioni progetto, pre-flight e guardrail export` |
 | **7** | Fase 2 | **W15** Gestione progetti · **W18** Simulatore Outlook · **W19** Budget Gmail (3) | Step 6 (W12, W14) | W15: storage/`App.tsx`; W18: `ExportPreviewModal`; W19: `preflight`/`ExportPanel`/asset; W19 non tocca `storage/types.ts` (peso da `blob.size`) | gate → commit `feat: gestione progetti, simulatore Outlook e budget Gmail` |
 | **8** | Fase 2 QA | Orchestratore + fix mirati con agenti | Step 4–7 | Tutti i test/snapshot | Suite completa (2× se ci sono fix), review diff, gate Sezione 9, commit fix, **push `master`** |
@@ -420,11 +422,11 @@ Prerequisito comune: fase 1 committata (dopo Step 3). Valgono le regole della Se
 
 **Accettazione:** elimina con undo; riordino accessibile anche da tastiera; test aggiornati.
 
-### W9 — Topbar a gruppi + chrome scuro (PR-05) `[Step 5]`
+### W9 — Topbar a gruppi + tema chiaro (PR-05) `[Step 5]`
 
 **File:** `Topbar.tsx`, `App.tsx`, `main.css`, `design-tokens.css`, test shell.
 
-**Requisiti:** gruppi File/Modifica/Vista/Esporta con overflow; visibili Nuovo/Salva/Anteprima/Esporta; **D20** "Anteprima", "Esporta HTML" e "Impostazioni pagina" restano allineati a destra nell'header (i gruppi a sinistra, le azioni principali a destra); **D17** etichette in italiano semplice anche nei menu/tooltip; chrome scuro editor, foglio bianco; nuovi token dedicati.
+**Requisiti:** gruppi File/Modifica/Vista/Esporta con overflow; visibili Nuovo/Salva/Anteprima/Esporta; **D20** "Anteprima", "Esporta HTML" e "Impostazioni pagina" restano allineati a destra nell'header (i gruppi a sinistra, le azioni principali a destra); **D17** etichette in italiano semplice anche nei menu/tooltip; **D23 solo tema chiaro**: interfaccia light, nessuna dark mode né toggle tema, foglio bianco; nuovi token dedicati coerenti col tema chiaro.
 
 **Accettazione:** usabile a 1280×720 e 1024 px; tokens-check verde; test aggiornati.
 
@@ -667,7 +669,7 @@ Regola: se un'etichetta ripete il titolo della sezione o è ovvia dal controllo,
 - [ ] Icone SVG ovunque, zero emoji-icona.
 - [ ] Controlli coerenti tra pannelli.
 - [ ] Livelli: ricerca, drag&drop, miniatura, elimina con undo.
-- [ ] Topbar a gruppi e chrome scuro; layout a 1024 px.
+- [ ] Topbar a gruppi e interfaccia solo tema chiaro (nessuna dark mode); layout a 1024 px.
 - [ ] Format painter su più elementi.
 - [ ] Onboarding al primo avvio + checklist.
 - [ ] "Salvato alle HH:MM" + ripristino versione.
@@ -691,7 +693,7 @@ Accettate il 2026-12-14. Scartate: PR-04, PR-06, PR-07, PR-08, PR-15.
 | PR-01 | Iconografia SVG unificata | W7 |
 | PR-02 | Mini design system interno | W7 |
 | PR-03 | Livelli: riordino, ricerca, miniature, **elimina** | W8 |
-| PR-05 | Topbar a gruppi + chrome scuro | W9 |
+| PR-05 | Topbar a gruppi + tema chiaro (no dark mode) | W9 |
 | PR-09 | Format painter | W10 |
 | PR-10 | Onboarding 3 step + checklist | W11 |
 | PR-11 | Autosave visibile + versioni | W12 |
@@ -756,6 +758,7 @@ Accettate il 2026-12-14. Scartate: PR-04, PR-06, PR-07, PR-08, PR-15.
 | 2026-12-14 | Step 2 completato (W1, W4, W20): commit `c9dee31`; gate verdi (40 file, 491 test, build, tokens, policy, guard, size, audit). Prossimo Step 3: QA Fase 1 + push |
 | 2026-12-14 | Step 3 completato: Fase 1 pushata su `origin/master` (`80c7910`). Step 4 avviato con W7+W11+W16 in parallelo (W16 anticipato per overlap) |
 | 2026-12-14 | Step 4 completato (W7, W11, W16): commit `8469116`, 42 file / 514 test, gate verdi. Step 5 avviato con W9, W8, W10, W13, W17, W21 (6 agenti paralleli) |
+| 2026-12-14 | Correzione utente D23: interfaccia SOLO tema chiaro, nessuna dark mode; W9 "chrome scuro" sostituito da "tema chiaro" (nessun toggle tema) |
 | — | Esecuzione fase 1 (in corso: Step 2–3 da eseguire) |
 | — | Esecuzione fase 2 (da avviare: Step 4–10) |
 | — | Pausa utente a fine Fase 1 (dopo Step 3) |
