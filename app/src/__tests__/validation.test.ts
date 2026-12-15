@@ -337,9 +337,9 @@ describe('VALIDATION_CODES - input → code + message + fixHint', () => {
     ).toBe(false);
   });
 
-  it('accetta clip-path polygon del fallback forme ma rifiuta style non sicuri', () => {
+  it('accetta il fallback forme con border-radius/glifi ma rifiuta style non sicuri', () => {
     const allowed = validateHtmlString(
-      '<div style="background-color:#dbeafe;clip-path:polygon(50% 0%, 100% 100%, 0% 100%)">Forma</div>',
+      '<div style="background-color:transparent;border:0;color:#dbeafe;font-family:\'Segoe UI Symbol\',Arial,sans-serif;text-align:center">&#9733;</div>',
     );
     expect(allowed).toHaveLength(0);
 

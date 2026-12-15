@@ -966,3 +966,9 @@ Fix applicato:
 - Sfondo pagina applicato anche allo wrapper esterno (`table`/`td`) con `background-color` sanificato, oltre al body.
 - fallbackColor overlay: se un testo overlay è chiaro (luminanza >= 0.6) usa `#1e293b`, altrimenti `#ffffff`.
 - Da rigenerare i test (02, 06, 08, 09 ecc.) e far verificare la ricezione su outlook.com.
+
+### Esito fix Outlook.com (2026-12-15)
+- Fallback forme senza `clip-path`: glifi/border-radius; VML per Outlook classico invariato.
+- Sfondo pagina su table/td wrapper + body; overlay fallback scuro per testi chiari.
+- Rigenerati `02-colori-bordi-forme`, `08-per-arianna`, `09-per-jess` (nessun clip-path nell'HTML; glifi presenti; overlay Jess bg #1e293b; wrapper bg #070b14).
+- QA completa e push; in attesa nuova prova di ricezione su outlook.com.

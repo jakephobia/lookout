@@ -318,6 +318,7 @@ describe('Colori Outlook — rgba/hsla approssimati a tinta solida', () => {
     const issues = validateOutlookCompatibility(project);
 
     expect(html).toContain('background:#ff0000');
+    expect(html).toContain('style="background-color:#ff0000;"');
     expect(
       issues.some(
         issue =>
@@ -325,6 +326,29 @@ describe('Colori Outlook — rgba/hsla approssimati a tinta solida', () => {
           issue.code === VALIDATION_CODES.RGBA_NOT_SUPPORTED,
       ),
     ).toBe(true);
+  });
+
+  it('le forme con glifi non emettono clip-path e passano validateHtmlString', () => {
+    const shapes = ['triangle', 'star-5', 'arrow-right', 'chevron'].map(
+      (shapeType, index) =>
+        makeElement({
+          id: `shape-${index}`,
+          type: 'SHAPE',
+          y: 30 + index * 80,
+          width: 120,
+          height: 60,
+          text: '',
+          fill: '#dbeafe',
+          stroke: '#2563eb',
+          strokeWidth: 2,
+          borderStyle: 'solid',
+          shapeType,
+        }),
+    );
+    const html = renderProject(makeProject(shapes));
+
+    expect(html).not.toContain('clip-path');
+    expect(validateHtmlString(html)).toHaveLength(0);
   });
 });
 

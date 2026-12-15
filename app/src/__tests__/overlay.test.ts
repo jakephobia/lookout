@@ -392,6 +392,16 @@ describe('Colore di fallback per contrasto', () => {
     ).toBe('#ffffff');
   });
 
+  it('usa fondo scuro con testi verdi/ciano/chiari (caso reale Outlook.com)', () => {
+    expect(
+      computeOverlayFallbackColor([
+        { type: 'TEXT', css: { color: '#22c55e' } },
+        { type: 'TEXT', css: { color: '#22d3ee' } },
+        { type: 'TEXT', css: { color: '#e2e8f0' } },
+      ]),
+    ).toBe('#1e293b');
+  });
+
   it('include il fill dei pulsanti quando non ci sono colori testo', () => {
     expect(
       computeOverlayFallbackColor([

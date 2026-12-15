@@ -12,7 +12,11 @@ import {
 } from './cssRules';
 import { groupChildrenByRow } from './rowGrouping';
 import { resolveAssetUrl } from './assetResolver';
-import { buildShapeCssFallback, buildShapeVml } from './shapeVml';
+import {
+  buildShapeCssFallback,
+  buildShapeVml,
+  getShapeFallbackGlyph,
+} from './shapeVml';
 import type { EmailLayoutNode, EmailTableNode, LayoutNode } from './types';
 
 export interface SanitizeCssForOutlookOptions {
@@ -636,13 +640,45 @@ function renderLeafContent(
       // La td è solo layout: la forma vive nel VML MSO per Outlook Desktop
       // e nel div HTML con stili box per gli altri client. Niente doppioni.
       const height = elementHeight(node);
+      const shapeText = node.text || '';
+      const glyph = getShapeFallbackGlyph(node.shapeType, shapeText);
+      if (glyph) {
+        // Fallback a glifo: niente bordo/sfondo né clip-path, testo centrato.
+        const glyphCss = buildShapeCssFallback(
+          node.shapeType,
+          cellWidth,
+          height,
+          css,
+          shapeText,
+        );
+        const fallback = `<div${styleAttribute(
+          glyphCss,
+        )}>${escapeHtml(glyph)}</div>`;
+        if (plainMso) {
+          return fallback;
+        }
+        const vml = buildShapeVml({
+          shapeType: node.shapeType,
+          width: cellWidth,
+          height,
+          css,
+          text: shapeText,
+        });
+        return `<!--[if mso]>${vml}<![endif]--><!--[if !mso]><!-->${fallback}<!--<![endif]-->`;
+      }
       const fallbackCss = {
         ...css,
         width: `${cellWidth}px`,
-        ...buildShapeCssFallback(node.shapeType, cellWidth, height, css),
+        ...buildShapeCssFallback(
+          node.shapeType,
+          cellWidth,
+          height,
+          css,
+          shapeText,
+        ),
       };
       const fallback = `<div${styleAttribute(fallbackCss)}>${escapeHtml(
-        node.text || '',
+        shapeText,
       )}</div>`;
       if (plainMso) {
         return fallback;
@@ -652,7 +688,7 @@ function renderLeafContent(
         width: cellWidth,
         height,
         css,
-        text: node.text || '',
+        text: shapeText,
       });
       return `<!--[if mso]>${vml}<![endif]--><!--[if !mso]><!-->${fallback}<!--<![endif]-->`;
     }
@@ -842,6 +878,7 @@ export function buildHtml(
     page?.backgroundColor || '#ffffff',
     '#ffffff',
   );
+  const safeBackgroundColor = escapeHtml(backgroundColor);
   const forceLightTheme = page?.forceLightTheme ?? true;
 
   const html = `<!DOCTYPE html>
@@ -881,10 +918,10 @@ ${lightThemeStyle(forceLightTheme, backgroundColor)}  </style>
   </style>
   <!--<![endif]-->
 </head>
-<body${forceLightBodyAttribute(forceLightTheme)} style="margin:0;padding:0;background:${escapeHtml(backgroundColor)};width:100% !important;-webkit-text-size-adjust:100%;-ms-text-size-adjust:100%;">
-  <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0">
+<body${forceLightBodyAttribute(forceLightTheme)} style="margin:0;padding:0;background:${safeBackgroundColor};width:100% !important;-webkit-text-size-adjust:100%;-ms-text-size-adjust:100%;">
+  <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="background-color:${safeBackgroundColor};">
     <tr>
-      <td align="center" valign="top">
+      <td align="center" valign="top" style="background-color:${safeBackgroundColor};">
         <table role="presentation" cellspacing="0" cellpadding="0" border="0" width="${width}" class="lk-container">
           <tr>
             <td>

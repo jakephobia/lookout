@@ -49,6 +49,50 @@ const POLYGON_SIDES: Record<string, number> = {
   octagon: 8,
 };
 
+/**
+ * Glifi usati nel fallback HTML non-MSO al posto del `clip-path` (rimosso
+ * dalla sanitizzazione lato server di Outlook.com/Nuovo Outlook). Il VML MSO
+ * per Outlook classico continua a usare le geometrie originali.
+ */
+const SHAPE_GLYPHS: Record<string, string> = {
+  'star-5': '\u2605',
+  'star-6': '\u2736',
+  'star-8': '\u2737',
+  triangle: '\u25b2',
+  pentagon: '\u2b1f',
+  hexagon: '\u2b22',
+  octagon: '\u2b22',
+  'arrow-right': '\u2192',
+  'arrow-left': '\u2190',
+  'arrow-up': '\u2191',
+  'arrow-down': '\u2193',
+  'arrow-double': '\u2194',
+  chevron: '\u276f',
+};
+
+const HORIZONTAL_GLYPH_SHAPES = new Set([
+  'arrow-right',
+  'arrow-left',
+  'arrow-double',
+  'chevron',
+]);
+
+const GLYPH_FONT_FAMILY =
+  "'Segoe UI Symbol','Apple Symbols','Noto Sans Symbols 2',Arial,sans-serif";
+const GLYPH_FONT_SCALE = 0.9;
+const HORIZONTAL_GLYPH_WIDTH_SCALE = 0.8;
+const HORIZONTAL_GLYPH_HEIGHT_SCALE = 0.9;
+
+/** Border-radius approssimati per le sagome non riproducibili via clip-path. */
+const APPROXIMATE_BORDER_RADIUS: Record<string, string> = {
+  ribbon: '0 0 18px 18px',
+  streamer: '0 50% 50% 0',
+  tag: '0 12px 12px 0',
+  speech: '12px 12px 12px 0',
+  'callout-rect': '8px 8px 8px 0',
+  balloon: '50% 50% 50% 0',
+};
+
 const TEXT_CSS_PROPERTIES = [
   'color',
   'font-family',
@@ -540,66 +584,97 @@ function renderStarShape(
   return renderPathShape(points, width, height, css, text);
 }
 
-const CSS_PERCENT_SCALE = 100;
-
-function formatCssPercent(value: number): string {
-  const rounded =
-    Math.round(value * CSS_PERCENT_SCALE) / CSS_PERCENT_SCALE;
-  if (!Number.isFinite(rounded) || Object.is(rounded, -0)) {
-    return '0%';
-  }
-  return `${rounded}%`;
-}
-
-function pointsToCssPolygon(
-  points: readonly Point[],
-  width: number,
-  height: number,
-): string {
-  return points
-    .map(
-      ([x, y]) =>
-        `${formatCssPercent((x / width) * 100)} ${formatCssPercent(
-          (y / height) * 100,
-        )}`,
-    )
-    .join(', ');
-}
-
-function cssFallbackPolygonPoints(
+function glyphFontSize(
   shapeType: string,
   width: number,
   height: number,
-): Point[] | null {
-  const sides = POLYGON_SIDES[shapeType];
-  if (sides) {
-    return regularPolygonPoints(sides, width, height);
+): number {
+  if (HORIZONTAL_GLYPH_SHAPES.has(shapeType)) {
+    return Math.max(
+      1,
+      Math.round(
+        Math.min(
+          width * HORIZONTAL_GLYPH_WIDTH_SCALE,
+          height * HORIZONTAL_GLYPH_HEIGHT_SCALE,
+        ),
+      ),
+    );
   }
-  const starMatch = /^star-(\d+)$/.exec(shapeType);
-  if (starMatch) {
-    const numPoints = Number.parseInt(starMatch[1] ?? '', 10);
-    if (Number.isFinite(numPoints) && numPoints >= 3) {
-      return starPoints(numPoints, width, height);
-    }
+  return Math.max(
+    1,
+    Math.round(Math.min(width, height) * GLYPH_FONT_SCALE),
+  );
+}
+
+function glyphColor(css: Record<string, string>): string {
+  const fill = parseFill(css);
+  if (fill) {
+    return fill;
   }
-  const arrow = arrowPointsFor(shapeType, width, height);
-  if (arrow) {
-    return arrow;
+  const stroke = (css['border-color'] ?? '').trim();
+  if (stroke && stroke.toLowerCase() !== 'transparent') {
+    return stroke;
   }
-  const pathData = SHAPE_PATHS[shapeType];
-  if (pathData) {
-    return parseSvgPathPoints(pathData, width, height);
+  return css.color?.trim() || DEFAULT_LINE_COLOR;
+}
+
+/**
+ * Restituisce il glifo da mostrare nel fallback non-MSO per le forme senza
+ * testo. Se la forma contiene testo, il testo resta protagonista e si usa un
+ * box arrotondato approssimato.
+ */
+export function getShapeFallbackGlyph(
+  shapeType: string | undefined,
+  text = '',
+): string | null {
+  const type = shapeType ?? '';
+  const glyph = SHAPE_GLYPHS[type];
+  if (!glyph || text.trim().length > 0) {
+    return null;
   }
-  return null;
+  return glyph;
+}
+
+function glyphFallbackCss(
+  shapeType: string,
+  width: number,
+  height: number,
+  css: Record<string, string>,
+): Record<string, string> {
+  const normalizedWidth = normalizeDimension(width);
+  const normalizedHeight = normalizeDimension(height);
+  const style: Record<string, string> = {
+    width: `${normalizedWidth}px`,
+    height: `${normalizedHeight}px`,
+    'text-align': 'center',
+    'line-height': `${normalizedHeight}px`,
+    'font-size': `${glyphFontSize(
+      shapeType,
+      normalizedWidth,
+      normalizedHeight,
+    )}px`,
+    'font-family': GLYPH_FONT_FAMILY,
+    color: glyphColor(css),
+    'background-color': 'transparent',
+    border: '0',
+  };
+  if (HORIZONTAL_GLYPH_SHAPES.has(shapeType)) {
+    style['font-weight'] = 'bold';
+  }
+  return style;
+}
+
+function glyphTextBorderRadius(shapeType: string): string {
+  return HORIZONTAL_GLYPH_SHAPES.has(shapeType) ? '999px' : '50%';
 }
 
 /**
  * Proprietà CSS aggiuntive per il fallback HTML non-MSO delle forme
  * (Nuovo Outlook/Chromium/Gmail, che ignorano i commenti condizionali VML).
  *
- * Riusa le stesse geometrie del VML convertendo i vertici in percentuale
- * rispetto al box, così la sagoma coincide con quella dell'editor. Il bordo
- * viene tagliato dal clip-path: è accettato in questa prova di fallback.
+ * Niente `clip-path`: Outlook.com lo rimuove lato server lasciando quadrati
+ * colorati. Le forme a glifo diventano testo (con font di simboli), le altre
+ * usano `border-radius` approssimati o il cornerRadius già presente.
  * Il VML MSO per Outlook classico resta invariato.
  */
 export function buildShapeCssFallback(
@@ -607,6 +682,7 @@ export function buildShapeCssFallback(
   width: number,
   height: number,
   css: Record<string, string>,
+  text = '',
 ): Record<string, string> {
   const type = shapeType ?? '';
   if (type === 'circle' || type === 'ellipse' || type === 'seal') {
@@ -616,25 +692,21 @@ export function buildShapeCssFallback(
     return { 'border-radius': '999px' };
   }
 
-  const normalizedWidth = normalizeDimension(width);
-  const normalizedHeight = normalizeDimension(height);
-  const points = cssFallbackPolygonPoints(
-    type,
-    normalizedWidth,
-    normalizedHeight,
-  );
-  if (points && points.length > 0) {
-    return {
-      'clip-path': `polygon(${pointsToCssPolygon(
-        points,
-        normalizedWidth,
-        normalizedHeight,
-      )})`,
-    };
+  const glyph = getShapeFallbackGlyph(type, text);
+  if (glyph) {
+    return glyphFallbackCss(type, width, height, css);
+  }
+  if (Object.prototype.hasOwnProperty.call(SHAPE_GLYPHS, type)) {
+    return { 'border-radius': glyphTextBorderRadius(type) };
   }
 
-  // Tipi rettangolari (rect/square/label/spacer/image/gif/svg e sconosciuti):
-  // nessun clip-path; conserva il cornerRadius già mappato in border-radius.
+  const approximateRadius = APPROXIMATE_BORDER_RADIUS[type];
+  if (approximateRadius) {
+    return { 'border-radius': approximateRadius };
+  }
+
+  // Tipi rettangolari (rect/square/label/spacer/image/gif/svg/line e
+  // sconosciuti): conserva il cornerRadius già mappato in border-radius.
   const radius = parseBorderRadius(css);
   if (radius > 0) {
     return { 'border-radius': `${radius}px` };

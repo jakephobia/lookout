@@ -85,6 +85,23 @@ describe('Outlook compiler', () => {
     expect(html).not.toContain('position:absolute');
   });
 
+  it('conserva lo sfondo pagina sul wrapper esterno per Outlook.com', () => {
+    const project = makeProject([makeElement()]);
+    const page = { ...project.data.page, backgroundColor: '#0f172a' };
+    const html = buildHtml(
+      buildEmailLayoutTree(buildLayoutTree(project)),
+      page,
+    );
+
+    expect(html).toContain(
+      '<table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="background-color:#0f172a;">',
+    );
+    expect(html).toContain(
+      '<td align="center" valign="top" style="background-color:#0f172a;">',
+    );
+    expect(html).toContain('background:#0f172a;');
+  });
+
   it('reports UNSAFE for prohibited HTML tags and flex/grid CSS', () => {
     const element = makeElement({
       id: 'unsafe-1',
@@ -802,9 +819,17 @@ describe('Outlook compiler', () => {
         expect(buildShapeCssFallback('circle', 100, 50, css)).toEqual({
           'border-radius': '50%',
         });
+        const triangle = buildShapeCssFallback('triangle', 100, 100, css);
+        expect(triangle).not.toHaveProperty('clip-path');
+        expect(triangle['background-color']).toBe('transparent');
+        expect(triangle.color).toBe('#dbeafe');
+        expect(triangle['font-family']).toContain('Segoe UI Symbol');
         expect(
-          buildShapeCssFallback('triangle', 100, 100, css)['clip-path'],
-        ).toBe('polygon(50% 0%, 93.3% 75%, 6.7% 75%)');
+          buildShapeCssFallback('triangle', 100, 100, {
+            'background-color': 'transparent',
+            'border-color': '#2563eb',
+          }).color,
+        ).toBe('#2563eb');
         expect(css).toEqual({ 'background-color': '#dbeafe' });
       });
 
@@ -825,70 +850,90 @@ describe('Outlook compiler', () => {
         expect(badgeStyle).not.toContain('clip-path');
       });
 
-      it('fallback HTML: poligoni, stelle e frecce usano clip-path polygon in percentuale', () => {
-        const triangleStyle = shapeFallbackStyle(
-          renderShapes([makeShape('triangle', { width: 160, height: 80 })]),
-        );
-        expect(triangleStyle).toContain(
-          'clip-path:polygon(50% 0%, 71.65% 75%, 28.35% 75%)',
-        );
+      it('fallback HTML: poligoni, stelle, frecce e chevron usano glifi senza clip-path', () => {
+        const glyphByType: Record<string, string> = {
+          triangle: '\u25b2',
+          pentagon: '\u2b1f',
+          hexagon: '\u2b22',
+          octagon: '\u2b22',
+          'star-5': '\u2605',
+          'star-6': '\u2736',
+          'star-8': '\u2737',
+          'arrow-right': '\u2192',
+          'arrow-left': '\u2190',
+          'arrow-up': '\u2191',
+          'arrow-down': '\u2193',
+          'arrow-double': '\u2194',
+          chevron: '\u276f',
+        };
 
-        for (const shapeType of [
-          'pentagon',
-          'hexagon',
-          'octagon',
-          'star-5',
-          'star-6',
-          'star-8',
-          'arrow-right',
-          'arrow-left',
-          'arrow-up',
-          'arrow-down',
-          'arrow-double',
-        ]) {
-          const style = shapeFallbackStyle(
-            renderShapes([makeShape(shapeType)]),
-          );
-          expect(style, shapeType).toContain('clip-path:polygon(');
-          expect(style, shapeType).not.toContain('NaN');
+        for (const [shapeType, glyph] of Object.entries(glyphByType)) {
+          const html = renderShapes([makeShape(shapeType)]);
+          expect(html, shapeType).not.toContain('clip-path');
+          const style = shapeFallbackStyle(html);
+          expect(style, shapeType).toContain('background-color:transparent');
+          expect(style, shapeType).toContain('Segoe UI Symbol');
+          expect(style, shapeType).toContain('Noto Sans Symbols 2');
+          expect(style, shapeType).toContain('text-align:center');
+          expect(style, shapeType).toContain('line-height:80px');
+          expect(style, shapeType).toContain('height:80px');
+          expect(style, shapeType).toContain('color:#dbeafe');
+          expect(style, shapeType).toContain('border:0');
+          expect(style, shapeType).not.toContain('border-radius');
+          const fallbackContent =
+            html.match(
+              /<!--\[if !mso\]><!--><div style="[^"]*">([^<]*)<\/div><!--<!\[endif\]-->/,
+            )?.[1] ?? '';
+          expect(fallbackContent, shapeType).toBe(glyph);
         }
 
-        const star5Style = shapeFallbackStyle(
+        const starStyle = shapeFallbackStyle(
           renderShapes([makeShape('star-5')]),
         );
-        expect(star5Style.match(/%/g) ?? []).toHaveLength(20);
+        expect(starStyle).toContain('font-size:72px');
+        expect(starStyle).not.toContain('font-weight:bold');
 
         const arrowStyle = shapeFallbackStyle(
           renderShapes([makeShape('arrow-right')]),
         );
-        expect(arrowStyle.match(/%/g) ?? []).toHaveLength(14);
+        expect(arrowStyle).toContain('font-weight:bold');
+        expect(arrowStyle).not.toContain('NaN');
 
-        const doubleArrowStyle = shapeFallbackStyle(
-          renderShapes([makeShape('arrow-double')]),
+        const transparentFill = shapeFallbackStyle(
+          renderShapes([
+            makeShape('triangle', {
+              fill: 'transparent',
+              stroke: '#2563eb',
+            }),
+          ]),
         );
-        expect(doubleArrowStyle.match(/%/g) ?? []).toHaveLength(20);
+        expect(transparentFill).toContain('color:#2563eb');
       });
 
-      it('fallback HTML: chevron e tracciati nominati usano gli stessi vertici in percentuale', () => {
-        const chevronStyle = shapeFallbackStyle(
-          renderShapes([makeShape('chevron')]),
-        );
-        expect(chevronStyle).toContain(
-          'clip-path:polygon(0% 50%, 80% 0%, 100% 50%, 80% 100%)',
-        );
+      it('fallback HTML: forma a glifo con testo resta testo con box arrotondato', () => {
+        const html = renderShapes([makeShape('triangle', { text: 'Ciao' })]);
+        const style = shapeFallbackStyle(html);
+        expect(html).not.toContain('clip-path');
+        expect(style).toContain('border-radius:50%');
+        expect(html).toContain('>Ciao</div><!--<![endif]-->');
+        expect(html).not.toContain('\u25b2');
+      });
 
-        for (const shapeType of [
-          'ribbon',
-          'streamer',
-          'tag',
-          'speech',
-          'callout-rect',
-          'balloon',
-        ]) {
-          const style = shapeFallbackStyle(
-            renderShapes([makeShape(shapeType)]),
-          );
-          expect(style, shapeType).toContain('clip-path:polygon(');
+      it('fallback HTML: ribbon e tracciati nominati usano border-radius approssimato', () => {
+        const expectedRadius: Record<string, string> = {
+          ribbon: 'border-radius:0 0 18px 18px',
+          streamer: 'border-radius:0 50% 50% 0',
+          tag: 'border-radius:0 12px 12px 0',
+          speech: 'border-radius:12px 12px 12px 0',
+          'callout-rect': 'border-radius:8px 8px 8px 0',
+          balloon: 'border-radius:50% 50% 50% 0',
+        };
+
+        for (const [shapeType, declaration] of Object.entries(expectedRadius)) {
+          const html = renderShapes([makeShape(shapeType)]);
+          expect(html, shapeType).not.toContain('clip-path');
+          const style = shapeFallbackStyle(html);
+          expect(style, shapeType).toContain(declaration);
           expect(style, shapeType).not.toContain('NaN');
         }
       });
@@ -905,9 +950,9 @@ describe('Outlook compiler', () => {
           'line',
           'tipo-sconosciuto',
         ]) {
-          const style = shapeFallbackStyle(
-            renderShapes([makeShape(shapeType)]),
-          );
+          const html = renderShapes([makeShape(shapeType)]);
+          expect(html, shapeType).not.toContain('clip-path');
+          const style = shapeFallbackStyle(html);
           expect(style, shapeType).not.toContain('clip-path');
         }
 
@@ -931,13 +976,9 @@ describe('Outlook compiler', () => {
           expect(mso, shapeType).toContain('<v:');
           expect(mso, shapeType).not.toContain('clip-path');
           expect(mso, shapeType).not.toContain('border-radius:50%');
+          expect(html, shapeType).not.toContain('clip-path');
           const fallbackIndex = html.indexOf('<!--[if !mso]><!-->');
           expect(fallbackIndex, shapeType).toBeGreaterThan(-1);
-          if (html.includes('clip-path')) {
-            expect(html.indexOf('clip-path'), shapeType).toBeGreaterThan(
-              fallbackIndex,
-            );
-          }
         }
       });
 

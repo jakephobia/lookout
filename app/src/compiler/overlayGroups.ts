@@ -18,7 +18,8 @@ export const OVERLAY_OVERLAP_THRESHOLD = 0.6;
 
 const OVERLAY_FALLBACK_DARK = '#1e293b';
 const OVERLAY_FALLBACK_LIGHT = '#ffffff';
-const LUMINANCE_LIGHT_THRESHOLD = 0.5;
+const LUMINANCE_LIGHT_THRESHOLD = 0.6;
+const AVERAGE_LUMINANCE_LIGHT_THRESHOLD = 0.5;
 const HEX_RADIX = 16;
 const SHORT_HEX_LENGTH = 3;
 const GREEN_CHANNEL_START = 2;
@@ -220,8 +221,9 @@ const BUTTON_TYPE: ReadonlySet<ElementType> = new Set<ElementType>(['BUTTON']);
 
 /**
  * Sceglie il colore di riserva del blocco overlay in base alla luminanza dei
- * testi contenuti: testi chiari → fondo scuro, testi scuri → fondo bianco.
- * Se non ci sono colori testo utilizzabili, guarda il fill dei pulsanti.
+ * testi contenuti: se almeno un testo è chiaro o la media è alta usa un fondo
+ * scuro, altrimenti (testi tutti scuri) usa il bianco. Se non ci sono colori
+ * testo utilizzabili, guarda il fill dei pulsanti.
  */
 export function computeOverlayFallbackColor(
   sources: readonly OverlayColorSource[],
@@ -233,9 +235,12 @@ export function computeOverlayFallbackColor(
   if (luminances.length === 0) {
     return OVERLAY_FALLBACK_DARK;
   }
+  const hasLightSource = luminances.some(
+    value => value >= LUMINANCE_LIGHT_THRESHOLD,
+  );
   const average =
     luminances.reduce((total, value) => total + value, 0) / luminances.length;
-  return average >= LUMINANCE_LIGHT_THRESHOLD
+  return hasLightSource || average >= AVERAGE_LUMINANCE_LIGHT_THRESHOLD
     ? OVERLAY_FALLBACK_DARK
     : OVERLAY_FALLBACK_LIGHT;
 }
