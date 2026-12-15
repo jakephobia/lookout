@@ -972,3 +972,8 @@ Fix applicato:
 - Sfondo pagina su table/td wrapper + body; overlay fallback scuro per testi chiari.
 - Rigenerati `02-colori-bordi-forme`, `08-per-arianna`, `09-per-jess` (nessun clip-path nell'HTML; glifi presenti; overlay Jess bg #1e293b; wrapper bg #070b14).
 - QA completa e push; in attesa nuova prova di ricezione su outlook.com.
+
+### Ricezione reale Test unico (2026-12-15) — secondo riscontro
+- Conservati: sfondo scuro pagina/wrapper, glifi forme, contenitori/td (box IN BOX, blocchi, immagini con bordo), alt immagine rotta.
+- Persi in ricezione/inoltro: sfondi/bordi dei `<div>` delle SHAPE non a glifo (riquadri, cerchio, quadrato, ribbon, ecc. spariti), e i pulsanti `<a>` resi come semplice testo colorato senza box (display:width/line-height/background su `<a>` rimossi o non funzionanti).
+- Fix: per le SHAPE box usare una tabella/cella annidata (`<td>` con background/border/border-radius + testo/glifo) invece del `<div>`; cerchio/seal con glifo `●`; per i pulsanti usare tabella/cella annidata con background/border/radius/altezza/larghezza e anchor solo per testo/link (td conserva il box in ricezione); VML classico invariato.
