@@ -990,3 +990,9 @@ Fix applicato:
 - Overlay: se Outlook blocca le immagini remote, l'immagine di sfondo non si vede ma il fallback scuro `#1e293b` mantiene i testi leggibili; con "Scarica immagini" compare il banner.
 - Immagine con URL non valido: Outlook app mostra il proprio placeholder + testo alternativo/caption; web/altri mostrano alt. Comportamento atteso.
 - Nota: solo `10-test-unico` è stato rigenerato con l'ultima versione (v6); gli altri file 02/08/09 restano alla versione precedente e non vanno più rigenerati salvo richiesta.
+
+---
+
+## 22. Backlog v1+ (da fare più avanti, NON ora)
+
+- **Estensione export progetti → `.lmd` (Lookout Mail Design)**: cambiare l'estensione dei file progetto esportati/importati da `.maildesigner` a `.lmd`; aggiornare export, import, file picker/dialog, test, documentazione e mantenere compatibilità in lettura con i vecchi file `.maildesigner` (o migrazione guidata). Da pianificare dopo il rilascio v1.
