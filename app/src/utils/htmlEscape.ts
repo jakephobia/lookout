@@ -20,8 +20,8 @@ export function escapeHtml(text: string): string {
 export function escapeMultilineHtml(text: string): string {
   const normalized = text
     .replace(/\r\n|\r/g, '\n')
-    // Elimina righe vuote iniziali/finali (spesso lasciate dall'editor):
-    // in email gonfierebbero il box e sposterebbero il layout.
-    .replace(/^(?:[ \t]*\n)+|(?:\n[ \t]*)+$/g, '');
+    // Elimina solo le righe vuote FINALI (spesso lasciate dall'editor):
+    // in email gonfierebbero il box. Le righe iniziali restano come in editor.
+    .replace(/(?:\n[ \t]*)+$/g, '');
   return escapeHtml(normalized).replace(/\n/g, '<br>');
 }
