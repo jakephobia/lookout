@@ -64,7 +64,7 @@ function makeProject(elements: CanvasElement[]): Project {
 }
 
 /**
- * Catena di container annidati: l'elemento i-th è figlio del precedente.
+ * Catena di container annidati: l'elemento i-th Ã¨ figlio del precedente.
  * Utile per testare NESTING_TOO_DEEP e CONTAINER_LIMIT_EXCEEDED.
  */
 function makeChain(length: number): CanvasElement[] {
@@ -89,7 +89,7 @@ function findIssueByCode(
   return issues.find(i => i.code === code);
 }
 
-describe('VALIDATION_CODES - input → code + message + fixHint', () => {
+describe('VALIDATION_CODES - input â†’ code + message + fixHint', () => {
   it("TAG_NOT_ALLOWED: tag sconosciuto nell'HTML generato", () => {
     const issues = validateHtmlString(
       '<html><head><title>T</title></head><body><unknown>ciao</unknown></body></html>',
@@ -115,7 +115,7 @@ describe('VALIDATION_CODES - input → code + message + fixHint', () => {
   });
 
   it('BORDER_RADIUS_NOT_SUPPORTED: elemento con angoli arrotondati', () => {
-    const element = makeElement({ cornerRadius: 8 }); // → border-radius: 8px
+    const element = makeElement({ type: 'SHAPE', cornerRadius: 8 }); // â†’ border-radius: 8px
     const issues = validateElement(element);
     const issue = findIssueByCode(
       issues,
@@ -151,7 +151,7 @@ describe('VALIDATION_CODES - input → code + message + fixHint', () => {
   });
 
   it('NESTING_TOO_DEEP: annidamento oltre 4 livelli', () => {
-    // 6 elementi in catena: depth dell'ultimo = 5 (> 4 → warning)
+    // 6 elementi in catena: depth dell'ultimo = 5 (> 4 â†’ warning)
     const elements = makeChain(6);
     const issues = validateOutlookCompatibility(makeProject(elements));
 
@@ -166,7 +166,7 @@ describe('VALIDATION_CODES - input → code + message + fixHint', () => {
   });
 
   it('CONTAINER_LIMIT_EXCEEDED: annidamento oltre 10 livelli', () => {
-    // 11 elementi in catena: depth dell'ultimo = 11 (> 10 → error)
+    // 11 elementi in catena: depth dell'ultimo = 11 (> 10 â†’ error)
     const elements = makeChain(11);
     const issues = validateOutlookCompatibility(makeProject(elements));
 
@@ -208,7 +208,7 @@ describe('VALIDATION_CODES - input → code + message + fixHint', () => {
     expect(issue!.fixHint).toBeDefined();
   });
 
-  it('ogni codice VALIDATION_CODES è definito e ha fixHint coerente', () => {
+  it('ogni codice VALIDATION_CODES Ã¨ definito e ha fixHint coerente', () => {
     const codes: ValidationCode[] = Object.values(VALIDATION_CODES);
     expect(codes).toHaveLength(23);
     for (const code of codes) {
@@ -283,7 +283,7 @@ describe('VALIDATION_CODES - input → code + message + fixHint', () => {
     expect(issue!.fixHint).toContain('fallback');
   });
 
-  it('FONT_WITHOUT_FALLBACK: i font whitelist hanno già lo stack completo', () => {
+  it('FONT_WITHOUT_FALLBACK: i font whitelist hanno giÃ  lo stack completo', () => {
     const issues = validateElement(makeElement({ fontFamily: 'Arial' }));
     expect(
       issues.some(
@@ -337,7 +337,7 @@ describe('VALIDATION_CODES - input → code + message + fixHint', () => {
     ).toBe(false);
   });
 
-  it('whitelist: <br> è consentito per gli a capo del testo', () => {
+  it('whitelist: <br> Ã¨ consentito per gli a capo del testo', () => {
     const issues = validateHtmlString(
       '<div>Riga 1<br>Riga 2<br />Riga 3</div>',
     );
@@ -498,17 +498,18 @@ describe('getGlobalStatus - combinazioni SAFE / PARTIAL / UNSAFE', () => {
   });
 
   it('progetto reale con angoli arrotondati produce PARTIAL', () => {
-    const element = makeElement({ cornerRadius: 12 }); // border-radius → WARNING
+    const element = makeElement({ type: 'SHAPE', cornerRadius: 12 }); // border-radius â†’ WARNING
     const project = makeProject([element]);
     const issues = validateOutlookCompatibility(project);
     expect(getGlobalStatus(issues)).toBe('PARTIAL');
   });
 
   it('progetto reale con annidamento oltre 10 produce UNSAFE', () => {
-    // 11 elementi in catena: depth dell'ultimo = 11 (> 10 → error → UNSAFE)
+    // 11 elementi in catena: depth dell'ultimo = 11 (> 10 â†’ error â†’ UNSAFE)
     const elements = makeChain(11);
     const project = makeProject(elements);
     const issues = validateOutlookCompatibility(project);
     expect(getGlobalStatus(issues)).toBe('UNSAFE');
   });
 });
+

@@ -18,5 +18,10 @@ export function escapeHtml(text: string): string {
  * sicuro e il contenuto utente resta sempre codificato.
  */
 export function escapeMultilineHtml(text: string): string {
-  return escapeHtml(text).replace(/\r\n|\r|\n/g, '<br>');
+  const normalized = text
+    .replace(/\r\n|\r/g, '\n')
+    // Elimina righe vuote iniziali/finali (spesso lasciate dall'editor):
+    // in email gonfierebbero il box e sposterebbero il layout.
+    .replace(/^(?:[ \t]*\n)+|(?:\n[ \t]*)+$/g, '');
+  return escapeHtml(normalized).replace(/\n/g, '<br>');
 }

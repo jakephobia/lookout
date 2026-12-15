@@ -108,22 +108,27 @@ export const ELEMENT_CSS_MAP: readonly CssPropertyMapping[] = [
     elementProperty: 'stroke',
     cssProperty: 'border-color',
     serialize: value => `${value}`,
+    // Il testo nell'editor non ha box/bordo: non va esportato.
+    appliesTo: element => element.type !== 'TEXT',
   },
   {
     elementProperty: 'strokeWidth',
     cssProperty: 'border-width',
     serialize: px,
+    appliesTo: element => element.type !== 'TEXT',
   },
   {
     elementProperty: 'borderStyle',
     cssProperty: 'border-style',
     serialize: value => `${value}`,
-    appliesTo: element => element.borderStyle !== 'none',
+    appliesTo: element =>
+      element.borderStyle !== 'none' && element.type !== 'TEXT',
   },
   {
     elementProperty: 'cornerRadius',
     cssProperty: 'border-radius',
     serialize: px,
+    appliesTo: element => element.type !== 'TEXT',
   },
   {
     elementProperty: 'opacity',
@@ -251,6 +256,17 @@ export function elementToInlineCss(
       continue;
     }
     css[mapping.cssProperty] = sanitizeCssValue(mapping.serialize(value));
+  }
+
+  // Konva usa lineHeight default = 1: allineiamo l'export per evitare che il
+  // testo occupi più righe/altezza dell'editor e sbordi dal box.
+  if (
+    (element.type === 'TEXT' ||
+      element.type === 'BUTTON' ||
+      element.type === 'SHAPE') &&
+    typeof css['line-height'] === 'undefined'
+  ) {
+    css['line-height'] = '1';
   }
 
   if (typeof element.x !== 'undefined' || typeof element.y !== 'undefined') {
