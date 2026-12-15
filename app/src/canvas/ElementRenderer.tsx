@@ -219,6 +219,12 @@ export function ElementRenderer({
   editing = false,
 }: ElementRendererProps) {
   const { id, type, width, height, fill, stroke, strokeWidth } = element;
+  const scaleAbs = (value: number): number =>
+    (Number.isFinite(value) && value !== 0 ? Math.abs(value) : 1);
+  // Dimensioni visive reali: eventuali scale legacy vengono "cotte" nel box,
+  // così il testo (TEXT/BUTTON) non viene mai stirato.
+  const boxWidth = width * scaleAbs(element.scaleX);
+  const boxHeight = height * scaleAbs(element.scaleY);
   const nodeRef = useRef<KonvaNode | null>(null);
 
   useEffect(
@@ -314,14 +320,17 @@ export function ElementRenderer({
     onClick: handleClick,
     onDblClick: handleDoubleClick,
   };
+  // Testo e pulsanti non devono mai ereditare scaleX/scaleY: il resize cambia
+  // solo il box, il carattere resta della dimensione impostata.
+  const textCommon: CommonProps = { ...common, scaleX: 1, scaleY: 1 };
 
   if (type === 'TEXT') {
     return (
       <Text
         ref={setNode}
-        {...common}
-        width={width}
-        height={height}
+        {...textCommon}
+        width={boxWidth}
+        height={boxHeight}
         text={editing ? '' : textOf(element)}
         fontFamily={element.fontFamily}
         fontSize={element.fontSize}
@@ -336,10 +345,10 @@ export function ElementRenderer({
 
   if (type === 'BUTTON') {
     return (
-      <Group ref={setNode} {...common}>
+      <Group ref={setNode} {...textCommon}>
         <Rect
-          width={width}
-          height={height}
+          width={boxWidth}
+          height={boxHeight}
           fill={fill}
           stroke={stroke}
           strokeWidth={strokeWidth}
@@ -347,8 +356,8 @@ export function ElementRenderer({
         />
         {!editing && (
           <Text
-            width={width}
-            height={height}
+            width={boxWidth}
+            height={boxHeight}
             text={labelOf(element)}
             fontFamily={element.fontFamily}
             fontSize={element.fontSize}

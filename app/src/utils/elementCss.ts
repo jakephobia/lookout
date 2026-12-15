@@ -219,14 +219,9 @@ export function elementToInlineCss(
     ...element,
     width: element.width * scaleX,
     height: element.height * scaleY,
-    fontSize:
-      typeof element.fontSize === 'number'
-        ? element.fontSize * scaleY
-        : element.fontSize,
-    letterSpacing:
-      typeof element.letterSpacing === 'number'
-        ? element.letterSpacing * scaleX
-        : element.letterSpacing,
+    // Il testo non segue mai la scala del box: niente stretch del carattere.
+    fontSize: element.fontSize,
+    letterSpacing: element.letterSpacing,
     strokeWidth:
       typeof element.strokeWidth === 'number'
         ? element.strokeWidth * averageScale

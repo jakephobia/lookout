@@ -166,8 +166,9 @@ describe('ELEMENT_CSS_MAP coverage', () => {
 
     expect(css.width).toBe('200px');
     expect(css.height).toBe('75px');
-    expect(css['font-size']).toBe('30px');
-    expect(css['letter-spacing']).toBe('2px');
+    // Il font NON segue la scala del box (evita testo stirato).
+    expect(css['font-size']).toBe('20px');
+    expect(css['letter-spacing']).toBe('1px');
   });
 
   it('maps all ElementType variants', () => {
