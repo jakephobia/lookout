@@ -1,0 +1,27 @@
+LOOKOUT - avvio della build locale
+==================================
+
+1. Fai doppio clic su "Avvia LOOKOUT.bat".
+2. Si apre una finestra nera: lasciala aperta mentre usi l'app.
+3. Il browser si apre da solo su http://localhost:5187/ (se la porta e' occupata,
+   il server usa automaticamente la successiva e stampa l'indirizzo nella finestra).
+4. Per fermare il server: CTRL+C nella finestra nera oppure chiudi la finestra.
+
+Dipendenze:
+- La build e' statica e non ha dipendenze npm a runtime (tutto e' gia' in dist/).
+- Serve solo Node.js per il server locale: il bat controlla i file della build e
+  la presenza di Node.
+- Se Node non c'e', il bat scarica automaticamente Node.js portabile (zip ufficiale
+  nodejs.org) in %LOCALAPPDATA%\LOOKOUT\runtime:
+  nessun installer, nessun privilegio admin, nessuna modifica a PATH o registro.
+- Se la rete aziendale/proxy blocca nodejs.org, il bat mostra un messaggio e non
+  tenta installazioni di sistema; in alternativa copia manualmente una versione
+  portabile di Node nella cartella indicata dal messaggio.
+- Non aprire index.html con doppio clic: i moduli della build hanno bisogno del
+  server locale, quindi usa sempre "Avvia LOOKOUT.bat".
+
+Note:
+- I progetti, le immagini e le versioni sono salvati nel browser (IndexedDB/localStorage):
+  cancellare i dati del sito o cambiare browser/PC li perde.
+- Per fare un backup: nell'app clicca "Gestisci progetti" e usa "Scarica".
+- Le immagini esterne nelle email esportate richiedono internet.
