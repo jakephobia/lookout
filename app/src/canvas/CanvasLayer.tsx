@@ -162,8 +162,26 @@ export function getTransformPatch(
   const nodeHeight = node.height();
   const hasWidth = Number.isFinite(nodeWidth) && nodeWidth > 0;
   const hasHeight = Number.isFinite(nodeHeight) && nodeHeight > 0;
-  const width = hasWidth ? nodeWidth * safeScaleFactor(rawScaleX) : null;
-  const height = hasHeight ? nodeHeight * safeScaleFactor(rawScaleY) : null;
+  // I Group Konva (BUTTON/GROUP/CONTAINER/fallback immagini) non espongono
+  // width()/height(): usiamo dimensione visiva di partenza * scala del nodo.
+  const fallbackWidth =
+    !hasWidth && element
+      ? Math.abs(element.width) *
+        safeScaleFactor(element.scaleX) *
+        safeScaleFactor(rawScaleX)
+      : null;
+  const fallbackHeight =
+    !hasHeight && element
+      ? Math.abs(element.height) *
+        safeScaleFactor(element.scaleY) *
+        safeScaleFactor(rawScaleY)
+      : null;
+  const width = hasWidth
+    ? nodeWidth * safeScaleFactor(rawScaleX)
+    : fallbackWidth;
+  const height = hasHeight
+    ? nodeHeight * safeScaleFactor(rawScaleY)
+    : fallbackHeight;
 
   // circle/ellipse/poligoni/stelle espongono x,y come centro: il modello
   // usa la top-left, quindi convertiamo prima di persistere (stessa regola

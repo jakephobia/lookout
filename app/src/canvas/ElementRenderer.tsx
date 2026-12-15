@@ -324,6 +324,13 @@ export function ElementRenderer({
   // solo il box, il carattere resta della dimensione impostata.
   const textCommon: CommonProps = { ...common, scaleX: 1, scaleY: 1 };
 
+  // Tutti gli elementi vengono disegnati con scala 1 e dimensioni reali:
+  // il ridimensionamento salva width/height e non deve mai deformare i testi.
+  const normalizedElement: CanvasElement =
+    boxWidth === width && boxHeight === height && element.scaleX === 1 && element.scaleY === 1
+      ? element
+      : { ...element, width: boxWidth, height: boxHeight, scaleX: 1, scaleY: 1 };
+
   if (type === 'TEXT') {
     return (
       <Text
@@ -376,10 +383,10 @@ export function ElementRenderer({
   if (type === 'GROUP' || type === 'CONTAINER') {
     const dashProps = type === 'GROUP' ? { dash: [4, 4] as number[] } : {};
     return (
-      <Group ref={setNode} {...common}>
+      <Group ref={setNode} {...textCommon}>
         <Rect
-          width={width}
-          height={height}
+          width={boxWidth}
+          height={boxHeight}
           fill={fill}
           stroke={stroke}
           strokeWidth={strokeWidth}
@@ -391,20 +398,32 @@ export function ElementRenderer({
   }
 
   if (type === 'IMAGE') {
-    return <ImageElement element={element} common={common} setNode={setNode} />;
+    return (
+      <ImageElement
+        element={normalizedElement}
+        common={textCommon}
+        setNode={setNode}
+      />
+    );
   }
 
   if (type === 'SHAPE') {
-    return <ShapeElement element={element} common={common} setNode={setNode} />;
+    return (
+      <ShapeElement
+        element={normalizedElement}
+        common={textCommon}
+        setNode={setNode}
+      />
+    );
   }
 
   // Default: DIVIDER and unknown types render as rectangles.
   return (
     <Rect
       ref={setNode}
-      {...common}
-      width={width}
-      height={height}
+      {...textCommon}
+      width={boxWidth}
+      height={boxHeight}
       fill={fill}
       stroke={stroke}
       strokeWidth={strokeWidth}
