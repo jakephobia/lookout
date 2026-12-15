@@ -982,3 +982,11 @@ Fix applicato:
 - Fix forme/pulsanti su `<td>` annidate + cerchio/seal glifo `●`; VML classico invariato; esclusione celle `lk-shape-table`/`lk-button-table` da vmlFallback per evitare doppi box.
 - Rigenerato solo `10-test-unico` (97,7 KB, 86 elementi): 15 tabelle forma, 4 pulsanti table-based, nessun clip-path, glifo ● cerchio.
 - In attesa reinvio di `10-test-unico.eml` a outlook.com per verifica finale ricezione/inoltro.
+
+### Esito verifica multi-client (2026-12-15, Test unico v6)
+- **Outlook web (destinatario)**: PASS — sfondo scuro, riquadri con bordi/raggi, forme sagomate (glifi + ellissi/pillole/ribbon arrotondati), pulsanti come box, overlay con fallback scuro, immagini/bordi/alt, blocchi puliti.
+- **Nuovo Outlook app Windows (destinatario)** e **mail reinoltrata**: PASS sulle funzioni principali — riquadri, cerchio/glifi, pulsanti come box (overlay arancione, link blu/teal, hero blu), sfondo scuro, immagini/bordi, alt, blocchi e link. Residuo cosmetico: su alcuni client desktop gli angoli arrotondati CSS (ellisse, pillola badge, ribbon/speech/callout/balloon) possono apparire squadrati; su Outlook web sono arrotondati. Limite noto di sanitizzazione, non bloccante.
+- **Vecchio Outlook desktop (destinatario)**: PASS su riquadri, glifi, pulsanti box, sfondo, immagini/bordi, blocchi; stessi angoli arrotondati non resi. Le sottili linee chiare attorno ai blocchi sono i bordi 1px dei preset dei blocchi.
+- Overlay: se Outlook blocca le immagini remote, l'immagine di sfondo non si vede ma il fallback scuro `#1e293b` mantiene i testi leggibili; con "Scarica immagini" compare il banner.
+- Immagine con URL non valido: Outlook app mostra il proprio placeholder + testo alternativo/caption; web/altri mostrano alt. Comportamento atteso.
+- Nota: solo `10-test-unico` è stato rigenerato con l'ultima versione (v6); gli altri file 02/08/09 restano alla versione precedente e non vanno più rigenerati salvo richiesta.
