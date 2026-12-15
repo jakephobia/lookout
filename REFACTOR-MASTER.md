@@ -996,3 +996,9 @@ Fix applicato:
 ## 22. Backlog v1+ (da fare più avanti, NON ora)
 
 - **Estensione export progetti → `.lmd` (Lookout Mail Design)**: cambiare l'estensione dei file progetto esportati/importati da `.maildesigner` a `.lmd`; aggiornare export, import, file picker/dialog, test, documentazione e mantenere compatibilità in lettura con i vecchi file `.maildesigner` (o migrazione guidata). Da pianificare dopo il rilascio v1.
+
+### Confronto editor vs EML Outlook (2026-12-15, progetto SLAM)
+- Pulsanti ora corretti in EML (box con testo).
+- Problema principale: il progetto usa FORME colorate separate come sfondo (card rosa/verde, riquadri azzurri, footer blu navy) con TESTI/BOTTONI fratelli sovrapposti. In editor si vedono sopra; nell'export il compiler le tratta come righe separate → sfondi colorati vuoti e testi spostati/sotto o sovrapposti male (anche footer).
+- Fix in corso: generalizzare l'overlay composito da solo-IMAGE a sfondo SHAPE box / CONTAINER vuoto + contenuti TEXT/BUTTON (e altri) contenuti: blocco unico con sfondo esatto (colore/bordo/radius o immagine) e contenuti posizionati sopra con le righe/spacer esistenti; non-MSO td/tabelle, MSO VML+textbox plainMso; validator esclude overlap gestiti.
+- Screenshot 121925 ignorato su richiesta utente.
