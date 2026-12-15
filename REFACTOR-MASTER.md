@@ -951,3 +951,18 @@ Per ogni test l'utente fornirà screenshot da Outlook Desktop (visualizzazione e
 - Test 06 v4: PASS — un solo pulsante "Scopri di più" dentro il blocco overlay, titolo/sottotitolo/paragrafo leggibili sopra lo sfondo scuro, testo di controllo sotto corretto.
 - Tutti i 7 test export/Outlook verificati su Nuovo Outlook: 01, 02, 03, 04, 05, 06, 07 PASS (limiti noti documentati: opacità non esportata, bordo tagliato sui poligoni clip-path, VML per Outlook classico).
 - Prossimo passo opzionale: invio reale al destinatario per verifica ricezione/client (Gmail/Apple/Outlook mobile) e dark mode.
+
+---
+
+## 21. Fix ricezione Outlook.com / Nuovo Outlook (2026-12-15)
+
+Riscontro reale su email ricevuta (screenshot): Outlook.com/Nuovo Outlook in ricezione sanifica il messaggio:
+- rimuove `clip-path` (le forme tornavano quadrati colorati) ma conserva `border-radius`, sfondi e colori;
+- rimuove lo sfondo del `<body>` (la mail scura di Jess arrivava bianca, testi chiari illeggibili);
+- l'overlay con testi chiari aveva fallbackColor bianco (testo invisibile se l'immagine non carica).
+
+Fix applicato:
+- Fallback forme non-MSO senza `clip-path`: `border-radius` per cerchio/ellisse/seal/badge; glifi colorati per star-5/6/8 (`★✶✷`), triangolo (`▲`), pentagono (`⬟`), esagono/ottagono (`⬢`), frecce (`→←↑↓↔`), chevron (`❯`); approssimazioni `border-radius` per ribbon/streamer/tag/speech/callout/balloon. VML invariato per Outlook classico.
+- Sfondo pagina applicato anche allo wrapper esterno (`table`/`td`) con `background-color` sanificato, oltre al body.
+- fallbackColor overlay: se un testo overlay è chiaro (luminanza >= 0.6) usa `#1e293b`, altrimenti `#ffffff`.
+- Da rigenerare i test (02, 06, 08, 09 ecc.) e far verificare la ricezione su outlook.com.
