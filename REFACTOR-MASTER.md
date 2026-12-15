@@ -1002,3 +1002,14 @@ Fix applicato:
 - Problema principale: il progetto usa FORME colorate separate come sfondo (card rosa/verde, riquadri azzurri, footer blu navy) con TESTI/BOTTONI fratelli sovrapposti. In editor si vedono sopra; nell'export il compiler le tratta come righe separate → sfondi colorati vuoti e testi spostati/sotto o sovrapposti male (anche footer).
 - Fix in corso: generalizzare l'overlay composito da solo-IMAGE a sfondo SHAPE box / CONTAINER vuoto + contenuti TEXT/BUTTON (e altri) contenuti: blocco unico con sfondo esatto (colore/bordo/radius o immagine) e contenuti posizionati sopra con le righe/spacer esistenti; non-MSO td/tabelle, MSO VML+textbox plainMso; validator esclude overlap gestiti.
 - Screenshot 121925 ignorato su richiesta utente.
+
+### Esito fix sfondi forma + testi (2026-12-15)
+- Overlay composito generalizzato: sfondo IMAGE o SHAPE box/CONTAINER vuoto + contenuti TEXT/BUTTON/SHAPE contenuti; markup non-MSO con cella sfondo `lk-overlay-bg` + righe/spacer; MSO VML rect/roundrect + textbox plainMso; validator esclude overlap gestiti.
+- Test mirati 168/168 verdi; golden invariati.
+
+
+### Fix export testo vs editor (2026-12-15, progetto reale SLAM)
+- TEXT: niente bordo/sfondo/radius nell'export (l'editor non li mostra); i thin-box attorno ai testi spariti.
+- line-height default 1 come Konva (prima restava normal del browser → testi più alti e sbordanti da card/footer).
+- Trim righe vuote iniziali/finali nei testi esportati (dall'editor restavano `\n\n` che gonfiavano i box).
+- Golden aggiornati; test mirati 166 verdi; verificato con progetto reale compilato in Chromium.
