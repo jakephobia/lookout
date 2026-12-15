@@ -90,9 +90,9 @@ const PACK_FILE_OPTIONS: readonly PackFileOption[] = [
   },
   {
     kind: 'eml',
-    label: 'Email di prova',
-    ariaLabel: 'Scarica email di prova in formato .eml',
-    title: 'Scarica un’email di prova pronta da aprire',
+    label: 'Scarica .eml',
+    ariaLabel: 'Scarica email in formato .eml',
+    title: 'Scarica l’email pronta da aprire o inviare (.eml)',
     icon: 'attach',
   },
   {
@@ -1719,6 +1719,27 @@ export function ExportPreviewModal({
                 <Icon name="download" size={ACTION_ICON_SIZE} />
                 <span>Scarica HTML senza immagini</span>
               </Button>
+              {typeof onDownloadPackFile === 'function' && (
+                <Button
+                  variant="secondary"
+                  onClick={() => {
+                    handlePackDownload('eml');
+                  }}
+                  disabled={packDisabled}
+                  aria-label="Esporta email in formato .eml"
+                  title="Scarica l’email pronta da aprire o inviare (.eml)"
+                  {...(exportBlocked
+                    ? { 'aria-describedby': 'export-blocked-callout' }
+                    : {})}
+                >
+                  <Icon
+                    name={packBusy ? 'spinner' : 'attach'}
+                    size={ACTION_ICON_SIZE}
+                    {...(packBusy ? { className: 'ui-icon--spin' } : {})}
+                  />
+                  <span>Esporta .eml</span>
+                </Button>
+              )}
             </div>
             <Button
               variant="secondary"

@@ -9,6 +9,7 @@ import {
 } from 'react';
 import type { KonvaEventObject, Node as KonvaNode } from 'konva/lib/Node';
 import type { CanvasElement } from '../store/types';
+import { getAssetImageUrl } from '../utils/assetImageResolver';
 import { renderShapeElement } from './shapeRenderer';
 
 interface ElementRendererProps {
@@ -115,7 +116,34 @@ interface ImageElementProps {
 
 function ImageElement({ element, common, setNode }: ImageElementProps) {
   const [loadedImage, setLoadedImage] = useState<HTMLImageElement | null>(null);
-  const imageSource = element.src || element.imageSrc || null;
+  const [resolvedAssetUrl, setResolvedAssetUrl] = useState<string | null>(null);
+  const storedSource = element.src || element.imageSrc || null;
+  const assetId = element.assetId;
+
+  useEffect(() => {
+    let cancelled = false;
+    setResolvedAssetUrl(null);
+    if (!assetId) {
+      return () => {
+        cancelled = true;
+      };
+    }
+    getAssetImageUrl(assetId)
+      .then(url => {
+        if (!cancelled && url) {
+          setResolvedAssetUrl(url);
+        }
+        return null;
+      })
+      .catch(() => null);
+    return () => {
+      cancelled = true;
+    };
+  }, [assetId]);
+
+  const imageSource = assetId
+    ? resolvedAssetUrl
+    : storedSource;
   const activeImage = imageSource ? loadedImage : null;
 
   useEffect(() => {
