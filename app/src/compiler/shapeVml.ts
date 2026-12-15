@@ -8,7 +8,7 @@
  * dentro v:textbox così Outlook Desktop mantiene tipografia e allineamento.
  */
 import { inlineCssString } from '../utils/elementCss';
-import { escapeHtml } from '../utils/htmlEscape';
+import { escapeHtml, escapeMultilineHtml } from '../utils/htmlEscape';
 
 export interface ShapeVmlOptions {
   readonly shapeType?: string;
@@ -442,7 +442,7 @@ function renderTextbox(
   const styleAttr = serialized
     ? ` style="${escapeHtml(serialized)}"`
     : '';
-  return `<v:textbox inset="0,0,0,0"><div${styleAttr}>${escapeHtml(
+  return `<v:textbox inset="0,0,0,0"><div${styleAttr}>${escapeMultilineHtml(
     text,
   )}</div></v:textbox>`;
 }

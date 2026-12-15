@@ -193,4 +193,71 @@ describe('Post-build export HTML validation (Phase 10)', () => {
       ),
     ).toHaveLength(0);
   });
+
+  it('preserva gli a capo del testo come <br> dopo l’escape HTML', () => {
+    const element = makeElement({
+      text: 'Riga 1\nRiga <2> & "3"\r\nRiga 4',
+    });
+    const project = makeProject([element]);
+    const html = applyVmlFallback(
+      buildHtml(buildEmailLayoutTree(buildLayoutTree(project))),
+    );
+
+    expect(html).toContain(
+      'Riga 1<br>Riga &lt;2&gt; &amp; &quot;3&quot;<br>Riga 4',
+    );
+    expect(html).not.toContain('<script');
+    expect(
+      validateHtmlString(html).filter(
+        issue =>
+          issue.code === 'TAG_NOT_ALLOWED' ||
+          issue.code === 'ATTRIBUTE_NOT_ALLOWED',
+      ),
+    ).toHaveLength(0);
+  });
+
+  it('preserva gli a capo in pulsanti e forme con testo', () => {
+    const button = makeElement({
+      id: 'btn-multiline',
+      type: 'BUTTON',
+      x: 20,
+      y: 30,
+      width: 200,
+      height: 50,
+      text: 'Riga A\nRiga B',
+      content: 'Riga A\nRiga B',
+      label: 'Riga A\nRiga B',
+      href: 'https://example.com',
+      zIndex: 1,
+    });
+    const shape = makeElement({
+      id: 'shape-multiline',
+      type: 'SHAPE',
+      x: 20,
+      y: 120,
+      width: 200,
+      height: 80,
+      text: 'Su\nGiù',
+      shapeType: 'rect',
+      fill: '#dbeafe',
+      stroke: '#2563eb',
+      strokeWidth: 1,
+      borderStyle: 'solid',
+      zIndex: 2,
+    });
+    const project = makeProject([button, shape]);
+    const html = applyVmlFallback(
+      buildHtml(buildEmailLayoutTree(buildLayoutTree(project))),
+    );
+
+    expect(html).toContain('Riga A<br>Riga B');
+    expect(html).toContain('Su<br>Giù');
+    expect(
+      validateHtmlString(html).filter(
+        issue =>
+          issue.code === 'TAG_NOT_ALLOWED' ||
+          issue.code === 'ATTRIBUTE_NOT_ALLOWED',
+      ),
+    ).toHaveLength(0);
+  });
 });

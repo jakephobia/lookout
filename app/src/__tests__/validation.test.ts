@@ -337,6 +337,13 @@ describe('VALIDATION_CODES - input → code + message + fixHint', () => {
     ).toBe(false);
   });
 
+  it('whitelist: <br> è consentito per gli a capo del testo', () => {
+    const issues = validateHtmlString(
+      '<div>Riga 1<br>Riga 2<br />Riga 3</div>',
+    );
+    expect(issues).toHaveLength(0);
+  });
+
   it('accetta il fallback forme con border-radius/glifi ma rifiuta style non sicuri', () => {
     const allowed = validateHtmlString(
       '<div style="background-color:transparent;border:0;color:#dbeafe;font-family:\'Segoe UI Symbol\',Arial,sans-serif;text-align:center">&#9733;</div>',

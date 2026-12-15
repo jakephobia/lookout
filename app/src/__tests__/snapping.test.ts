@@ -7,6 +7,7 @@ import {
   getRowLines,
   snapElementX,
   snapElementY,
+  snapResizeBox,
 } from '../utils/snapping';
 
 describe('griglia Outlook a 12 colonne', () => {
@@ -287,5 +288,154 @@ describe('snapElementY', () => {
       guideY: 80,
       snapped: true,
     });
+  });
+});
+
+describe('snapResizeBox', () => {
+  it('aggancia i quattro bordi alle linee di colonna e riga', () => {
+    const result = snapResizeBox({
+      x: 48,
+      y: 58,
+      width: 104,
+      height: 43,
+      pageWidth: 600,
+      pageHeight: 900,
+    });
+    expect(result).toEqual({
+      x: 50,
+      y: 60,
+      width: 100,
+      height: 40,
+      guideX: 50,
+      guideY: 100,
+      snapped: true,
+    });
+  });
+
+  it('aggancia solo il bordo destro mobile mantenendo il sinistro', () => {
+    expect(
+      snapResizeBox({
+        x: 50,
+        y: 100,
+        width: 103,
+        height: 100,
+        pageWidth: 600,
+        pageHeight: 900,
+      }),
+    ).toEqual({
+      x: 50,
+      y: 100,
+      width: 100,
+      height: 100,
+      guideX: 50,
+      guideY: 100,
+      snapped: true,
+    });
+  });
+
+  it('rispetta la soglia personalizzata', () => {
+    const noSnap = snapResizeBox({
+      x: 44,
+      y: 110,
+      width: 100,
+      height: 100,
+      pageWidth: 600,
+      pageHeight: 900,
+      threshold: 3,
+    });
+    expect(noSnap).toMatchObject({
+      x: 44,
+      y: 110,
+      width: 100,
+      height: 100,
+      snapped: false,
+    });
+    const snapped = snapResizeBox({
+      x: 44,
+      y: 110,
+      width: 100,
+      height: 100,
+      pageWidth: 600,
+      pageHeight: 900,
+      threshold: 6,
+    });
+    expect(snapped).toMatchObject({
+      x: 50,
+      y: 110,
+      width: 100,
+      height: 100,
+      snapped: true,
+    });
+  });
+
+  it('clampa il box dentro la pagina e restituisce interi', () => {
+    expect(
+      snapResizeBox({
+        x: 560,
+        y: 850,
+        width: 100,
+        height: 100,
+        pageWidth: 600,
+        pageHeight: 900,
+      }),
+    ).toEqual({
+      x: 500,
+      y: 800,
+      width: 100,
+      height: 100,
+      guideX: null,
+      guideY: null,
+      snapped: false,
+    });
+    const fractional = snapResizeBox({
+      x: 50.4,
+      y: 100,
+      width: 99.6,
+      height: 100,
+      pageWidth: 600,
+      pageHeight: 900,
+    });
+    expect(Number.isInteger(fractional.x)).toBe(true);
+    expect(Number.isInteger(fractional.y)).toBe(true);
+    expect(Number.isInteger(fractional.width)).toBe(true);
+    expect(Number.isInteger(fractional.height)).toBe(true);
+    expect(fractional).toMatchObject({
+      x: 50,
+      y: 100,
+      width: 100,
+      height: 100,
+    });
+  });
+
+  it('con bordo destro fisso aggancia solo il bordo sinistro', () => {
+    expect(
+      snapResizeBox({
+        x: 47,
+        y: 100,
+        width: 203,
+        height: 100,
+        pageWidth: 600,
+        pageHeight: 900,
+        fixedEdges: { left: false, right: true, top: true, bottom: false },
+      }),
+    ).toMatchObject({ x: 50, y: 100, width: 200, height: 100 });
+  });
+
+  it('con preserveAspectRatio mantiene il rapporto anche se lo snap confligge', () => {
+    const result = snapResizeBox({
+      x: 50,
+      y: 100,
+      width: 153,
+      height: 76.5,
+      pageWidth: 600,
+      pageHeight: 900,
+      preserveAspectRatio: true,
+      fixedEdges: { left: true, top: true, right: false, bottom: false },
+    });
+    expect(result.width / result.height).toBeCloseTo(2, 5);
+    expect(result).toMatchObject({ x: 50, y: 100, width: 150, height: 75 });
+    expect(result.guideX).not.toBeNull();
+    expect(result.guideY).toBeNull();
+    expect(result.snapped).toBe(true);
   });
 });

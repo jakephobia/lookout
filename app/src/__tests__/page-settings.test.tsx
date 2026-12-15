@@ -5,6 +5,7 @@ import { useProjectStore } from '../store/useProjectStore';
 import type { CanvasElement, PageSettings } from '../store/types';
 import { PageSettingsPanel } from '../components/PageSettingsPanel';
 import { PropertiesPanel } from '../components/PropertiesPanel';
+import { ShortcutListener } from '../components/ShortcutListener';
 
 /* D17 — le etichette tecniche CSS non devono comparire nel DOM dei pannelli. */
 const FORBIDDEN_TECHNICAL_LABELS = [
@@ -292,6 +293,17 @@ function setSelectValue(select: HTMLSelectElement, value: string): void {
   act(() => {
     setter?.call(select, value);
     select.dispatchEvent(new Event('change', { bubbles: true }));
+  });
+}
+
+function setTextareaValue(textarea: HTMLTextAreaElement, value: string): void {
+  const setter = Object.getOwnPropertyDescriptor(
+    window.HTMLTextAreaElement.prototype,
+    'value',
+  )?.set;
+  act(() => {
+    setter?.call(textarea, value);
+    textarea.dispatchEvent(new Event('input', { bubbles: true }));
   });
 }
 
@@ -650,6 +662,108 @@ describe('PropertiesPanel controlli grafici (W4)', () => {
     expect(fontSelect.value).toBe('Calibri, Carlito, sans-serif');
     expect(fontSelect.options[0]?.textContent).toContain('attuale');
 
+    unmount();
+  });
+
+  it('il testo usa una textarea multiriga e mantiene gli a capo nello store', () => {
+    const { container, unmount } = mountProperties(
+      makeElement({
+        type: 'TEXT',
+        text: 'Riga 1\nRiga 2',
+        content: 'Riga 1\nRiga 2',
+      }),
+    );
+
+    expect(container.querySelector('input#element-content-text')).toBeNull();
+    const textarea = requireElement<HTMLTextAreaElement>(
+      container,
+      'textarea#element-content-text',
+    );
+    expect(textarea.value).toBe('Riga 1\nRiga 2');
+    expect(textarea.getAttribute('aria-label')).toBe('Testo');
+    expect(
+      container.querySelector('label[for="element-content-text"]')?.textContent,
+    ).toBe('Testo');
+
+    setTextareaValue(textarea, 'Prima\nSeconda\nTerza');
+    expect(storedElement().text).toBe('Prima\nSeconda\nTerza');
+    expect(storedElement().content).toBe('Prima\nSeconda\nTerza');
+
+    setTextareaValue(textarea, '');
+    expect(storedElement().text).toBe('');
+    expect(storedElement().content).toBe('');
+
+    unmount();
+  });
+
+  it('il pulsante usa la textarea e sincronizza testo, contenuto ed etichetta', () => {
+    const { container, unmount } = mountProperties(
+      makeElement({
+        type: 'BUTTON',
+        text: 'CTA',
+        content: 'CTA',
+        label: 'CTA',
+        href: 'https://example.com',
+      }),
+    );
+
+    const textarea = requireElement<HTMLTextAreaElement>(
+      container,
+      'textarea#element-content-text',
+    );
+    expect(
+      requireElement<HTMLInputElement>(container, '#element-content-href')
+        .tagName,
+    ).toBe('INPUT');
+
+    setTextareaValue(textarea, 'Riga 1\nRiga 2');
+    expect(storedElement().text).toBe('Riga 1\nRiga 2');
+    expect(storedElement().content).toBe('Riga 1\nRiga 2');
+    expect(storedElement().label).toBe('Riga 1\nRiga 2');
+
+    unmount();
+  });
+
+  it('ShortcutListener non intercetta Enter/Delete dentro la textarea', () => {
+    const { container, unmount } = mountProperties(
+      makeElement({ type: 'TEXT', text: 'Testo', content: 'Testo' }),
+    );
+    const shortcutContainer = document.createElement('div');
+    document.body.appendChild(shortcutContainer);
+    let shortcutRoot: ReturnType<typeof createRoot> | null = null;
+    act(() => {
+      shortcutRoot = createRoot(shortcutContainer);
+      shortcutRoot.render(<ShortcutListener />);
+    });
+
+    const textarea = requireElement<HTMLTextAreaElement>(
+      container,
+      'textarea#element-content-text',
+    );
+    textarea.focus();
+
+    const enterEvent = new KeyboardEvent('keydown', {
+      key: 'Enter',
+      bubbles: true,
+      cancelable: true,
+    });
+    act(() => {
+      textarea.dispatchEvent(enterEvent);
+    });
+    expect(enterEvent.defaultPrevented).toBe(false);
+
+    const deleteEvent = new KeyboardEvent('keydown', {
+      key: 'Delete',
+      bubbles: true,
+      cancelable: true,
+    });
+    act(() => {
+      textarea.dispatchEvent(deleteEvent);
+    });
+    expect(deleteEvent.defaultPrevented).toBe(false);
+    expect(storedElement().id).toBe('element-props');
+
+    act(() => shortcutRoot?.unmount());
     unmount();
   });
 });

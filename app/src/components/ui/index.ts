@@ -10,6 +10,8 @@ export type {
 } from './IconButton';
 export { Input } from './Input';
 export type { InputProps, InputSize, InputVariant } from './Input';
+export { Textarea } from './Textarea';
+export type { TextareaProps, TextareaSize, TextareaVariant } from './Textarea';
 export { SegmentedControl } from './SegmentedControl';
 export type {
   SegmentedControlMode,

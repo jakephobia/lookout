@@ -48,6 +48,7 @@ import {
   SegmentedControl,
   Select,
   Slider,
+  Textarea,
   type SegmentedOption,
   type SelectOption,
 } from './ui';
@@ -729,6 +730,7 @@ interface PropertyContentRowProps {
   value: string;
   onChange: (value: string) => void;
   disabled?: boolean;
+  multiline?: boolean;
 }
 
 function PropertyContentRow({
@@ -737,6 +739,7 @@ function PropertyContentRow({
   value,
   onChange,
   disabled = false,
+  multiline = false,
 }: PropertyContentRowProps) {
   const inputId = `element-content-${field}`;
   return (
@@ -744,15 +747,26 @@ function PropertyContentRow({
       <label htmlFor={inputId} className="ui-field-label">
         {label}
       </label>
-      <Input
-        id={inputId}
-        aria-label={label}
-        type="text"
-        value={value}
-        onChange={event => onChange(event.target.value)}
-        disabled={disabled}
-        block
-      />
+      {multiline ? (
+        <Textarea
+          id={inputId}
+          aria-label={label}
+          value={value}
+          onChange={event => onChange(event.target.value)}
+          disabled={disabled}
+          block
+        />
+      ) : (
+        <Input
+          id={inputId}
+          aria-label={label}
+          type="text"
+          value={value}
+          onChange={event => onChange(event.target.value)}
+          disabled={disabled}
+          block
+        />
+      )}
     </div>
   );
 }
@@ -1080,14 +1094,19 @@ export function PropertiesPanel({ element }: PropertiesPanelProps) {
                     label="Testo"
                     value={element.text || element.content || ''}
                     disabled={disabled}
+                    multiline
                     onChange={value => {
                       if (element.type === 'BUTTON') {
                         updateElement(element.id, {
                           text: value,
+                          content: value,
                           label: value,
                         });
                       } else {
-                        handlePropertyChange('text', value);
+                        updateElement(element.id, {
+                          text: value,
+                          content: value,
+                        });
                       }
                     }}
                   />

@@ -81,15 +81,119 @@ function buildElementFromToolboxItem(item: ToolboxItem): CanvasElement {
   );
 }
 
+const IMAGE_INSERT_MAX_WIDTH = 360;
+const IMAGE_INSERT_MAX_HEIGHT = 260;
+const IMAGE_INSERT_PAGE_WIDTH_RATIO = 0.6;
+const IMAGE_INSERT_FALLBACK_PAGE_WIDTH = 600;
+
+interface ImageDimensions {
+  width: number;
+  height: number;
+}
+
+function isValidImageSize(width: number, height: number): boolean {
+  return (
+    Number.isFinite(width) && width > 0 && Number.isFinite(height) && height > 0
+  );
+}
+
+/**
+ * Sceglie dimensioni proporzionali per l'immagine inserita: riempie il box
+ * massimo 360x260 (o il 60% della larghezza pagina) mantenendo l'aspect
+ * ratio naturale, anche scalando verso l'alto le immagini piccole.
+ */
+export function getImageInsertDimensions(
+  naturalWidth: number,
+  naturalHeight: number,
+  pageWidth: number,
+): ImageDimensions {
+  const safeNaturalWidth = isValidImageSize(naturalWidth, naturalHeight)
+    ? naturalWidth
+    : 160;
+  const safeNaturalHeight = isValidImageSize(naturalWidth, naturalHeight)
+    ? naturalHeight
+    : 120;
+  const safePageWidth =
+    Number.isFinite(pageWidth) && pageWidth > 0
+      ? pageWidth
+      : IMAGE_INSERT_FALLBACK_PAGE_WIDTH;
+  const maxWidth = Math.max(
+    1,
+    Math.min(
+      IMAGE_INSERT_MAX_WIDTH,
+      Math.round(safePageWidth * IMAGE_INSERT_PAGE_WIDTH_RATIO),
+    ),
+  );
+  const scale = Math.min(
+    maxWidth / safeNaturalWidth,
+    IMAGE_INSERT_MAX_HEIGHT / safeNaturalHeight,
+  );
+  return {
+    width: Math.max(1, Math.round(safeNaturalWidth * scale)),
+    height: Math.max(1, Math.round(safeNaturalHeight * scale)),
+  };
+}
+
+async function resolveImageNaturalSize(
+  asset: Asset,
+  objectUrl: string,
+): Promise<ImageDimensions | null> {
+  const blob = asset.blob;
+  if (blob && typeof createImageBitmap === 'function') {
+    try {
+      const bitmap = await createImageBitmap(blob);
+      const size = { width: bitmap.width, height: bitmap.height };
+      if (typeof bitmap.close === 'function') {
+        bitmap.close();
+      }
+      if (isValidImageSize(size.width, size.height)) {
+        return size;
+      }
+    } catch {
+      // Decodifica bitmap non disponibile: si prova con <img>.
+    }
+  }
+  if (
+    typeof window === 'undefined' ||
+    typeof window.Image !== 'function' ||
+    !objectUrl
+  ) {
+    return null;
+  }
+  return new Promise<ImageDimensions | null>(resolve => {
+    const image = new window.Image();
+    let settled = false;
+    const finish = (size: ImageDimensions | null): void => {
+      if (settled) {
+        return;
+      }
+      settled = true;
+      image.onload = null;
+      image.onerror = null;
+      resolve(size);
+    };
+    image.onload = () => {
+      const width = image.naturalWidth || image.width;
+      const height = image.naturalHeight || image.height;
+      finish(isValidImageSize(width, height) ? { width, height } : null);
+    };
+    image.onerror = () => {
+      finish(null);
+    };
+    image.src = objectUrl;
+  });
+}
+
 /**
  * Costruisce un elemento immagine a partire da un asset della libreria.
  * Riusa la factory del toolbox quando disponibile (`media-image`) e ripiega
  * su `createImageElement` per mantenere i campi minimi coerenti a `CanvasElement`.
  * Lo store non viene modificato qui: la mutazione avviene nel chiamante.
  */
-function buildImageElementFromAsset(
+export function buildImageElementFromAsset(
   asset: Asset,
   objectUrl: string,
+  dimensions?: ImageDimensions,
 ): CanvasElement {
   const id = `el-${uuidv4()}`;
   const theme = defaultTheme();
@@ -97,13 +201,20 @@ function buildImageElementFromAsset(
   const base = mediaItem
     ? createElementFromToolboxItem(mediaItem, id, 100, 100, theme)
     : createImageElement(id, 100, 100, theme);
+  const size = dimensions ?? {
+    width: base.width,
+    height: base.height,
+  };
 
   return {
     ...base,
+    width: size.width,
+    height: size.height,
     src: objectUrl,
     imageSrc: objectUrl,
     alt: asset.name,
     assetId: asset.id,
+    fit: 'contain',
   };
 }
 
@@ -1510,9 +1621,45 @@ const App: React.FC = () => {
   }, [narrow]);
 
   const handleInsertImage = useCallback((asset: Asset, objectUrl: string) => {
+    const store = useProjectStore.getState();
     const element = buildImageElementFromAsset(asset, objectUrl);
-    useProjectStore.getState().addElement(element);
-    useProjectStore.getState().selectElement(element.id);
+    const fallbackWidth = element.width;
+    const fallbackHeight = element.height;
+    store.addElement(element);
+    store.selectElement(element.id);
+    // Inserimento immediato con dimensioni di fallback: la decodifica delle
+    // dimensioni naturali aggiorna l'elemento appena disponibile, senza
+    // bloccare l'UI né i test in ambienti dove <img> non emette eventi.
+    resolveImageNaturalSize(asset, objectUrl).then(size => {
+      if (!size) {
+        return;
+      }
+      const state = useProjectStore.getState();
+      const current = state.elements.find(item => item.id === element.id);
+      if (
+        !current ||
+        current.width !== fallbackWidth ||
+        current.height !== fallbackHeight
+      ) {
+        return;
+      }
+      const dimensions = getImageInsertDimensions(
+        size.width,
+        size.height,
+        state.page.width,
+      );
+      if (
+        dimensions.width === current.width &&
+        dimensions.height === current.height
+      ) {
+        return;
+      }
+      state.updateElement(element.id, {
+        width: dimensions.width,
+        height: dimensions.height,
+        fit: 'contain',
+      });
+    });
     // Il drawer resta aperto: l'object URL dell'anteprima appartiene al
     // drawer e viene revocato alla chiusura, quindi lasciamo il tempo
     // all'immagine del canvas di caricarsi prima di chiuderlo.

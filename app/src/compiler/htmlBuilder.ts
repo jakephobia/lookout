@@ -1,6 +1,6 @@
 /* eslint-disable @typescript-eslint/no-use-before-define */
 import { inlineCssString } from '../utils/elementCss';
-import { escapeHtml } from '../utils/htmlEscape';
+import { escapeHtml, escapeMultilineHtml } from '../utils/htmlEscape';
 import { sanitizeHref } from '../utils/urlPolicy';
 import {
   FORBIDDEN_CSS,
@@ -470,7 +470,7 @@ function renderButton(
   // SEC-01: l'href è sempre filtrato con la policy condivisa. Gli schemi
   // pericolosi vengono neutralizzati in `#`; il validator segnala l'originale.
   const href = escapeHtml(sanitizeHref(node.href) ?? '#');
-  const text = escapeHtml(node.text || '');
+  const text = escapeMultilineHtml(node.text || '');
   const width = buttonDimension(css, 'width', node.width);
   const height = buttonDimension(css, 'height', node.height);
   const radius = buttonRadius(css);
@@ -684,7 +684,7 @@ function renderShapeBoxFallback(
   const style = shapeFallbackTdCss(css, shapeType, width, height, text);
   return `<table role="presentation" cellspacing="0" cellpadding="0" border="0" width="${width}" class="lk-shape-table"><tr><td width="${width}" height="${height}" align="center" valign="middle"${styleAttribute(
     style,
-  )}>${escapeHtml(text)}</td></tr></table>`;
+  )}>${escapeMultilineHtml(text)}</td></tr></table>`;
 }
 
 function renderDivider(
@@ -725,7 +725,7 @@ function renderLeafContent(
     case 'TEXT': {
       const innerCss = stripBoxCss(css);
       innerCss.width = `${cellWidth}px`;
-      return `<div${styleAttribute(innerCss)}>${escapeHtml(
+      return `<div${styleAttribute(innerCss)}>${escapeMultilineHtml(
         node.text || '',
       )}</div>`;
     }

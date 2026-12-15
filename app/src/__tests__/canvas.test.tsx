@@ -8,6 +8,10 @@ import {
   shouldKeepAspectRatio,
 } from '../canvas/CanvasLayer';
 import { CanvasStage } from '../canvas/CanvasStage';
+import {
+  buildInlineTextPatch,
+  getInlineEditableText,
+} from '../canvas/InlineTextEditor';
 import type { CanvasElement, ElementType, PageSettings } from '../store/types';
 
 const mockCanvas = vi.hoisted(() => ({}));
@@ -205,6 +209,44 @@ function fireDrag(
   });
 }
 
+type DblClickHandler = (event: { cancelBubble: boolean }) => void;
+
+function findEntryByText(text: string): MockKonvaEntry | undefined {
+  return Array.from(getMockEntries()).find(entry => entry.props.text === text);
+}
+
+function openTextEditor(
+  rootContainer: HTMLElement,
+  expectedText = 'Ciao',
+): HTMLTextAreaElement {
+  const entry = findEntryByText(expectedText);
+  expect(entry).toBeDefined();
+  const callback = entry!.props.onDblClick as DblClickHandler | undefined;
+  expect(typeof callback).toBe('function');
+  act(() => {
+    callback!({ cancelBubble: false });
+  });
+  const textarea = rootContainer.querySelector(
+    'textarea[aria-label="Modifica testo"]',
+  );
+  expect(textarea).not.toBeNull();
+  return textarea as HTMLTextAreaElement;
+}
+
+function changeTextareaValue(
+  textarea: HTMLTextAreaElement,
+  value: string,
+): void {
+  const descriptor = Object.getOwnPropertyDescriptor(
+    HTMLTextAreaElement.prototype,
+    'value',
+  );
+  act(() => {
+    descriptor?.set?.call(textarea, value);
+    textarea.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+}
+
 const tokenStyles = new Map<string, string>([
   ['--color-neutral-0', '#ffffff'],
   ['--shadow-lg', '0 12px 24px 0 rgba(15,23,42,.20)'],
@@ -320,6 +362,79 @@ describe('CanvasLayer', () => {
     expect(
       container.querySelector('[data-testid="konva-stage"]'),
     ).not.toBeNull();
+  });
+
+  it('doppio clic su TEXT apre un editor inline focalizzato e nasconde il testo Konva', () => {
+    renderCanvas();
+    const textarea = openTextEditor(container);
+    expect(document.activeElement).toBe(textarea);
+    expect(textarea.value).toBe('Ciao');
+    // Il nodo Konva non mostra più il testo mentre si edita.
+    expect(findEntryByText('Ciao')).toBeUndefined();
+    expect(findEntryByText('')).toBeDefined();
+  });
+
+  it('blur committa testo con newline in text/docs con una sola voce undo', () => {
+    renderCanvas();
+    const textarea = openTextEditor(container);
+    changeTextareaValue(textarea, 'Ciao\nmondo');
+    act(() => {
+      textarea.dispatchEvent(new FocusEvent('focusout', { bubbles: true }));
+    });
+    const state = useProjectStore.getState();
+    const saved = state.elements.find(element => element.id === 'text-1');
+    expect(saved?.text).toBe('Ciao\nmondo');
+    expect(saved?.content).toBe('Ciao\nmondo');
+    expect(state.selectedIds).toEqual(['text-1']);
+    expect(state.history.undoStack).toHaveLength(1);
+    expect(
+      container.querySelector('textarea[aria-label="Modifica testo"]'),
+    ).toBeNull();
+    act(() => {
+      state.undo();
+    });
+    expect(
+      useProjectStore
+        .getState()
+        .elements.find(element => element.id === 'text-1')?.text,
+    ).toBe('Ciao');
+  });
+
+  it('Ctrl+Enter committa e Escape annulla mantenendo la selezione', () => {
+    renderCanvas();
+    const textarea = openTextEditor(container);
+    changeTextareaValue(textarea, 'Prima\nSeconda');
+    act(() => {
+      textarea.dispatchEvent(
+        new KeyboardEvent('keydown', {
+          key: 'Enter',
+          ctrlKey: true,
+          bubbles: true,
+        }),
+      );
+    });
+    expect(
+      useProjectStore
+        .getState()
+        .elements.find(element => element.id === 'text-1')?.text,
+    ).toBe('Prima\nSeconda');
+
+    const secondTextarea = openTextEditor(container, 'Prima\nSeconda');
+    expect(secondTextarea.value).toBe('Prima\nSeconda');
+    changeTextareaValue(secondTextarea, 'Da annullare');
+    act(() => {
+      secondTextarea.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }),
+      );
+    });
+    const state = useProjectStore.getState();
+    expect(state.elements.find(element => element.id === 'text-1')?.text).toBe(
+      'Prima\nSeconda',
+    );
+    expect(state.selectedIds).toEqual(['text-1']);
+    expect(
+      container.querySelector('textarea[aria-label="Modifica testo"]'),
+    ).toBeNull();
   });
 
   it('renders a layer with the canvas elements', () => {
@@ -472,6 +587,34 @@ describe('CanvasLayer', () => {
   it('produces a stable render snapshot', () => {
     renderCanvas();
     expect(container.innerHTML).toMatchSnapshot();
+  });
+});
+
+describe('inline text helpers', () => {
+  it('legge il testo mostrato per TEXT e BUTTON', () => {
+    expect(
+      getInlineEditableText(makeElement('t', { type: 'TEXT', text: 'A' })),
+    ).toBe('A');
+    expect(
+      getInlineEditableText(
+        makeElement('b', { type: 'BUTTON', label: 'Vai', text: 'Alt' }),
+      ),
+    ).toBe('Vai');
+  });
+
+  it('per BUTTON salva text, content e label coerenti', () => {
+    expect(
+      buildInlineTextPatch(
+        makeElement('b', { type: 'BUTTON', label: 'Vai', text: 'Vai' }),
+        'Clic\nqui',
+      ),
+    ).toEqual({ text: 'Clic\nqui', content: 'Clic\nqui', label: 'Clic\nqui' });
+    expect(
+      buildInlineTextPatch(
+        makeElement('t', { type: 'TEXT', text: 'A' }),
+        'B\nC',
+      ),
+    ).toEqual({ text: 'B\nC', content: 'B\nC' });
   });
 });
 

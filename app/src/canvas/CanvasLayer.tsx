@@ -3,7 +3,10 @@ import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { KonvaEventObject, Node as KonvaNode } from 'konva/lib/Node';
 import type { Context as KonvaContext } from 'konva/lib/Context';
 import type { Shape as KonvaShape } from 'konva/lib/Shape';
-import type { Transformer as KonvaTransformer } from 'konva/lib/shapes/Transformer';
+import type {
+  Box as TransformerBox,
+  Transformer as KonvaTransformer,
+} from 'konva/lib/shapes/Transformer';
 import { useProjectStore } from '../store/useProjectStore';
 import type { CanvasElement } from '../store/types';
 import { collectDescendantIds, getVisibleElements } from '../utils/elementTree';
@@ -12,11 +15,13 @@ import {
   getRowLines,
   snapElementX,
   snapElementY,
+  snapResizeBox,
+  type SnapResizeFixedEdges,
 } from '../utils/snapping';
 import { useDesignTokens } from '../design/useDesignTokens';
 import {
   ElementRenderer,
-  toTopLeft,
+  isTextElementEditable,
   CENTER_BASED_SHAPE_TYPES,
 } from './ElementRenderer';
 import { useCanvasContext } from './CanvasStage';
@@ -54,6 +59,89 @@ interface TransformableNode {
   height(): number;
 }
 
+const RESIZE_DELTA_EPSILON = 0.5;
+
+function safeScaleFactor(scale: number): number {
+  return Number.isFinite(scale) && scale !== 0 ? Math.abs(scale) : 1;
+}
+
+function getEffectiveElementSize(element: CanvasElement): {
+  width: number;
+  height: number;
+} {
+  return {
+    width: element.width * safeScaleFactor(element.scaleX),
+    height: element.height * safeScaleFactor(element.scaleY),
+  };
+}
+
+function detectFixedEdges(
+  oldBox: RectBounds,
+  newBox: RectBounds,
+): SnapResizeFixedEdges & { widthChanged: boolean; heightChanged: boolean } {
+  const widthChanged =
+    Math.abs(newBox.width - oldBox.width) > RESIZE_DELTA_EPSILON;
+  const heightChanged =
+    Math.abs(newBox.height - oldBox.height) > RESIZE_DELTA_EPSILON;
+  const leftDelta = Math.abs(newBox.x - oldBox.x);
+  const rightDelta = Math.abs(
+    newBox.x + newBox.width - (oldBox.x + oldBox.width),
+  );
+  const topDelta = Math.abs(newBox.y - oldBox.y);
+  const bottomDelta = Math.abs(
+    newBox.y + newBox.height - (oldBox.y + oldBox.height),
+  );
+  return {
+    left: !widthChanged || leftDelta <= rightDelta,
+    right: !widthChanged || rightDelta < leftDelta,
+    top: !heightChanged || topDelta <= bottomDelta,
+    bottom: !heightChanged || bottomDelta < topDelta,
+    widthChanged,
+    heightChanged,
+  };
+}
+
+export interface TransformSnapOptions {
+  snapEnabled: boolean;
+  pageWidth: number;
+  pageHeight: number;
+  preserveAspectRatio: boolean;
+  fixedEdges?: SnapResizeFixedEdges;
+}
+
+/** Applica lo snap di resize al patch finale di un elemento. */
+export function applyResizeSnapToPatch(
+  patch: Partial<CanvasElement>,
+  options: TransformSnapOptions,
+): Partial<CanvasElement> {
+  if (
+    !options.snapEnabled ||
+    typeof patch.x !== 'number' ||
+    typeof patch.y !== 'number' ||
+    typeof patch.width !== 'number' ||
+    typeof patch.height !== 'number'
+  ) {
+    return patch;
+  }
+  const box = snapResizeBox({
+    x: patch.x,
+    y: patch.y,
+    width: patch.width,
+    height: patch.height,
+    pageWidth: options.pageWidth,
+    pageHeight: options.pageHeight,
+    preserveAspectRatio: options.preserveAspectRatio,
+    fixedEdges: options.fixedEdges,
+  });
+  return {
+    ...patch,
+    x: box.x,
+    y: box.y,
+    width: box.width,
+    height: box.height,
+  };
+}
+
 export function shouldKeepAspectRatio(
   elements: readonly CanvasElement[],
 ): boolean {
@@ -63,34 +151,55 @@ export function shouldKeepAspectRatio(
   );
 }
 
+// eslint-disable-next-line complexity
 export function getTransformPatch(
   node: TransformableNode,
   element?: CanvasElement,
 ): Partial<CanvasElement> {
+  const rawScaleX = node.scaleX();
+  const rawScaleY = node.scaleY();
+  const nodeWidth = node.width();
+  const nodeHeight = node.height();
+  const hasWidth = Number.isFinite(nodeWidth) && nodeWidth > 0;
+  const hasHeight = Number.isFinite(nodeHeight) && nodeHeight > 0;
+  const width = hasWidth ? nodeWidth * safeScaleFactor(rawScaleX) : null;
+  const height = hasHeight ? nodeHeight * safeScaleFactor(rawScaleY) : null;
+
   // circle/ellipse/poligoni/stelle espongono x,y come centro: il modello
   // usa la top-left, quindi convertiamo prima di persistere (stessa regola
   // di toTopLeft usata al drag-end in ElementRenderer).
   let x = node.x();
   let y = node.y();
   if (element && CENTER_BASED_SHAPE_TYPES.has(element.shapeType ?? '')) {
-    const converted = toTopLeft(element, x, y);
-    x = converted.x;
-    y = converted.y;
+    const elementWidth =
+      width !== null
+        ? width
+        : Math.abs(element.width) * safeScaleFactor(rawScaleX);
+    const elementHeight =
+      height !== null
+        ? height
+        : Math.abs(element.height) * safeScaleFactor(rawScaleY);
+    x = node.x() - elementWidth / 2;
+    y = node.y() - elementHeight / 2;
   }
   const patch: Partial<CanvasElement> = {
     x,
     y,
     rotation: node.rotation(),
-    scaleX: node.scaleX(),
-    scaleY: node.scaleY(),
   };
-  const width = node.width();
-  const height = node.height();
-  if (Number.isFinite(width) && width > 0) {
+  if (width !== null) {
+    // Il resize Konva lavora con scaleX/scaleY: il modello salva invece
+    // dimensioni reali e scala unitaria (il font dei testi non cambia).
     patch.width = width;
+    patch.scaleX = 1;
+  } else {
+    patch.scaleX = rawScaleX;
   }
-  if (Number.isFinite(height) && height > 0) {
+  if (height !== null) {
     patch.height = height;
+    patch.scaleY = 1;
+  } else {
+    patch.scaleY = rawScaleY;
   }
   return patch;
 }
@@ -177,7 +286,12 @@ export function CanvasLayer() {
   const pageWidth = useProjectStore(state => state.page.width);
   const pageHeight = useProjectStore(state => state.page.height);
   const { grid, snapEnabled, wireframe } = view;
-  const { stage, registerStagePointerHandlers } = useCanvasContext();
+  const {
+    stage,
+    registerStagePointerHandlers,
+    editingElementId,
+    startEditingElement,
+  } = useCanvasContext();
   const tokens = useDesignTokens();
   const { selectionColor, selectionBg, gridColor, canvasBackground } = tokens;
 
@@ -202,6 +316,11 @@ export function CanvasLayer() {
     guideX: null,
     guideY: null,
   });
+  const [resizeGuide, setResizeGuide] = useState<{
+    guideX: number | null;
+    guideY: number | null;
+  }>({ guideX: null, guideY: null });
+  const [transforming, setTransforming] = useState(false);
 
   const registerNode = useCallback((id: string, node: KonvaNode) => {
     nodeRefs.current.set(id, node);
@@ -367,11 +486,32 @@ export function CanvasLayer() {
     [snapEnabled, elements, pageWidth, pageHeight, moveElement],
   );
 
+  const handleElementDoubleClick = useCallback(
+    (id: string) => {
+      const element = elements.find(el => el.id === id);
+      if (!element || !isTextElementEditable(element)) {
+        return;
+      }
+      if (!selectedIds.includes(id) || selectedIds.length > 1) {
+        selectElement(id);
+      }
+      startEditingElement(id);
+    },
+    [elements, selectedIds, selectElement, startEditingElement],
+  );
+
+  const handleTransformStart = useCallback(() => {
+    setTransforming(true);
+  }, []);
+
+  /* eslint-disable complexity */
   const handleTransformEnd = useCallback(() => {
     // L'evento transformend arriva dal nodo trasformato, non dal Transformer:
     // i nodi vanno letti dal ref del Transformer (altrimenti runtime error).
     const nodes = transformerRef.current?.nodes() ?? [];
     const updatesById = new Map<string, Partial<CanvasElement>>();
+    const currentPageWidth = useProjectStore.getState().page.width;
+    const currentPageHeight = useProjectStore.getState().page.height;
 
     nodes.forEach(node => {
       const id = nodeToId.current.get(node);
@@ -379,19 +519,60 @@ export function CanvasLayer() {
         return;
       }
       const prev = elements.find(element => element.id === id);
-      const patch = getTransformPatch(node, prev);
+      let patch = getTransformPatch(node, prev);
       const descendantIds = collectDescendantIds(elements, id);
+
+      if (prev && snapEnabled) {
+        const prevSize = getEffectiveElementSize(prev);
+        if (
+          typeof patch.x === 'number' &&
+          typeof patch.y === 'number' &&
+          typeof patch.width === 'number' &&
+          typeof patch.height === 'number'
+        ) {
+          const fixed = detectFixedEdges(
+            {
+              x: prev.x,
+              y: prev.y,
+              width: prevSize.width,
+              height: prevSize.height,
+            },
+            {
+              x: patch.x,
+              y: patch.y,
+              width: patch.width,
+              height: patch.height,
+            },
+          );
+          patch = applyResizeSnapToPatch(patch, {
+            snapEnabled: true,
+            pageWidth: currentPageWidth,
+            pageHeight: currentPageHeight,
+            preserveAspectRatio:
+              keepRatio && fixed.widthChanged && fixed.heightChanged,
+            fixedEdges: fixed,
+          });
+        }
+      }
 
       if (prev && descendantIds.size > 0) {
         // I figli sono nodi Konva piatti: per mantenere la geometria del
         // container vanno trasformati con la stessa matrice (scala+rotazione)
-        // applicata al loro offset rispetto al genitore.
+        // applicata al loro offset rispetto al genitore. Dimensioni e scala
+        // vengono "cotte" nei figli: i font dei testi restano invariati.
+        const prevSize = getEffectiveElementSize(prev);
+        const newWidth =
+          typeof patch.width === 'number' ? patch.width : prevSize.width;
+        const newHeight =
+          typeof patch.height === 'number' ? patch.height : prevSize.height;
+        const ratioX = prevSize.width > 0 ? newWidth / prevSize.width : 1;
+        const ratioY = prevSize.height > 0 ? newHeight / prevSize.height : 1;
+        const baseX = typeof patch.x === 'number' ? patch.x : node.x();
+        const baseY = typeof patch.y === 'number' ? patch.y : node.y();
         const deltaRotation = node.rotation() - prev.rotation;
         const radians = (deltaRotation * Math.PI) / 180;
         const cos = Math.cos(radians);
         const sin = Math.sin(radians);
-        const ratioX = node.scaleX() / (prev.scaleX || 1);
-        const ratioY = node.scaleY() / (prev.scaleY || 1);
 
         for (const child of elements) {
           if (!descendantIds.has(child.id) || child.locked) {
@@ -399,16 +580,32 @@ export function CanvasLayer() {
           }
           const dx = (child.x - prev.x) * ratioX;
           const dy = (child.y - prev.y) * ratioY;
+          const childWidth =
+            child.width * safeScaleFactor(child.scaleX) * ratioX;
+          const childHeight =
+            child.height * safeScaleFactor(child.scaleY) * ratioY;
           updatesById.set(child.id, {
-            x: node.x() + dx * cos - dy * sin,
-            y: node.y() + dx * sin + dy * cos,
+            x: baseX + dx * cos - dy * sin,
+            y: baseY + dx * sin + dy * cos,
             rotation: child.rotation + deltaRotation,
-            scaleX: Math.abs(child.scaleX * ratioX),
-            scaleY: Math.abs(child.scaleY * ratioY),
+            width: Math.max(1, childWidth),
+            height: Math.max(1, childHeight),
+            scaleX: 1,
+            scaleY: 1,
           });
         }
       }
 
+      // Konva Transformer muta direttamente scaleX/scaleY del nodo: React
+      // non riapplicherebbe scale=1 perché il prop non è cambiato rispetto al
+      // render precedente. Riportiamo subito i nodi alla scala unitaria; il
+      // riallineamento finale con width/height è affidato al render React.
+      if (typeof patch.width === 'number') {
+        node.scaleX(1);
+      }
+      if (typeof patch.height === 'number') {
+        node.scaleY(1);
+      }
       // Il patch del nodo selezionato ha la precedenza su quello da discendente.
       updatesById.set(id, patch);
     });
@@ -416,7 +613,75 @@ export function CanvasLayer() {
     const updates = Array.from(updatesById, ([id, patch]) => ({ id, patch }));
     // Un solo comando di undo per l'intera trasformazione multi-selezione.
     updateElements(updates);
-  }, [elements, updateElements]);
+    setTransforming(false);
+    setResizeGuide({ guideX: null, guideY: null });
+  }, [elements, updateElements, snapEnabled, keepRatio]);
+  /* eslint-enable complexity */
+
+  /* eslint-disable complexity */
+  const handleBoundBox = useCallback(
+    (oldBox: TransformerBox, newBox: TransformerBox): TransformerBox => {
+      if (!snapEnabled) {
+        return newBox;
+      }
+      // La rotazione non viene agganciata alla griglia.
+      if (Math.abs(newBox.rotation - oldBox.rotation) > 0.0001) {
+        return newBox;
+      }
+      const scaleX =
+        stage && Number.isFinite(stage.scaleX()) && stage.scaleX() !== 0
+          ? Math.abs(stage.scaleX())
+          : 1;
+      const scaleY =
+        stage && Number.isFinite(stage.scaleY()) && stage.scaleY() !== 0
+          ? Math.abs(stage.scaleY())
+          : 1;
+      const panX = stage?.x() ?? 0;
+      const panY = stage?.y() ?? 0;
+      const oldLogical = {
+        x: (oldBox.x - panX) / scaleX,
+        y: (oldBox.y - panY) / scaleY,
+        width: oldBox.width / scaleX,
+        height: oldBox.height / scaleY,
+      };
+      const newLogical = {
+        x: (newBox.x - panX) / scaleX,
+        y: (newBox.y - panY) / scaleY,
+        width: newBox.width / scaleX,
+        height: newBox.height / scaleY,
+      };
+      const fixed = detectFixedEdges(oldLogical, newLogical);
+      const snapped = snapResizeBox({
+        x: newLogical.x,
+        y: newLogical.y,
+        width: newLogical.width,
+        height: newLogical.height,
+        pageWidth,
+        pageHeight,
+        preserveAspectRatio:
+          keepRatio && fixed.widthChanged && fixed.heightChanged,
+        fixedEdges: fixed,
+      });
+      setResizeGuide(previous => {
+        if (
+          previous.guideX === snapped.guideX &&
+          previous.guideY === snapped.guideY
+        ) {
+          return previous;
+        }
+        return { guideX: snapped.guideX, guideY: snapped.guideY };
+      });
+      return {
+        ...newBox,
+        x: panX + snapped.x * scaleX,
+        y: panY + snapped.y * scaleY,
+        width: snapped.width * scaleX,
+        height: snapped.height * scaleY,
+      };
+    },
+    [snapEnabled, stage, pageWidth, pageHeight, keepRatio],
+  );
+  /* eslint-enable complexity */
 
   const handleStagePointerDown = useCallback(
     (e: KonvaEventObject<PointerEvent>) => {
@@ -516,6 +781,15 @@ export function CanvasLayer() {
     handleStagePointerUp,
   ]);
 
+  useEffect(() => {
+    // Dopo il bake di width/height (scale=1) o modifiche da Inspector la
+    // cache del Transformer può restare sul box precedente: forziamo il
+    // riallineamento degli anchor al commit React.
+    if (transformerNodes.length > 0) {
+      transformerRef.current?.forceUpdate();
+    }
+  }, [elements, selectedIds, editingElementId, transformerNodes.length]);
+
   function renderBackground() {
     // W20 (D18) — Lo sfondo pagina usa le dimensioni logiche del foglio: il
     // canvas è già scalato dallo zoom e non va scalato una seconda volta.
@@ -551,10 +825,10 @@ export function CanvasLayer() {
   }
 
   function renderGrid() {
-    const isDragging = dragGuide.id !== null;
+    const isInteracting = dragGuide.id !== null || transforming;
     // A riposo colonne e righe si vedono solo con la griglia attiva; durante
-    // il drag (con snap attivo) compaiono come riferimento, poi spariscono.
-    if ((!grid && !(isDragging && snapEnabled)) || pageWidth <= 0) {
+    // drag/resize (con snap attivo) compaiono come riferimento, poi spariscono.
+    if ((!grid && !(isInteracting && snapEnabled)) || pageWidth <= 0) {
       return null;
     }
     return (
@@ -576,25 +850,29 @@ export function CanvasLayer() {
   }
 
   function renderSnapGuides() {
-    if (dragGuide.id === null) {
+    const guideX =
+      dragGuide.id !== null ? dragGuide.guideX : resizeGuide.guideX;
+    const guideY =
+      dragGuide.id !== null ? dragGuide.guideY : resizeGuide.guideY;
+    if (guideX === null && guideY === null) {
       return null;
     }
     const width = pageWidth > 0 ? pageWidth : stage ? stage.width() : 0;
     return (
       <>
-        {dragGuide.guideX !== null && (
+        {guideX !== null && (
           <Line
             name="snap-guide-vertical"
-            points={[dragGuide.guideX, 0, dragGuide.guideX, gridHeight]}
+            points={[guideX, 0, guideX, gridHeight]}
             stroke={selectionColor}
             strokeWidth={2}
             listening={false}
           />
         )}
-        {dragGuide.guideY !== null && (
+        {guideY !== null && (
           <Line
             name="snap-guide-horizontal"
-            points={[0, dragGuide.guideY, width, dragGuide.guideY]}
+            points={[0, guideY, width, guideY]}
             stroke={selectionColor}
             strokeWidth={2}
             listening={false}
@@ -634,9 +912,11 @@ export function CanvasLayer() {
         registerNode={registerNode}
         unregisterNode={unregisterNode}
         onSelect={handleElementSelect}
+        onDoubleClick={handleElementDoubleClick}
         onDragStart={handleElementDragStart}
         onDragMove={handleElementDragMove}
         onDragEnd={handleElementDragEnd}
+        editing={editingElementId === element.id}
       />
     );
   }
@@ -650,7 +930,9 @@ export function CanvasLayer() {
       <Transformer
         ref={transformerRef}
         nodes={transformerNodes}
-        enabled={transformerNodes.length > 0}
+        enabled={transformerNodes.length > 0 && editingElementId === null}
+        resizeEnabled={editingElementId === null}
+        rotateEnabled={editingElementId === null}
         anchorStroke={selectionColor}
         anchorFill={selectionBg}
         anchorStrokeWidth={2}
@@ -661,6 +943,8 @@ export function CanvasLayer() {
         rotateAnchorOffset={40}
         flipEnabled={false}
         keepRatio={keepRatio}
+        boundBoxFunc={handleBoundBox}
+        onTransformStart={handleTransformStart}
         onTransformEnd={handleTransformEnd}
       />
       {renderSelection()}

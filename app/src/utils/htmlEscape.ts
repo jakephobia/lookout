@@ -11,3 +11,12 @@ export function escapeHtml(text: string): string {
     .replace(/"/g, '&quot;')
     .replace(/'/g, '&#039;');
 }
+
+/**
+ * Escapa il testo per l'HTML e converte gli a capo in `<br>`.
+ * La sostituzione avviene DOPO l'escape, così il markup `<br>` generato è
+ * sicuro e il contenuto utente resta sempre codificato.
+ */
+export function escapeMultilineHtml(text: string): string {
+  return escapeHtml(text).replace(/\r\n|\r|\n/g, '<br>');
+}

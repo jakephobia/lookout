@@ -10,7 +10,10 @@ import ReactDOM from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { useProjectStore } from '../store/useProjectStore';
 import { ElementRenderer, toTopLeft } from '../canvas/ElementRenderer';
-import { getTransformPatch } from '../canvas/CanvasLayer';
+import {
+  applyResizeSnapToPatch,
+  getTransformPatch,
+} from '../canvas/CanvasLayer';
 import { getCanvasDropPoint } from '../hooks/useElementDrag';
 import type { CanvasElement, ElementType, PageSettings } from '../store/types';
 
@@ -529,5 +532,102 @@ describe('getTransformPatch (resize / transform)', () => {
     const patch = getTransformPatch(node);
     expect(patch.x).toBe(150);
     expect(patch.y).toBe(100);
+  });
+
+  it('basa scale nel width/height reali e resetta scaleX/scaleY a 1 sul testo senza toccare il font', () => {
+    const node = {
+      x: () => 10,
+      y: () => 20,
+      rotation: () => 0,
+      scaleX: () => 2,
+      scaleY: () => 1.5,
+      width: () => 100,
+      height: () => 50,
+    };
+    const text = makeElement({
+      type: 'TEXT',
+      fontSize: 16,
+      letterSpacing: 2,
+      x: 10,
+      y: 20,
+      width: 100,
+      height: 50,
+    });
+    const patch = getTransformPatch(node, text);
+    expect(patch).toMatchObject({
+      x: 10,
+      y: 20,
+      width: 200,
+      height: 75,
+      scaleX: 1,
+      scaleY: 1,
+    });
+    expect(patch).not.toHaveProperty('fontSize');
+    expect(patch).not.toHaveProperty('letterSpacing');
+  });
+
+  it('basa la scala anche nel centro → top-left delle shape centro-based', () => {
+    const node = {
+      x: () => 150,
+      y: () => 100,
+      rotation: () => 0,
+      scaleX: () => 2,
+      scaleY: () => 1.5,
+      width: () => 100,
+      height: () => 80,
+    };
+    const element = makeElement({
+      shapeType: 'circle',
+      x: 100,
+      y: 60,
+      width: 100,
+      height: 80,
+    });
+    expect(getTransformPatch(node, element)).toMatchObject({
+      x: 50,
+      y: 40,
+      width: 200,
+      height: 120,
+      scaleX: 1,
+      scaleY: 1,
+    });
+  });
+
+  it('applyResizeSnapToPatch aggancia il patch finale mantenendo il bordo fisso', () => {
+    const patch = applyResizeSnapToPatch(
+      { x: 50, y: 100, width: 203, height: 100, scaleX: 1, scaleY: 1 },
+      {
+        snapEnabled: true,
+        pageWidth: 600,
+        pageHeight: 900,
+        preserveAspectRatio: false,
+        fixedEdges: { left: true, top: true, right: false, bottom: false },
+      },
+    );
+    expect(patch).toMatchObject({
+      x: 50,
+      y: 100,
+      width: 200,
+      height: 100,
+    });
+  });
+
+  it('applyResizeSnapToPatch non fa nulla con snap disattivato', () => {
+    const original = {
+      x: 50,
+      y: 100,
+      width: 203,
+      height: 100,
+      scaleX: 1,
+      scaleY: 1,
+    };
+    expect(
+      applyResizeSnapToPatch(original, {
+        snapEnabled: false,
+        pageWidth: 600,
+        pageHeight: 900,
+        preserveAspectRatio: false,
+      }),
+    ).toBe(original);
   });
 });

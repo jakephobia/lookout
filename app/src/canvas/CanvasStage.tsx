@@ -16,6 +16,7 @@ import { isEditableTarget } from '../utils/dom';
 import type { CanvasDropContext } from '../hooks/useElementDrag';
 import { useDesignTokens } from '../design/useDesignTokens';
 import { PageHeightHandle } from './PageHeightHandle';
+import { InlineTextEditor } from './InlineTextEditor';
 
 export interface CanvasStagePointerHandlers {
   onStagePointerDown: (e: KonvaEventObject<PointerEvent>) => void;
@@ -26,6 +27,8 @@ export interface CanvasStagePointerHandlers {
 export interface CanvasContextValue {
   stage: Konva.Stage | null;
   registerStagePointerHandlers: (handlers: CanvasStagePointerHandlers) => void;
+  editingElementId: string | null;
+  startEditingElement: (id: string) => void;
 }
 
 const CanvasContext = createContext<CanvasContextValue | null>(null);
@@ -83,6 +86,15 @@ export function CanvasStage({
   const [handlers, setHandlers] = useState<CanvasStagePointerHandlers | null>(
     null,
   );
+  const [editingElementId, setEditingElementId] = useState<string | null>(null);
+
+  const startEditingElement = useCallback((id: string) => {
+    setEditingElementId(id);
+  }, []);
+
+  const stopEditingElement = useCallback(() => {
+    setEditingElementId(null);
+  }, []);
 
   const registerStagePointerHandlers = useCallback(
     (next: CanvasStagePointerHandlers) => {
@@ -136,8 +148,15 @@ export function CanvasStage({
     () => ({
       stage,
       registerStagePointerHandlers,
+      editingElementId,
+      startEditingElement,
     }),
-    [stage, registerStagePointerHandlers],
+    [
+      stage,
+      registerStagePointerHandlers,
+      editingElementId,
+      startEditingElement,
+    ],
   );
 
   const tokens = useDesignTokens();
@@ -275,6 +294,12 @@ export function CanvasStage({
         >
           {children}
         </Stage>
+        <InlineTextEditor
+          editingElementId={editingElementId}
+          onDone={stopEditingElement}
+          stage={stage}
+          zoom={safeZoom}
+        />
         <PageHeightHandle zoom={safeZoom} bottomOffsetPx={stageHeight} />
       </div>
     </CanvasContext.Provider>

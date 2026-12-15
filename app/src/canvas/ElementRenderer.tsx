@@ -16,6 +16,7 @@ interface ElementRendererProps {
   registerNode: (id: string, node: KonvaNode) => void;
   unregisterNode: (id: string) => void;
   onSelect: (id: string, multi: boolean) => void;
+  onDoubleClick?: (id: string) => void;
   onDragEnd: (id: string, x: number, y: number) => void;
   onDragStart?: (id: string) => void;
   /**
@@ -23,6 +24,8 @@ interface ElementRendererProps {
    * x corretta (agganciata/clampata) da applicare subito al nodo.
    */
   onDragMove?: (id: string, x: number, y: number) => number | null | undefined;
+  /** Nasconde il testo Konva mentre l'editor inline è attivo sull'elemento. */
+  editing?: boolean;
 }
 
 interface CommonProps {
@@ -39,6 +42,7 @@ interface CommonProps {
   onDragMove: (e: KonvaEventObject<DragEvent>) => void;
   onDragEnd: (e: KonvaEventObject<DragEvent>) => void;
   onClick: (e: KonvaEventObject<MouseEvent>) => void;
+  onDblClick: (e: KonvaEventObject<MouseEvent>) => void;
 }
 
 type SetNode = (node: KonvaNode | null) => void;
@@ -49,6 +53,19 @@ function textOf(element: CanvasElement): string {
 
 function labelOf(element: CanvasElement): string {
   return element.label || textOf(element);
+}
+
+export function isTextElementEditable(element: CanvasElement): boolean {
+  if (element.locked) {
+    return false;
+  }
+  if (element.type === 'TEXT' || element.type === 'BUTTON') {
+    return true;
+  }
+  if (element.type === 'SHAPE') {
+    return Boolean(element.text || element.content || element.label);
+  }
+  return false;
 }
 
 /**
@@ -184,18 +201,22 @@ function ShapeElement({ element, common, setNode }: ShapeElementProps) {
       onDragMove: common.onDragMove,
       onDragEnd: common.onDragEnd,
       onClick: common.onClick,
+      onDblClick: common.onDblClick,
     } as Partial<Record<string, unknown>>,
   );
 }
 
+// eslint-disable-next-line complexity
 export function ElementRenderer({
   element,
   registerNode,
   unregisterNode,
   onSelect,
+  onDoubleClick,
   onDragEnd,
   onDragStart,
   onDragMove,
+  editing = false,
 }: ElementRendererProps) {
   const { id, type, width, height, fill, stroke, strokeWidth } = element;
   const nodeRef = useRef<KonvaNode | null>(null);
@@ -262,6 +283,21 @@ export function ElementRenderer({
     [id, onSelect],
   );
 
+  const handleDoubleClick = useCallback(
+    (e: KonvaEventObject<MouseEvent>) => {
+      e.cancelBubble = true;
+      // Konva può emettere dblclick anche su un click singolo ravvicinato a
+      // una coppia precedente (terzo click): il DOM segna detail=2 solo sul
+      // vero secondo click del doppio clic.
+      const detail = typeof e.evt?.detail === 'number' ? e.evt.detail : 2;
+      if (detail !== 2) {
+        return;
+      }
+      onDoubleClick?.(id);
+    },
+    [id, onDoubleClick],
+  );
+
   const common: CommonProps = {
     x: element.x,
     y: element.y,
@@ -270,12 +306,13 @@ export function ElementRenderer({
     scaleY: element.scaleY,
     opacity: element.opacity,
     visible: element.visible,
-    draggable: !element.locked,
+    draggable: !element.locked && !editing,
     listening: element.visible,
     onDragStart: handleDragStart,
     onDragMove: handleDragMove,
     onDragEnd: handleDragEnd,
     onClick: handleClick,
+    onDblClick: handleDoubleClick,
   };
 
   if (type === 'TEXT') {
@@ -285,7 +322,7 @@ export function ElementRenderer({
         {...common}
         width={width}
         height={height}
-        text={textOf(element)}
+        text={editing ? '' : textOf(element)}
         fontFamily={element.fontFamily}
         fontSize={element.fontSize}
         fontStyle={String(element.fontWeight || 'normal')}
@@ -308,19 +345,21 @@ export function ElementRenderer({
           strokeWidth={strokeWidth}
           cornerRadius={element.cornerRadius}
         />
-        <Text
-          width={width}
-          height={height}
-          text={labelOf(element)}
-          fontFamily={element.fontFamily}
-          fontSize={element.fontSize}
-          fontStyle={String(element.fontWeight || 'normal')}
-          lineHeight={element.lineHeight}
-          letterSpacing={element.letterSpacing}
-          fill={element.color}
-          align="center"
-          verticalAlign="middle"
-        />
+        {!editing && (
+          <Text
+            width={width}
+            height={height}
+            text={labelOf(element)}
+            fontFamily={element.fontFamily}
+            fontSize={element.fontSize}
+            fontStyle={String(element.fontWeight || 'normal')}
+            lineHeight={element.lineHeight}
+            letterSpacing={element.letterSpacing}
+            fill={element.color}
+            align="center"
+            verticalAlign="middle"
+          />
+        )}
       </Group>
     );
   }
