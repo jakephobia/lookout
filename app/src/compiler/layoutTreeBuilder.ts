@@ -28,7 +28,14 @@ function getElementExportText(element: CanvasElement): string | undefined {
  * Esclude gli elementi nascosti (e i loro discendenti), risolve i container
  * e produce CSS inline già scalato per il resize del canvas.
  */
-export function buildLayoutTree(project: Project): LayoutNode[] {
+export interface BuildLayoutTreeOptions {
+  roundedBackgrounds?: Readonly<Record<string, string>>;
+}
+
+export function buildLayoutTree(
+  project: Project,
+  options: BuildLayoutTreeOptions = {},
+): LayoutNode[] {
   const elements = project.data.elements;
   if (getParentCycleIds(elements).size > 0) {
     throw new Error('Invalid project: parentId cycle detected');
@@ -182,6 +189,7 @@ export function buildLayoutTree(project: Project): LayoutNode[] {
       src: element.src || element.imageSrc || undefined,
       alt: element.alt || undefined,
       href: element.href || undefined,
+      roundedBackgroundSrc: options.roundedBackgrounds?.[element.id],
     };
   }
 

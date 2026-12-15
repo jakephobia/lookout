@@ -538,8 +538,22 @@ function renderButton(
     )}">${text}</a>`;
   }
 
+  // Proposta 1: se abbiamo il PNG arrotondato generato per questo pulsante,
+  // usiamo un'immagine reale (Outlook.com rimuove border-radius sui td ma
+  // renderizza le immagini). Testo disegnato nel PNG, link sull'anchor.
+  if (node.roundedBackgroundSrc) {
+    const altText = (node.text || '').replace(/\s+/g, ' ').trim();
+    const imgW = Math.max(1, Math.round(width));
+    const imgH = Math.max(1, Math.round(height));
+    const buttonImage = `<img src="${escapeHtml(
+      node.roundedBackgroundSrc,
+    )}" alt="${escapeHtml(altText)}" width="${imgW}" height="${imgH}" border="0" class="lk-button-img" style="display:block;width:${width}px;height:${height}px;border:0" />`;
+    const imageLink = `<a href="${href}" style="display:inline-block;text-decoration:none;">${buttonImage}</a>`;
+    return `<!--[if mso]>${vml}<![endif]--><!--[if !mso]><!-->${imageLink}<!--<![endif]-->`;
+  }
+
   // Fallback Outlook.com/Nuovo Outlook: il box (sfondo, bordo, angoli,
-  // dimensioni) vive sulla td annidata, così sopravvive anche quando il
+  // dimensioni) vive sulla td annidata, cosÃ¬ sopravvive anche quando il
   // client rimuove display/width dall'anchor. L'anchor porta solo link,
   // testo, colore e tipografia: niente doppio bordo/sfondo.
   const buttonTdStyle: Record<string, string> = {
@@ -981,6 +995,20 @@ function renderOverlayContent(node: LayoutNode, cellWidth: number): string {
     return `<!--[if mso]>${vml}<![endif]--><!--[if !mso]><!-->${htmlBlock}<!--<![endif]-->`;
   }
   const backgroundCss = overlayBackgroundCss(overlay, tableWidth, height);
+  // Proposta 1: sfondo arrotondato come PNG reale (trasparente fuori dagli
+  // angoli); il VML MSO resta col CSS originale per Outlook classico.
+  const htmlBackgroundCss = node.roundedBackgroundSrc
+    ? sanitizeCssForOutlook(
+        {
+          width: `${tableWidth}px`,
+          height: `${height}px`,
+          'background-image': cssUrlValue(node.roundedBackgroundSrc),
+          'background-size': '100% 100%',
+          'background-repeat': 'no-repeat',
+        },
+        { dropDisplay: true, allowOverlayBackground: true },
+      )
+    : backgroundCss;
   const borderWidth = Number.parseFloat(backgroundCss['border-width'] ?? '');
   const border = Number.isFinite(borderWidth) && borderWidth > 0 ? borderWidth : 0;
   const contentWidth = Math.max(1, tableWidth - border * 2);
@@ -995,7 +1023,7 @@ function renderOverlayContent(node: LayoutNode, cellWidth: number): string {
     renderRows(rows, contentWidth, { plainMso: true }),
   );
   const htmlBlock = `<table role="presentation" cellspacing="0" cellpadding="0" border="0" width="${tableWidth}" class="lk-overlay"><tr><td class="lk-overlay-bg" width="${tableWidth}" height="${height}" valign="top"${overlayStyleAttribute(
-    backgroundCss,
+    htmlBackgroundCss,
   )}>${innerHtml}</td></tr></table>`;
   const vml = buildOverlayShapeVml({
     width: tableWidth,

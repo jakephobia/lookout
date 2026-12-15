@@ -60,6 +60,8 @@ export interface LayoutNode {
   alt?: string;
   /** URL di destinazione (per BUTTON) */
   href?: string;
+  /** PNG data URL con sfondo arrotondato generato in fase di export */
+  roundedBackgroundSrc?: string;
   /**
    * Presente solo sull'immagine capofila di un gruppo overlay: i figli
    * sovrapposti sono in `children` e il nodo occupa il rettangolo dell'immagine.
