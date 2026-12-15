@@ -9,9 +9,10 @@
  * gestite come overlay dal warning OVERLAP_NOT_SUPPORTED).
  */
 import type { CanvasElement, ElementType } from '../store/types';
-import { getScaledSize } from '../utils/elementCss';
+import { elementToInlineCss, getScaledSize } from '../utils/elementCss';
 import { resolveAssetUrl } from './assetResolver';
 import { toOutlookCssColor } from './cssRules';
+import type { OverlayBackgroundBox } from './types';
 
 /** Soglia di sovrapposizione: l'elemento deve essere per lo più nell'immagine. */
 export const OVERLAY_OVERLAP_THRESHOLD = 0.6;
@@ -59,6 +60,16 @@ export interface OverlayNodeLike {
   readonly height: number;
   readonly zIndex: number;
   readonly src?: string;
+  readonly css?: Record<string, string>;
+  readonly shapeType?: string;
+  readonly text?: string;
+  readonly fill?: string;
+  readonly stroke?: string;
+  readonly strokeWidth?: number;
+  readonly borderStyle?: string;
+  readonly cornerRadius?: number;
+  readonly hasChildren?: boolean;
+  readonly children?: readonly unknown[];
 }
 
 export interface OverlayGroup<T extends OverlayNodeLike> {
@@ -71,8 +82,31 @@ export interface OverlayColorSource {
   readonly css: Record<string, string>;
 }
 
+function elementOverlayText(element: CanvasElement): string {
+  const text = element.text || element.content || '';
+  if (element.type !== 'BUTTON') {
+    return text;
+  }
+  return element.label || text;
+}
+
+function hasVisibleChildren(
+  element: CanvasElement,
+  elements?: readonly CanvasElement[],
+): boolean {
+  if (!elements) {
+    return false;
+  }
+  return elements.some(
+    child => child.parentId === element.id && child.visible !== false,
+  );
+}
+
 /** Converte un CanvasElement nella geometria usata dal rilevamento overlay. */
-export function elementOverlayNode(element: CanvasElement): OverlayNodeLike {
+export function elementOverlayNode(
+  element: CanvasElement,
+  elements?: readonly CanvasElement[],
+): OverlayNodeLike {
   const size = getScaledSize(element);
   const src = element.src || element.imageSrc || '';
   const base = {
@@ -83,6 +117,15 @@ export function elementOverlayNode(element: CanvasElement): OverlayNodeLike {
     width: size.width,
     height: size.height,
     zIndex: element.zIndex,
+    css: elementToInlineCss(element),
+    shapeType: element.shapeType,
+    text: elementOverlayText(element),
+    fill: element.fill,
+    stroke: element.stroke,
+    strokeWidth: element.strokeWidth,
+    borderStyle: element.borderStyle,
+    cornerRadius: element.cornerRadius,
+    hasChildren: hasVisibleChildren(element, elements),
   };
   return src ? { ...base, src } : base;
 }
@@ -115,6 +158,197 @@ function isOverlayImage(node: OverlayNodeLike): boolean {
   return node.type === 'IMAGE' && resolveAssetUrl(node.src) !== null;
 }
 
+const BOX_SHAPE_TYPES: ReadonlySet<string> = new Set([
+  'rect',
+  'square',
+  'label',
+  'spacer',
+  'image',
+  'gif',
+  'svg',
+]);
+
+const NON_BOX_SHAPE_TYPES: ReadonlySet<string> = new Set([
+  'circle',
+  'ellipse',
+  'seal',
+  'line',
+  'triangle',
+  'pentagon',
+  'hexagon',
+  'octagon',
+  'star-5',
+  'star-6',
+  'star-8',
+  'arrow-right',
+  'arrow-left',
+  'arrow-up',
+  'arrow-down',
+  'arrow-double',
+  'badge',
+  'ribbon',
+  'chevron',
+  'streamer',
+  'balloon',
+  'speech',
+  'callout-rect',
+  'tag',
+]);
+
+function isBoxShapeType(shapeType: string | undefined): boolean {
+  const type = (shapeType ?? '').trim().toLowerCase();
+  if (!type) {
+    return true;
+  }
+  if (BOX_SHAPE_TYPES.has(type)) {
+    return true;
+  }
+  // I tipi sconosciuti ricadono sul rettangolo VML/HTML (fallback box).
+  return !NON_BOX_SHAPE_TYPES.has(type);
+}
+
+function isVisibleCssFill(value: string | undefined): boolean {
+  const normalized = (value ?? '').trim().toLowerCase();
+  if (normalized === '' || normalized === 'transparent') {
+    return false;
+  }
+  return !/^rgba\([^)]*,\s*0(?:\.0+)?\s*\)$/.test(normalized);
+}
+
+// eslint-disable-next-line complexity
+function hasVisibleCssPaint(css: Record<string, string>): boolean {
+  const background = css['background-color'] ?? css.background;
+  const hasFill =
+    isVisibleCssFill(background) ||
+    (css['background-image'] ?? '').trim() !== '';
+  const borderWidth = Number.parseFloat(css['border-width'] ?? '');
+  const borderStyle = (css['border-style'] ?? '').trim().toLowerCase();
+  const borderColor = (css['border-color'] ?? '').trim().toLowerCase();
+  const hasBorder =
+    Number.isFinite(borderWidth) &&
+    borderWidth > 0 &&
+    borderStyle !== '' &&
+    borderStyle !== 'none' &&
+    borderColor !== '' &&
+    borderColor !== 'transparent';
+  return hasFill || hasBorder;
+}
+
+function hasStyleFields(node: OverlayNodeLike): boolean {
+  return (
+    typeof node.fill !== 'undefined' ||
+    typeof node.stroke !== 'undefined' ||
+    typeof node.strokeWidth !== 'undefined' ||
+    typeof node.borderStyle !== 'undefined'
+  );
+}
+
+function hasVisibleFieldPaint(node: OverlayNodeLike): boolean {
+  const fill = (node.fill ?? '').trim().toLowerCase();
+  const hasFill = fill !== '' && fill !== 'transparent';
+  const hasBorder =
+    typeof node.strokeWidth === 'number' &&
+    node.strokeWidth > 0 &&
+    typeof node.borderStyle === 'string' &&
+    node.borderStyle !== 'none' &&
+    typeof node.stroke === 'string' &&
+    node.stroke.trim().toLowerCase() !== 'transparent';
+  return hasFill || hasBorder;
+}
+
+function hasVisiblePaint(node: OverlayNodeLike): boolean {
+  if (node.css) {
+    return hasVisibleCssPaint(node.css);
+  }
+  if (!hasStyleFields(node)) {
+    // Geometria minimale (test/unit): assume uno sfondo visibile.
+    return true;
+  }
+  return hasVisibleFieldPaint(node);
+}
+
+function hasRealChildren(node: OverlayNodeLike): boolean {
+  if (typeof node.hasChildren === 'boolean') {
+    return node.hasChildren;
+  }
+  if (Array.isArray(node.children)) {
+    return node.children.length > 0;
+  }
+  return false;
+}
+
+function isOverlayBackground(node: OverlayNodeLike): boolean {
+  if (node.type === 'IMAGE') {
+    return isOverlayImage(node);
+  }
+  if (node.type === 'SHAPE') {
+    return isBoxShapeType(node.shapeType) && hasVisiblePaint(node);
+  }
+  if (node.type === 'CONTAINER' || node.type === 'GROUP') {
+    return !hasRealChildren(node) && hasVisiblePaint(node);
+  }
+  return false;
+}
+
+function nonTransparentFill(value: string | undefined): string | null {
+  if (typeof value !== 'string') {
+    return null;
+  }
+  const trimmed = value.trim();
+  return trimmed !== '' && trimmed.toLowerCase() !== 'transparent'
+    ? trimmed
+    : null;
+}
+
+function overlayFillStyles(
+  node: OverlayNodeLike,
+  css: Record<string, string>,
+): { backgroundColor: string | null; backgroundImage: string | null } {
+  let backgroundColor: string | null =
+    css['background-color'] ?? css.background ?? null;
+  let backgroundImage: string | null = css['background-image'] ?? null;
+  const fillFromField = nonTransparentFill(node.fill);
+  if (fillFromField?.includes('gradient')) {
+    backgroundImage = backgroundImage ?? fillFromField;
+  } else if (fillFromField) {
+    backgroundColor = backgroundColor ?? fillFromField;
+  }
+  return { backgroundColor, backgroundImage };
+}
+
+/**
+ * Estrae gli stili box dello sfondo (forma/container) dal nodo: colori,
+ * bordo e raggio. Il chiamante li sanitizza prima del rendering.
+ */
+// eslint-disable-next-line complexity
+export function overlayBackgroundBox(
+  node: OverlayNodeLike,
+): OverlayBackgroundBox {
+  const css = node.css ?? {};
+  const { backgroundColor, backgroundImage } = overlayFillStyles(node, css);
+  const borderColor: string | null = css['border-color'] ?? node.stroke ?? null;
+  const borderWidth: string | null =
+    css['border-width'] ??
+    (typeof node.strokeWidth === 'number'
+      ? `${node.strokeWidth}px`
+      : null);
+  const borderStyle: string | null =
+    css['border-style'] ?? node.borderStyle ?? null;
+  const cornerRadius: string | null =
+    css['border-radius'] ??
+    (typeof node.cornerRadius === 'number' && node.cornerRadius > 0
+      ? `${node.cornerRadius}px`
+      : null);
+  return {
+    ...(backgroundColor ? { backgroundColor } : {}),
+    ...(backgroundImage ? { backgroundImage } : {}),
+    ...(borderColor ? { borderColor } : {}),
+    ...(borderWidth ? { borderWidth } : {}),
+    ...(borderStyle ? { borderStyle } : {}),
+    ...(cornerRadius ? { cornerRadius } : {}),
+  };
+}
+
 /**
  * Individua i gruppi overlay tra fratelli (root o figli dello stesso
  * container). Un'immagine con src esportabile raggruppa i TEXT/BUTTON/SHAPE
@@ -126,7 +360,7 @@ export function findOverlayGroups<T extends OverlayNodeLike>(
   const groups: OverlayGroup<T>[] = [];
   const claimed = new Set<string>();
   for (const image of siblings) {
-    if (claimed.has(image.id) || !isOverlayImage(image)) {
+    if (claimed.has(image.id) || !isOverlayBackground(image)) {
       continue;
     }
     const contained = siblings.filter(candidate => {
@@ -141,6 +375,17 @@ export function findOverlayGroups<T extends OverlayNodeLike>(
       );
     });
     if (contained.length === 0) {
+      continue;
+    }
+    // Una forma con testo proprio resta una forma etichettata a meno che
+    // non contenga davvero testi/pulsanti separati: in quel caso il testo
+    // della forma è un segnaposto e lo sfondo viene composto con i contenuti.
+    const labeledShape =
+      image.type === 'SHAPE' && (image.text ?? '').trim().length > 0;
+    if (
+      labeledShape &&
+      !contained.some(item => item.type === 'TEXT' || item.type === 'BUTTON')
+    ) {
       continue;
     }
     claimed.add(image.id);

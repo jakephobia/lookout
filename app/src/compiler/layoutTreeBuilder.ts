@@ -10,8 +10,9 @@ import { resolveAssetUrl } from './assetResolver';
 import {
   computeOverlayFallbackColor,
   findOverlayGroups,
+  overlayBackgroundBox,
 } from './overlayGroups';
-import type { LayoutNode } from './types';
+import type { LayoutNode, OverlayMeta } from './types';
 
 /* eslint-disable no-undefined */
 
@@ -62,16 +63,55 @@ export function buildLayoutTree(project: Project): LayoutNode[] {
     .sort((a, b) => a.zIndex - b.zIndex);
 
   /**
-   * Sostituisce immagine + elementi contenuti con un unico nodo composito
-   * (overlay) che occupa il rettangolo dell'immagine e conserva i figli
-   * sovrapposti in ordine di zIndex.
+   * Costruisce i metadati overlay per lo sfondo del gruppo: IMAGE mantiene
+   * il contratto storico (backgroundSrc/backgroundAlt/fallbackColor); SHAPE e
+   * CONTAINER/GROUP vuoti portano gli stili box del proprio CSS.
+   */
+  function buildOverlayMeta(
+    node: LayoutNode,
+    overlayChildren: LayoutNode[],
+  ): OverlayMeta | null {
+    if (node.type === 'IMAGE') {
+      const backgroundSrc = resolveAssetUrl(node.src);
+      if (!backgroundSrc) {
+        return null;
+      }
+      return {
+        backgroundSrc,
+        fallbackColor: computeOverlayFallbackColor(overlayChildren),
+        ...(node.alt ? { backgroundAlt: node.alt } : {}),
+      };
+    }
+    if (
+      node.type !== 'SHAPE' &&
+      node.type !== 'CONTAINER' &&
+      node.type !== 'GROUP'
+    ) {
+      return null;
+    }
+    const background = overlayBackgroundBox(node);
+    return {
+      backgroundType: node.type === 'SHAPE' ? 'shape' : 'container',
+      background,
+      fallbackColor:
+        background.backgroundColor ??
+        computeOverlayFallbackColor(overlayChildren),
+    };
+  }
+
+  /**
+   * Sostituisce sfondo (immagine, forma box o container vuoto) + elementi
+   * contenuti con un unico nodo composito che occupa il rettangolo dello
+   * sfondo e conserva i figli sovrapposti in ordine di zIndex.
    */
   function applyOverlayGroups(nodes: LayoutNode[]): LayoutNode[] {
     const groups = findOverlayGroups(nodes);
     if (groups.length === 0) {
       return nodes;
     }
-    const groupByImageId = new Map(groups.map(group => [group.image.id, group]));
+    const groupByBackgroundId = new Map(
+      groups.map(group => [group.image.id, group]),
+    );
     const consumed = new Set<string>();
     for (const group of groups) {
       for (const item of group.contained) {
@@ -83,23 +123,23 @@ export function buildLayoutTree(project: Project): LayoutNode[] {
       if (consumed.has(node.id)) {
         continue;
       }
-      const group = groupByImageId.get(node.id);
-      const backgroundSrc = group ? resolveAssetUrl(node.src) : null;
-      if (!group || !backgroundSrc) {
+      const group = groupByBackgroundId.get(node.id);
+      if (!group) {
         result.push(node);
         continue;
       }
       const overlayChildren = [...group.contained].sort(
         (a, b) => a.zIndex - b.zIndex,
       );
+      const overlay = buildOverlayMeta(node, overlayChildren);
+      if (!overlay) {
+        result.push(node);
+        continue;
+      }
       result.push({
         ...node,
         children: overlayChildren,
-        overlay: {
-          backgroundSrc,
-          fallbackColor: computeOverlayFallbackColor(overlayChildren),
-          ...(node.alt ? { backgroundAlt: node.alt } : {}),
-        },
+        overlay,
       });
     }
     return result;
@@ -112,6 +152,9 @@ export function buildLayoutTree(project: Project): LayoutNode[] {
     const size = getScaledSize(element);
     const isContainer = element.type === 'CONTAINER';
     const children: LayoutNode[] = [];
+    const hasVisibleChildren = (childrenByParent.get(element.id) ?? []).some(
+      child => visibleIdSet.has(child.id),
+    );
 
     if (isContainer) {
       const directChildren = [...(childrenByParent.get(element.id) ?? [])]
@@ -133,6 +176,7 @@ export function buildLayoutTree(project: Project): LayoutNode[] {
       children,
       depth,
       isContainer,
+      hasChildren: hasVisibleChildren,
       text: getElementExportText(element),
       shapeType: element.shapeType || undefined,
       src: element.src || element.imageSrc || undefined,

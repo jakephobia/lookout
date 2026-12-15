@@ -726,3 +726,322 @@ describe('Test 06 — validazione e blocco composito', () => {
     ).toBe(true);
   });
 });
+
+describe('Overlay con sfondo forma/container', () => {
+  function makeCardBackground(
+    overrides: Partial<CanvasElement> = {},
+  ): CanvasElement {
+    return makeElement({
+      id: 'card-pink',
+      type: 'SHAPE',
+      shapeType: 'rect',
+      x: 40,
+      y: 80,
+      width: 520,
+      height: 180,
+      zIndex: 1,
+      text: '',
+      fill: '#fce7f3',
+      stroke: '#f472b6',
+      strokeWidth: 2,
+      borderStyle: 'solid',
+      cornerRadius: 14,
+      ...overrides,
+    });
+  }
+
+  it('rileva SHAPE box con testi contenuti e renderizza un blocco composito', () => {
+    const background = makeCardBackground();
+    const title = makeElement({
+      id: 'card-title',
+      x: 70,
+      y: 100,
+      width: 460,
+      height: 34,
+      zIndex: 3,
+      text: 'Titolo card',
+      fontSize: 20,
+      fontWeight: 'bold',
+      color: '#831843',
+    });
+    const date = makeElement({
+      id: 'card-date',
+      x: 70,
+      y: 140,
+      width: 460,
+      height: 22,
+      zIndex: 2,
+      text: '12 dicembre 2026',
+      fontSize: 12,
+      color: '#be185d',
+    });
+    const paragraph = makeElement({
+      id: 'card-paragraph',
+      x: 70,
+      y: 176,
+      width: 460,
+      height: 50,
+      zIndex: 4,
+      text: 'Paragrafo dentro la card rosa.',
+      fontSize: 14,
+      color: '#831843',
+    });
+    const outside = makeElement({
+      id: 'outside',
+      x: 40,
+      y: 320,
+      width: 520,
+      height: 30,
+      zIndex: 5,
+      text: 'Fuori dalla card',
+    });
+
+    const project = makeProject([background, title, date, paragraph, outside]);
+    const layout = buildLayoutTree(project);
+    expect(layout.map(node => node.id)).toEqual(['card-pink', 'outside']);
+    const block = layout[0];
+    expect(block?.overlay).toMatchObject({
+      backgroundType: 'shape',
+      background: {
+        backgroundColor: '#fce7f3',
+        borderColor: '#f472b6',
+        borderWidth: '2px',
+        borderStyle: 'solid',
+        cornerRadius: '14px',
+      },
+    });
+    expect(block?.children.map(child => child.id)).toEqual([
+      'card-date',
+      'card-title',
+      'card-paragraph',
+    ]);
+
+    const html = renderHtml([background, title, date, paragraph, outside]);
+    expect(html.match(/class="lk-overlay"/g) ?? []).toHaveLength(1);
+    expect(html).toContain(
+      'background-color:#fce7f3;border-color:#f472b6;border-width:2px;border-style:solid;border-radius:14px;box-sizing:border-box',
+    );
+    const overlayBlock =
+      html.match(
+        /<table[^>]*class="lk-overlay">[\s\S]*?<\/table><!--<!\[endif\]-->/,
+      )?.[0] ?? '';
+    expect(overlayBlock).toContain('Titolo card');
+    expect(overlayBlock).toContain('12 dicembre 2026');
+    expect(overlayBlock).toContain('Paragrafo dentro la card rosa.');
+    // Il testo di controllo resta fuori dal blocco composito.
+    expect(html.indexOf('Fuori dalla card')).toBeGreaterThan(
+      html.indexOf('class="lk-overlay"'),
+    );
+
+    const start = html.indexOf('<!--[if mso]><v:roundrect');
+    expect(start).toBeGreaterThanOrEqual(0);
+    const end = html.indexOf('<![endif]-->', start);
+    const msoBlock = html.slice(start + '<!--[if mso]>'.length, end);
+    expect(msoBlock).toContain('fillcolor="#fce7f3"');
+    expect(msoBlock).toContain('stroked="true"');
+    expect(msoBlock).toContain('strokecolor="#f472b6"');
+    expect(msoBlock).toContain('strokeweight="2px"');
+    expect(msoBlock).toContain('arcsize="');
+    expect(msoBlock).toContain('<v:textbox inset="0,0,0,0">');
+    expect(msoBlock).toContain('Titolo card');
+    expect(msoBlock).not.toContain('<!--');
+    expect(msoBlock).not.toContain('-->');
+    expect(
+      validateHtmlString(html).filter(
+        issue =>
+          issue.code === 'TAG_NOT_ALLOWED' ||
+          issue.code === 'ATTRIBUTE_NOT_ALLOWED' ||
+          issue.code === VALIDATION_CODES.URL_NOT_ALLOWED,
+      ),
+    ).toHaveLength(0);
+  });
+
+  it('tratta un CONTAINER vuoto come sfondo composito', () => {
+    const band = makeElement({
+      id: 'band',
+      type: 'CONTAINER',
+      x: 20,
+      y: 40,
+      width: 560,
+      height: 80,
+      zIndex: 1,
+      text: '',
+      fill: '#1e3a8a',
+      stroke: '#172554',
+      strokeWidth: 1,
+      borderStyle: 'solid',
+      cornerRadius: 0,
+    });
+    const text = makeElement({
+      id: 'band-text',
+      x: 420,
+      y: 64,
+      width: 130,
+      height: 24,
+      zIndex: 2,
+      text: 'Diritti riservati',
+      color: '#ffffff',
+      textAlign: 'right',
+    });
+
+    const layout = buildLayoutTree(makeProject([band, text]));
+    expect(layout).toHaveLength(1);
+    expect(layout[0]?.overlay?.backgroundType).toBe('container');
+    expect(layout[0]?.children.map(child => child.id)).toEqual(['band-text']);
+
+    const html = renderHtml([band, text]);
+    expect(html).toContain('class="lk-overlay"');
+    expect(html).toContain('background-color:#1e3a8a');
+    expect(html).toContain('text-align:right');
+    expect(html).toContain('color:#ffffff');
+    expect(html).toContain('Diritti riservati');
+    expect(html).toContain('<!--[if mso]><v:rect ');
+    expect(html).not.toContain('<v:roundrect');
+  });
+
+  it('footer blu navy con testi bianchi allineati a destra dentro lo sfondo', () => {
+    const footer = makeElement({
+      id: 'footer-bg',
+      type: 'SHAPE',
+      shapeType: 'square',
+      x: 20,
+      y: 500,
+      width: 560,
+      height: 90,
+      zIndex: 1,
+      text: '',
+      fill: '#0f172a',
+      stroke: '#0f172a',
+      strokeWidth: 0,
+      borderStyle: 'none',
+      cornerRadius: 0,
+    });
+    const link = makeElement({
+      id: 'footer-link',
+      type: 'BUTTON',
+      x: 360,
+      y: 530,
+      width: 190,
+      height: 36,
+      zIndex: 3,
+      text: 'Disiscriviti',
+      label: 'Disiscriviti',
+      href: 'https://example.com/unsubscribe',
+      fill: '#ffffff',
+      color: '#0f172a',
+      borderStyle: 'none',
+      strokeWidth: 0,
+      cornerRadius: 6,
+    });
+    const note = makeElement({
+      id: 'footer-note',
+      x: 40,
+      y: 536,
+      width: 280,
+      height: 24,
+      zIndex: 2,
+      text: 'Ricevi questa email perché sei iscritto.',
+      color: '#ffffff',
+      fontSize: 12,
+      textAlign: 'right',
+    });
+
+    const project = makeProject([footer, link, note]);
+    expect(
+      validateOutlookCompatibility(project).some(
+        issue => issue.code === VALIDATION_CODES.OVERLAP_NOT_SUPPORTED,
+      ),
+    ).toBe(false);
+
+    const html = renderHtml([footer, link, note]);
+    expect(html.match(/class="lk-overlay"/g) ?? []).toHaveLength(1);
+    expect(html).toContain('background-color:#0f172a');
+    expect(html).toContain('class="lk-button-table"');
+    expect(html).toContain('href="https://example.com/unsubscribe"');
+    expect(html).toContain('text-align:right');
+    expect(html).toContain('Ricevi questa email perché sei iscritto.');
+    const overlayBlock =
+      html.match(
+        /<table[^>]*class="lk-overlay">[\s\S]*?<\/table><!--<!\[endif\]-->/,
+      )?.[0] ?? '';
+    expect(overlayBlock).toContain('Ricevi questa email perché sei iscritto.');
+    expect(overlayBlock).toContain('Disiscriviti');
+    expect(
+      validateHtmlString(html).filter(
+        issue =>
+          issue.code === 'TAG_NOT_ALLOWED' ||
+          issue.code === 'ATTRIBUTE_NOT_ALLOWED',
+      ),
+    ).toHaveLength(0);
+  });
+
+  it('lascia invariata una forma box che non contiene testi', () => {
+    const shape = makeElement({
+      id: 'empty-box',
+      type: 'SHAPE',
+      shapeType: 'rect',
+      x: 40,
+      y: 40,
+      width: 200,
+      height: 80,
+      zIndex: 1,
+      text: '',
+      fill: '#fce7f3',
+      stroke: '#f472b6',
+      strokeWidth: 1,
+      borderStyle: 'solid',
+    });
+    const outside = makeElement({
+      id: 'far-text',
+      x: 40,
+      y: 200,
+      width: 200,
+      height: 30,
+      zIndex: 2,
+      text: 'Lontano',
+    });
+
+    const layout = buildLayoutTree(makeProject([shape, outside]));
+    expect(layout.map(node => node.id)).toEqual(['empty-box', 'far-text']);
+    expect(layout[0]?.overlay).toBeUndefined();
+    const html = renderHtml([shape, outside]);
+    expect(html).not.toContain('lk-overlay');
+    expect(html).toContain('class="lk-shape-table"');
+    expect(html).toContain('Lontano');
+  });
+
+  it('non raggruppa una forma a glifo come sfondo', () => {
+    const star = makeElement({
+      id: 'star',
+      type: 'SHAPE',
+      shapeType: 'star-5',
+      x: 40,
+      y: 40,
+      width: 120,
+      height: 120,
+      zIndex: 1,
+      text: '',
+      fill: '#fde68a',
+      stroke: '#f59e0b',
+      strokeWidth: 1,
+      borderStyle: 'solid',
+    });
+    const text = makeElement({
+      id: 'star-text',
+      x: 60,
+      y: 80,
+      width: 80,
+      height: 20,
+      zIndex: 2,
+      text: 'Sopra',
+    });
+    const layout = buildLayoutTree(makeProject([star, text]));
+    expect(layout).toHaveLength(2);
+    expect(layout.some(node => node.overlay)).toBe(false);
+    expect(
+      validateOutlookCompatibility(makeProject([star, text])).some(
+        issue => issue.code === VALIDATION_CODES.OVERLAP_NOT_SUPPORTED,
+      ),
+    ).toBe(true);
+  });
+});

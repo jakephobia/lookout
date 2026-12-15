@@ -18,6 +18,13 @@ export interface ShapeVmlOptions {
   readonly text: string;
 }
 
+export interface ShapeBackgroundVmlOptions {
+  readonly width: number;
+  readonly height: number;
+  readonly css: Record<string, string>;
+  readonly innerHtml: string;
+}
+
 type Point = readonly [number, number];
 
 /** Lo stesso sistema di coordinate 0..1000 usato da coordsize VML. */
@@ -714,6 +721,71 @@ export function buildShapeCssFallback(
     return { 'border-radius': `${radius}px` };
   }
   return {};
+}
+
+const GRADIENT_COLOR_PATTERN = /#([0-9a-f]{3,8})\b/gi;
+
+function gradientPair(value: string): [string, string] | null {
+  if (!value.includes('gradient')) {
+    return null;
+  }
+  const colors = value.match(GRADIENT_COLOR_PATTERN) ?? [];
+  const first = colors[0] ?? '#ffffff';
+  return [first, colors[1] ?? first];
+}
+
+function backgroundImageUrl(value: string): string | null {
+  const match = /url\(\s*['"]?([^'")]+)['"]?\s*\)/i.exec(value);
+  return match?.[1]?.trim() || null;
+}
+
+/**
+ * VML per lo sfondo composito di un blocco overlay (forma/container):
+ * v:rect o v:roundrect con fill solido/gradiente/immagine, bordo e un
+ * v:textbox con le righe HTML dei contenuti (già in modalità plainMso).
+ */
+export function buildOverlayShapeVml(
+  options: ShapeBackgroundVmlOptions,
+): string {
+  const width = normalizeDimension(options.width);
+  const height = normalizeDimension(options.height);
+  const { css } = options;
+  const fill = parseFill(css);
+  const stroke = parseStroke(css);
+  const radius = parseBorderRadius(css);
+  const arcsize = arcsizeFor(radius, width, height);
+  const tag = arcsize > 0 ? 'roundrect' : 'rect';
+  const geometry = arcsize > 0 ? ` arcsize="${arcsize}%"` : '';
+  const backgroundImage = css['background-image'] ?? '';
+  const gradient = gradientPair(backgroundImage);
+  const tileSrc = gradient ? null : backgroundImageUrl(backgroundImage);
+  let fillAttributes = ' filled="false"';
+  let fillChild = '';
+  if (gradient) {
+    fillAttributes = ` filled="true" fillcolor="${escapeHtml(gradient[0])}"`;
+    fillChild = `<v:fill type="gradient" color="${escapeHtml(
+      gradient[0],
+    )}" color2="${escapeHtml(gradient[1])}" angle="45" />`;
+  } else if (tileSrc) {
+    const fallback = fill ?? '#ffffff';
+    fillAttributes = ` filled="true" fillcolor="${escapeHtml(fallback)}"`;
+    fillChild = `<v:fill type="tile" src="${escapeHtml(tileSrc)}" />`;
+  } else if (fill) {
+    fillAttributes = ` filled="true" fillcolor="${escapeHtml(fill)}"`;
+  }
+  const strokeAttributes = stroke
+    ? ` stroked="true" strokecolor="${escapeHtml(
+        stroke.color,
+      )}" strokeweight="${escapeHtml(stroke.weight)}"${
+        stroke.dashstyle
+          ? ` dashstyle="${escapeHtml(stroke.dashstyle)}"`
+          : ''
+      }`
+    : ' stroked="false"';
+  const style = `width:${width}px;height:${height}px;`;
+  return `<v:${tag} ${VML_NAMESPACES} style="${escapeHtml(
+    style,
+  )}"${geometry}${fillAttributes}${strokeAttributes}>${fillChild}<v:textbox inset="0,0,0,0">${options.innerHtml}</v:textbox></v:${tag}>`;
 }
 
 /**

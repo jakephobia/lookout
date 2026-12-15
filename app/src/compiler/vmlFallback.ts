@@ -371,7 +371,13 @@ function transformCell(
   const hostsShapeVml = /<v:(?:shape|rect|roundrect|oval|line)\b/i.test(
     ownContent,
   );
-  const hostsInlineVml = hostsBulletproofButton || hostsShapeVml;
+  // La cella di sfondo del blocco overlay composito emette già il proprio
+  // VML nel conditional MSO: avvolgerla di nuovo duplicherebbe il box.
+  const hostsOverlayBackground = /class="[^"]*\blk-overlay-bg\b/i.test(
+    openTag,
+  );
+  const hostsInlineVml =
+    hostsBulletproofButton || hostsShapeVml || hostsOverlayBackground;
 
   let processed = innerHtml;
   if (config.enableGradient && css['background-image'] && !hostsInlineVml) {

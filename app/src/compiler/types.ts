@@ -6,10 +6,23 @@ import type { CanvasElement } from '../store/types';
  * sicuro per l'export; `fallbackColor` garantisce contrasto se l'immagine
  * non viene caricata.
  */
+export interface OverlayBackgroundBox {
+  backgroundColor?: string;
+  backgroundImage?: string;
+  borderColor?: string;
+  borderWidth?: string;
+  borderStyle?: string;
+  cornerRadius?: string;
+}
+
 export interface OverlayMeta {
-  backgroundSrc: string;
+  /** Presente per gli overlay con sfondo IMAGE (compatibilità invariata). */
+  backgroundSrc?: string;
   backgroundAlt?: string;
   fallbackColor: string;
+  /** Presente per overlay con sfondo SHAPE/CONTAINER/GROUP. */
+  backgroundType?: 'shape' | 'container';
+  background?: OverlayBackgroundBox;
 }
 
 /**
@@ -35,6 +48,8 @@ export interface LayoutNode {
   depth: number;
   /** true se l'elemento è un container */
   isContainer: boolean;
+  /** true se l'elemento ha figli visibili nel progetto (anche GROUP) */
+  hasChildren?: boolean;
   /** Testo dell'elemento (per TEXT, BUTTON, SHAPE) */
   text?: string;
   /** Sotto-tipologia geometrica delle forme (per SHAPE) */

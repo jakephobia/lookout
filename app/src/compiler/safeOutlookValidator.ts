@@ -429,8 +429,13 @@ export function validateElement(element: CanvasElement): ValidationIssue[] {
  * gestita come blocco overlay immagine+contenuti. La logica di rilevamento è
  * la stessa di layoutTreeBuilder (overlayGroups.ts).
  */
-function hasUnmanagedRootOverlap(roots: CanvasElement[]): boolean {
-  const geometries = roots.map(element => elementOverlayNode(element));
+function hasUnmanagedRootOverlap(
+  roots: CanvasElement[],
+  visibleElements: readonly CanvasElement[] = roots,
+): boolean {
+  const geometries = roots.map(element =>
+    elementOverlayNode(element, visibleElements),
+  );
   const groups = findOverlayGroups(geometries);
   const groupByElementId = new Map<string, number>();
   groups.forEach((group, groupIndex) => {
@@ -517,7 +522,7 @@ export function validateOutlookCompatibility(
     const parent = map.get(element.parentId);
     return !parent || parent.type !== 'CONTAINER';
   });
-  if (hasUnmanagedRootOverlap(roots)) {
+  if (hasUnmanagedRootOverlap(roots, visibleElements)) {
     issues.push({
       elementId: 'project',
       type: 'WARNING',

@@ -13,11 +13,17 @@ import {
 import { groupChildrenByRow } from './rowGrouping';
 import { resolveAssetUrl } from './assetResolver';
 import {
+  buildOverlayShapeVml,
   buildShapeCssFallback,
   buildShapeVml,
   getShapeFallbackGlyph,
 } from './shapeVml';
-import type { EmailLayoutNode, EmailTableNode, LayoutNode } from './types';
+import type {
+  EmailLayoutNode,
+  EmailTableNode,
+  LayoutNode,
+  OverlayBackgroundBox,
+} from './types';
 
 export interface SanitizeCssForOutlookOptions {
   /**
@@ -866,6 +872,70 @@ function neutralizeCommentEnd(html: string): string {
   return html.replace(/--!?>/g, match => `${match.slice(0, -1)}&gt;`);
 }
 
+const ALLOWED_BORDER_STYLES = new Set(['solid', 'dashed', 'dotted']);
+
+function overlayBorderCss(
+  background: OverlayBackgroundBox,
+  fallbackColor: string,
+): Record<string, string> {
+  const borderWidth = background.borderWidth?.trim() ?? '';
+  const borderStyle = background.borderStyle?.trim().toLowerCase() ?? '';
+  const borderColor = background.borderColor?.trim() ?? '';
+  const parsedBorderWidth = Number.parseFloat(borderWidth);
+  if (
+    borderColor === '' ||
+    !ALLOWED_BORDER_STYLES.has(borderStyle) ||
+    !Number.isFinite(parsedBorderWidth) ||
+    parsedBorderWidth <= 0
+  ) {
+    return {};
+  }
+  return {
+    'border-color': sanitizeCssColor(borderColor, fallbackColor),
+    'border-width': borderWidth,
+    'border-style': borderStyle,
+  };
+}
+
+/**
+ * Stili box del blocco overlay per sfondi SHAPE/CONTAINER: colore,
+ * eventually gradiente, bordo, raggio e box-sizing. Il valore di fallback
+ * resta il colore solido per i client senza gradienti.
+ */
+function overlayBackgroundCss(
+  overlay: NonNullable<LayoutNode['overlay']>,
+  tableWidth: number,
+  height: number,
+): Record<string, string> {
+  const background = overlay.background ?? {};
+  const fallbackColor = sanitizeCssColor(overlay.fallbackColor, '#ffffff');
+  const css: Record<string, string> = {
+    width: `${tableWidth}px`,
+    height: `${height}px`,
+  };
+  if (background.backgroundColor) {
+    css['background-color'] = sanitizeCssColor(
+      background.backgroundColor,
+      fallbackColor,
+    );
+  } else if (!background.backgroundImage) {
+    css['background-color'] = fallbackColor;
+  }
+  if (background.backgroundImage) {
+    css['background-image'] = background.backgroundImage;
+  }
+  Object.assign(css, overlayBorderCss(background, fallbackColor));
+  if (background.cornerRadius) {
+    css['border-radius'] = background.cornerRadius;
+  }
+  const clean = sanitizeCssForOutlook(css, {
+    dropDisplay: true,
+    allowOverlayBackground: true,
+  });
+  clean['box-sizing'] = 'border-box';
+  return clean;
+}
+
 function renderOverlayContent(node: LayoutNode, cellWidth: number): string {
   const overlay = node.overlay;
   if (!overlay) {
@@ -873,40 +943,66 @@ function renderOverlayContent(node: LayoutNode, cellWidth: number): string {
   }
   const tableWidth = Math.max(1, roundedFinite(cellWidth, 1));
   const height = elementHeight(node);
+  const fallbackColor = sanitizeCssColor(overlay.fallbackColor, '#1e293b');
+  if (overlay.backgroundSrc) {
+    const rows = layoutRowGroups(
+      groupChildrenByRow(node.children),
+      node.x,
+      node.y,
+      tableWidth,
+    );
+    const innerHtml = renderRows(rows, tableWidth);
+    const msoInnerHtml = neutralizeCommentEnd(
+      renderRows(rows, tableWidth, { plainMso: true }),
+    );
+    const backgroundCss = sanitizeCssForOutlook(
+      {
+        width: `${tableWidth}px`,
+        height: `${height}px`,
+        'background-color': fallbackColor,
+        'background-image': cssUrlValue(overlay.backgroundSrc),
+        'background-size': 'cover',
+        'background-position': 'center',
+        'background-repeat': 'no-repeat',
+      },
+      { dropDisplay: true, allowOverlayBackground: true },
+    );
+    const titleAttr = overlay.backgroundAlt
+      ? ` title="${escapeHtml(overlay.backgroundAlt)}"`
+      : '';
+    const htmlBlock = `<div class="lk-overlay"${titleAttr}${overlayStyleAttribute(
+      backgroundCss,
+    )}>${innerHtml}</div>`;
+    const vml = `<v:rect xmlns:v="urn:schemas-microsoft-com:vml" xmlns:w="urn:schemas-microsoft-com:office:word" style="width:${tableWidth}px;height:${height}px" filled="true" fillcolor="${escapeHtml(
+      fallbackColor,
+    )}"><v:fill type="tile" src="${escapeHtml(
+      overlay.backgroundSrc,
+    )}" /><v:textbox inset="0,0,0,0">${msoInnerHtml}</v:textbox></v:rect>`;
+    return `<!--[if mso]>${vml}<![endif]--><!--[if !mso]><!-->${htmlBlock}<!--<![endif]-->`;
+  }
+  const backgroundCss = overlayBackgroundCss(overlay, tableWidth, height);
+  const borderWidth = Number.parseFloat(backgroundCss['border-width'] ?? '');
+  const border = Number.isFinite(borderWidth) && borderWidth > 0 ? borderWidth : 0;
+  const contentWidth = Math.max(1, tableWidth - border * 2);
   const rows = layoutRowGroups(
     groupChildrenByRow(node.children),
-    node.x,
-    node.y,
-    tableWidth,
+    node.x + border,
+    node.y + border,
+    contentWidth,
   );
-  const innerHtml = renderRows(rows, tableWidth);
+  const innerHtml = renderRows(rows, contentWidth);
   const msoInnerHtml = neutralizeCommentEnd(
-    renderRows(rows, tableWidth, { plainMso: true }),
+    renderRows(rows, contentWidth, { plainMso: true }),
   );
-  const fallbackColor = sanitizeCssColor(overlay.fallbackColor, '#1e293b');
-  const backgroundCss = sanitizeCssForOutlook(
-    {
-      width: `${tableWidth}px`,
-      height: `${height}px`,
-      'background-color': fallbackColor,
-      'background-image': cssUrlValue(overlay.backgroundSrc),
-      'background-size': 'cover',
-      'background-position': 'center',
-      'background-repeat': 'no-repeat',
-    },
-    { dropDisplay: true, allowOverlayBackground: true },
-  );
-  const titleAttr = overlay.backgroundAlt
-    ? ` title="${escapeHtml(overlay.backgroundAlt)}"`
-    : '';
-  const htmlBlock = `<div class="lk-overlay"${titleAttr}${overlayStyleAttribute(
+  const htmlBlock = `<table role="presentation" cellspacing="0" cellpadding="0" border="0" width="${tableWidth}" class="lk-overlay"><tr><td class="lk-overlay-bg" width="${tableWidth}" height="${height}" valign="top"${overlayStyleAttribute(
     backgroundCss,
-  )}>${innerHtml}</div>`;
-  const vml = `<v:rect xmlns:v="urn:schemas-microsoft-com:vml" xmlns:w="urn:schemas-microsoft-com:office:word" style="width:${tableWidth}px;height:${height}px" filled="true" fillcolor="${escapeHtml(
-    fallbackColor,
-  )}"><v:fill type="tile" src="${escapeHtml(
-    overlay.backgroundSrc,
-  )}" /><v:textbox inset="0,0,0,0">${msoInnerHtml}</v:textbox></v:rect>`;
+  )}>${innerHtml}</td></tr></table>`;
+  const vml = buildOverlayShapeVml({
+    width: tableWidth,
+    height,
+    css: backgroundCss,
+    innerHtml: msoInnerHtml,
+  });
   return `<!--[if mso]>${vml}<![endif]--><!--[if !mso]><!-->${htmlBlock}<!--<![endif]-->`;
 }
 
