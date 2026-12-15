@@ -350,6 +350,71 @@ describe('Colori Outlook — rgba/hsla approssimati a tinta solida', () => {
     expect(html).not.toContain('clip-path');
     expect(validateHtmlString(html)).toHaveLength(0);
   });
+
+  it('forme box e pulsanti non-MSO usano td annidate e passano validateHtmlString', () => {
+    const elements = [
+      makeElement({
+        id: 'shape-box',
+        type: 'SHAPE',
+        x: 20,
+        y: 20,
+        width: 180,
+        height: 60,
+        text: 'Box',
+        fill: '#dbeafe',
+        stroke: '#2563eb',
+        strokeWidth: 2,
+        borderStyle: 'solid',
+        cornerRadius: 10,
+        shapeType: 'rect',
+      }),
+      makeElement({
+        id: 'shape-circle',
+        type: 'SHAPE',
+        x: 220,
+        y: 20,
+        width: 60,
+        height: 60,
+        text: '',
+        fill: '#2563eb',
+        stroke: '#2563eb',
+        strokeWidth: 1,
+        borderStyle: 'solid',
+        shapeType: 'circle',
+      }),
+      makeElement({
+        id: 'btn-safe',
+        type: 'BUTTON',
+        x: 20,
+        y: 100,
+        width: 200,
+        height: 44,
+        text: 'CTA',
+        label: 'CTA',
+        href: 'https://example.com/ok',
+        fill: '#2563eb',
+        color: '#ffffff',
+        borderStyle: 'solid',
+        stroke: '#0f172a',
+        strokeWidth: 1,
+        cornerRadius: 8,
+      }),
+    ];
+    const html = renderProject(makeProject(elements));
+
+    expect(html).toContain('class="lk-shape-table"');
+    expect(html).toContain('class="lk-button-table"');
+    expect(html).toContain(
+      'background-color:#dbeafe;border-color:#2563eb;border-width:2px;border-style:solid;border-radius:10px',
+    );
+    expect(html).toContain('>Box</td></tr></table><!--<![endif]-->');
+    expect(html).toContain('>●</div>');
+    expect(html).toContain(
+      'background-color:#2563eb;border-color:#0f172a;border-width:1px;border-style:solid;border-radius:8px',
+    );
+    expect(html).not.toContain('<div style="background-color:#dbeafe');
+    expect(validateHtmlString(html)).toHaveLength(0);
+  });
 });
 
 describe('QA-22 — errori di layout mappati in issue', () => {

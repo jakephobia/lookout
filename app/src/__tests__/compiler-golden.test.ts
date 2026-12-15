@@ -321,7 +321,7 @@ describe('D4 golden export — fixture legacy/current', () => {
     expect(normalized).toContain('Nested');
     expect(normalized).toContain('width="800"');
 
-    // Bottoni bulletproof: VML con href/anchorlock + fallback inline-block.
+    // Bottoni bulletproof: VML con href/anchorlock + fallback HTML.
     expect(normalized.match(/<w:anchorlock\/>/g) ?? []).toHaveLength(2);
     expect(normalized.match(/<v:roundrect[^>]*href="/g) ?? []).toHaveLength(2);
     expect(normalized).toContain('display:inline-block');
@@ -339,6 +339,21 @@ describe('D4 golden export — fixture legacy/current', () => {
         issue.code === 'ATTRIBUTE_NOT_ALLOWED',
     );
     expect(htmlErrors).toHaveLength(0);
+  });
+
+  it('i pulsanti golden usano td annidate con box e anchor solo testo', () => {
+    const normalized = normalizeHtml(buildShowcaseHtml(false));
+    expect(normalized.match(/class="lk-button-table"/g) ?? []).toHaveLength(2);
+    expect(normalized).toContain(
+      'width="200" height="40" align="center" valign="middle"',
+    );
+    expect(normalized).toContain(
+      'style="width:200px;height:40px;background-color:#ffffff;border-radius:0px;box-sizing:border-box;text-align:center;vertical-align:middle"',
+    );
+    expect(normalized).toContain(
+      '<a href="https://example.com/offerta" style="display:inline-block;text-decoration:none;color:#1e293b;',
+    );
+    expect(normalized).not.toContain('background-color:#ffffff;color:#1e293b');
   });
 
   it('avvolge OfficeDocumentSettings in <xml> solo dentro il conditional MSO', () => {

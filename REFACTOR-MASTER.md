@@ -977,3 +977,8 @@ Fix applicato:
 - Conservati: sfondo scuro pagina/wrapper, glifi forme, contenitori/td (box IN BOX, blocchi, immagini con bordo), alt immagine rotta.
 - Persi in ricezione/inoltro: sfondi/bordi dei `<div>` delle SHAPE non a glifo (riquadri, cerchio, quadrato, ribbon, ecc. spariti), e i pulsanti `<a>` resi come semplice testo colorato senza box (display:width/line-height/background su `<a>` rimossi o non funzionanti).
 - Fix: per le SHAPE box usare una tabella/cella annidata (`<td>` con background/border/border-radius + testo/glifo) invece del `<div>`; cerchio/seal con glifo `●`; per i pulsanti usare tabella/cella annidata con background/border/radius/altezza/larghezza e anchor solo per testo/link (td conserva il box in ricezione); VML classico invariato.
+
+### Esito terzo riscontro ricezione (2026-12-15)
+- Fix forme/pulsanti su `<td>` annidate + cerchio/seal glifo `●`; VML classico invariato; esclusione celle `lk-shape-table`/`lk-button-table` da vmlFallback per evitare doppi box.
+- Rigenerato solo `10-test-unico` (97,7 KB, 86 elementi): 15 tabelle forma, 4 pulsanti table-based, nessun clip-path, glifo ● cerchio.
+- In attesa reinvio di `10-test-unico.eml` a outlook.com per verifica finale ricezione/inoltro.

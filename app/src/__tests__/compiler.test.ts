@@ -428,7 +428,11 @@ describe('Outlook compiler', () => {
       expect(rowTables).toHaveLength(6);
       for (const match of rowTables) {
         const inner = match[1] ?? '';
-        expect((inner.match(/<tr\b/g) ?? []).length).toBe(1);
+        // Le celle possono contenere tabelle annidate (es. pulsanti): qui
+        // conta che ogni tabella-riga abbia una sola riga lk-row/spacer.
+        expect(
+          (inner.match(/<tr class="(?:lk-row|lk-spacer-row)">/g) ?? []).length,
+        ).toBe(1);
         expect(inner).toMatch(/<tr class="(?:lk-row|lk-spacer-row)">/);
       }
 
@@ -727,9 +731,14 @@ describe('Outlook compiler', () => {
         expect(vml).toContain('font-size:18px');
         expect(vml).toContain('text-align:center');
         expect(vml).toContain('Ciao &amp; &lt;ok&gt;');
-        expect(html).toContain('<!--[if !mso]><!--><div style="');
+        expect(html).toContain(
+          '<!--[if !mso]><!--><table role="presentation" cellspacing="0" cellpadding="0" border="0" width="160" class="lk-shape-table">',
+        );
         expect(html).toContain('background-color:#dbeafe');
-        expect(html).toContain('>Ciao &amp; &lt;ok&gt;</div><!--<![endif]-->');
+        expect(html).toContain('border-radius:50%');
+        expect(html).toContain(
+          '>Ciao &amp; &lt;ok&gt;</td></tr></table><!--<![endif]-->',
+        );
       });
 
       it('supporta fill trasparente e dashstyle per bordi tratteggiati/puntinati', () => {
@@ -803,8 +812,16 @@ describe('Outlook compiler', () => {
       });
 
       function shapeFallbackStyle(html: string): string {
+        const divMatch = html.match(
+          /<!--\[if !mso\]><!--><div style="([^"]*)"/,
+        );
+        if (divMatch) {
+          return divMatch[1] ?? '';
+        }
         return (
-          html.match(/<!--\[if !mso\]><!--><div style="([^"]*)"/)?.[1] ?? ''
+          html.match(
+            /<!--\[if !mso\]><!--><table[^>]*class="lk-shape-table"><tr><td[^>]*style="([^"]*)"/,
+          )?.[1] ?? ''
         );
       }
 
@@ -816,7 +833,15 @@ describe('Outlook compiler', () => {
 
       it('buildShapeCssFallback è puro e non modifica il css di input', () => {
         const css = { 'background-color': '#dbeafe' };
-        expect(buildShapeCssFallback('circle', 100, 50, css)).toEqual({
+        expect(buildShapeCssFallback('circle', 100, 50, css)).toMatchObject({
+          'background-color': 'transparent',
+          border: '0',
+          color: '#dbeafe',
+        });
+        expect(buildShapeCssFallback('circle', 100, 50, css, 'Ciao')).toEqual({
+          'border-radius': '50%',
+        });
+        expect(buildShapeCssFallback('ellipse', 100, 50, css)).toEqual({
           'border-radius': '50%',
         });
         const triangle = buildShapeCssFallback('triangle', 100, 100, css);
@@ -833,21 +858,94 @@ describe('Outlook compiler', () => {
         expect(css).toEqual({ 'background-color': '#dbeafe' });
       });
 
-      it('fallback HTML: circle/ellipse/seal usano border-radius 50% e badge 999px', () => {
-        for (const shapeType of ['circle', 'ellipse', 'seal']) {
-          const style = shapeFallbackStyle(
-            renderShapes([makeShape(shapeType, { cornerRadius: 20 })]),
-          );
-          expect(style, shapeType).toContain('border-radius:50%');
-          expect(style, shapeType).not.toContain('border-radius:20px');
-          expect(style, shapeType).not.toContain('clip-path');
+      it('fallback HTML: circle/seal usano il glifo ● e ellipse/badge la td arrotondata', () => {
+        for (const shapeType of ['circle', 'seal']) {
+          const html = renderShapes([
+            makeShape(shapeType, { cornerRadius: 20 }),
+          ]);
+          expect(html, shapeType).not.toContain('clip-path');
+          // Senza testo il cerchio/sigillo è un glifo colorato, non un div box.
+          expect(html, shapeType).not.toContain('lk-shape-table');
+          const style = shapeFallbackStyle(html);
+          expect(style, shapeType).toContain('color:#dbeafe');
+          expect(style, shapeType).toContain('background-color:transparent');
+          expect(style, shapeType).not.toContain('border-radius');
+          const glyphContent =
+            html.match(
+              /<!--\[if !mso\]><!--><div style="[^"]*">([^<]*)<\/div><!--<!\[endif\]-->/,
+            )?.[1] ?? '';
+          expect(glyphContent, shapeType).toBe('\u25cf');
         }
+
+        const ellipseStyle = shapeFallbackStyle(
+          renderShapes([makeShape('ellipse', { cornerRadius: 20 })]),
+        );
+        expect(ellipseStyle).toContain('border-radius:50%');
+        expect(ellipseStyle).not.toContain('border-radius:20px');
+        expect(ellipseStyle).not.toContain('clip-path');
+
+        const circleTextStyle = shapeFallbackStyle(
+          renderShapes([
+            makeShape('circle', { cornerRadius: 20, text: 'Ciao' }),
+          ]),
+        );
+        expect(circleTextStyle).toContain('border-radius:50%');
+        expect(circleTextStyle).toContain('background-color:#dbeafe');
+        expect(circleTextStyle).not.toContain('border-radius:20px');
 
         const badgeStyle = shapeFallbackStyle(
           renderShapes([makeShape('badge')]),
         );
         expect(badgeStyle).toContain('border-radius:999px');
         expect(badgeStyle).not.toContain('clip-path');
+      });
+
+      it('fallback HTML: le forme box usano una td annidata con background/border', () => {
+        const boxShapes = [
+          'rect',
+          'square',
+          'label',
+          'spacer',
+          'badge',
+          'ellipse',
+          'ribbon',
+          'streamer',
+          'tag',
+          'speech',
+          'callout-rect',
+          'balloon',
+          'line',
+          'tipo-sconosciuto',
+        ];
+        for (const shapeType of boxShapes) {
+          const html = renderShapes([makeShape(shapeType)]);
+          expect(html, shapeType).toContain('class="lk-shape-table"');
+          const style = shapeFallbackStyle(html);
+          expect(style, shapeType).toContain('background-color:#dbeafe');
+          expect(style, shapeType).toContain('border-color:#2563eb');
+          expect(style, shapeType).toContain('border-width:2px');
+          expect(style, shapeType).toContain('border-style:solid');
+          expect(style, shapeType).toContain('box-sizing:border-box');
+          expect(style, shapeType).not.toContain('display:');
+          expect(html, shapeType).not.toContain(
+            '<!--[if !mso]><!--><div style="',
+          );
+        }
+        const html = renderShapes([
+          makeShape('rect', {
+            text: 'Box & <ok>',
+            color: '#ffffff',
+            fontSize: 18,
+          }),
+          makeShape('circle'),
+        ]);
+        expect(html).toContain(
+          '>Box &amp; &lt;ok&gt;</td></tr></table><!--<![endif]-->',
+        );
+        expect(html).toContain('border-radius:0px');
+        expect(html).toContain('>●</div>');
+        expect(html).toContain('color:#dbeafe');
+        expect(validateHtmlString(html)).toHaveLength(0);
       });
 
       it('fallback HTML: poligoni, stelle, frecce e chevron usano glifi senza clip-path', () => {
@@ -914,8 +1012,10 @@ describe('Outlook compiler', () => {
         const html = renderShapes([makeShape('triangle', { text: 'Ciao' })]);
         const style = shapeFallbackStyle(html);
         expect(html).not.toContain('clip-path');
+        expect(html).toContain('class="lk-shape-table"');
         expect(style).toContain('border-radius:50%');
-        expect(html).toContain('>Ciao</div><!--<![endif]-->');
+        expect(style).toContain('background-color:#dbeafe');
+        expect(html).toContain('>Ciao</td></tr></table><!--<![endif]-->');
         expect(html).not.toContain('\u25b2');
       });
 
@@ -1206,7 +1306,7 @@ describe('Outlook compiler', () => {
       );
     });
 
-    it('per gli SHAPE la td è solo layout: box e testo stanno in VML e div fallback', () => {
+    it('per gli SHAPE la td esterna è solo layout: box e testo stanno in VML e nella td annidata fallback', () => {
       const shape = makeElement({
         id: 'shape-1',
         type: 'SHAPE',
@@ -1241,16 +1341,33 @@ describe('Outlook compiler', () => {
       expect(vml).toContain('arcsize="22%"');
       expect(vml).toContain('Box');
 
-      const innerDiv =
+      const fallbackTable =
         html.match(
-          /<!--\[if !mso\]><!--><div style="([^"]*)">Box<\/div><!--<!\[endif\]-->/,
+          /<!--\[if !mso\]><!-->(<table role="presentation"[^>]*class="lk-shape-table">[\s\S]*?<\/table>)<!--<!\[endif\]-->/,
         )?.[1] ?? '';
-      expect(innerDiv).not.toBe('');
-      expect(innerDiv).toContain('background-color:#dbeafe');
-      expect(innerDiv).toContain('border-radius:14px');
-      expect(innerDiv).toContain('border-color:#2563eb');
-      expect(innerDiv).toContain('color:');
-      expect(innerDiv).toContain('font-family:');
+      expect(fallbackTable).toContain(
+        '<table role="presentation" cellspacing="0" cellpadding="0" border="0" width="240" class="lk-shape-table">',
+      );
+      expect(fallbackTable).toContain(
+        '<td width="240" height="64" align="center" valign="middle" style="',
+      );
+      expect(fallbackTable).toContain('width:240px;height:64px');
+      expect(fallbackTable).toContain('background-color:#dbeafe');
+      expect(fallbackTable).toContain('border-radius:14px');
+      expect(fallbackTable).toContain('border-color:#2563eb');
+      expect(fallbackTable).toContain('border-width:3px');
+      expect(fallbackTable).toContain('border-style:solid');
+      expect(fallbackTable).toContain('box-sizing:border-box');
+      expect(fallbackTable).toContain('text-align:center');
+      expect(fallbackTable).toContain('vertical-align:middle');
+      expect(fallbackTable).toContain('line-height:64px');
+      expect(fallbackTable).toContain('color:');
+      expect(fallbackTable).toContain('font-family:');
+      expect(fallbackTable).toContain('>Box</td></tr></table>');
+      expect(fallbackTable).not.toMatch(/display\s*:/i);
+      expect(html).not.toMatch(
+        /<!--\[if !mso\]><!--><div[^>]*background-color/,
+      );
     });
 
     it("preserva posizioni x/y e affiancamento nell'albero email (regressione)", () => {
@@ -1538,11 +1655,39 @@ describe('Outlook compiler', () => {
       expect(anchor).toContain('display:inline-block');
       expect(anchor).toContain('line-height:50px');
       expect(anchor).toContain('mso-line-height-rule:exactly');
-      expect(anchor).toContain('width:200px');
+      expect(anchor).toContain('width:100%');
       expect(anchor).toContain('text-align:center');
       expect(anchor).toContain('text-decoration:none');
-      expect(anchor).toContain('background-color:#2563eb');
-      expect(anchor).toContain('border-radius:10px');
+      expect(anchor).toContain('color:#ffffff');
+      expect(anchor).toContain('font-family:Arial, Helvetica, sans-serif');
+      expect(anchor).toContain('font-size:16px');
+      expect(anchor).toContain('font-weight:normal');
+      // L'anchor non duplica il box: background/border/radius stanno sulla td.
+      expect(anchor).not.toContain('background-color');
+      expect(anchor).not.toContain('border');
+      expect(anchor).not.toContain('border-radius');
+
+      const buttonTable =
+        html.match(
+          /<!--\[if !mso\]><!-->(<table role="presentation"[^>]*class="lk-button-table">[\s\S]*?<\/table>)<!--<!\[endif\]-->/,
+        )?.[1] ?? '';
+      expect(buttonTable).toContain(
+        '<table role="presentation" cellspacing="0" cellpadding="0" border="0" width="200" class="lk-button-table">',
+      );
+      expect(buttonTable).toContain(
+        '<td width="200" height="50" align="center" valign="middle" style="',
+      );
+      expect(buttonTable).toContain('width:200px;height:50px');
+      expect(buttonTable).toContain('background-color:#2563eb');
+      expect(buttonTable).toContain('border-radius:10px');
+      expect(buttonTable).toContain('box-sizing:border-box');
+      expect(buttonTable).toContain('text-align:center');
+      expect(buttonTable).toContain('vertical-align:middle');
+      expect(buttonTable).toContain(
+        '<a href="https://example.com/buy" style="display:inline-block;text-decoration:none;color:#ffffff;',
+      );
+      expect(buttonTable).toContain('>Acquista &amp; paga</a>');
+      expect(buttonTable).not.toMatch(/display\s*:\s*block/i);
     });
 
     it('emette line-height px nel VML/anchor e cella solo layout', () => {
@@ -1559,13 +1704,18 @@ describe('Outlook compiler', () => {
       expect(anchor).toContain('line-height:50px');
       expect(anchor).toContain('mso-line-height-rule:exactly');
 
-      // La td del pulsante è solo layout: il contorno/sfondo è nel VML/anchor.
+      // La td del pulsante è solo layout: il contorno/sfondo è nel VML e
+      // nella td annidata del fallback non-MSO.
       const buttonTd = html.match(/<td class="lk-cell"[^>]*>/)?.[0] ?? '';
       expect(buttonTd).toContain('width="200"');
       expect(buttonTd).toContain('style="width:200px;height:50px"');
       expect(buttonTd).not.toMatch(
         /background|border|radius|color|font|line-height/i,
       );
+      const innerButtonTd =
+        html.match(/<td width="200" height="50"[^>]*>/)?.[0] ?? '';
+      expect(innerButtonTd).toContain('background-color:#2563eb');
+      expect(innerButtonTd).toContain('width:200px;height:50px');
       expect(html).not.toMatch(/line-height:1\.2(?:;|")/);
     });
 

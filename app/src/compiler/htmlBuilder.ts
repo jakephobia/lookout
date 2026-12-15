@@ -507,32 +507,70 @@ function renderButton(
   const arcsize = buttonArcsize(radius, width, height);
   const vml = `<v:roundrect xmlns:v="urn:schemas-microsoft-com:vml" xmlns:w="urn:schemas-microsoft-com:office:word" href="${href}" style="${rectangleStyle}" arcsize="${arcsize}%"${stroke} fillcolor="${escapeHtml(fill)}"><w:anchorlock/><div style="${labelStyle}">${text}</div></v:roundrect>`;
 
+  if (plainMso) {
+    // Dentro v:textbox il pulsante resta un anchor semplice: i client MSO
+    // classico non devono ricevere commenti condizionali annidati.
+    const plainAnchorStyle: Record<string, string> = {
+      display: 'inline-block',
+      'line-height': `${height}px`,
+      'mso-line-height-rule': 'exactly',
+      width: `${width}px`,
+      'text-align': 'center',
+      'text-decoration': 'none',
+      'background-color': fill,
+      color,
+      'font-family': fontFamily,
+      'font-size': fontSize,
+      'font-weight': fontWeight,
+      ...(border
+        ? { border: `${border.width} ${border.style} ${border.color}` }
+        : {}),
+      'border-radius': `${radius}px`,
+    };
+    return `<a href="${href}" style="${escapeHtml(
+      inlineCssString(plainAnchorStyle),
+    )}">${text}</a>`;
+  }
+
+  // Fallback Outlook.com/Nuovo Outlook: il box (sfondo, bordo, angoli,
+  // dimensioni) vive sulla td annidata, così sopravvive anche quando il
+  // client rimuove display/width dall'anchor. L'anchor porta solo link,
+  // testo, colore e tipografia: niente doppio bordo/sfondo.
+  const buttonTdStyle: Record<string, string> = {
+    width: `${width}px`,
+    height: `${height}px`,
+    'background-color': fill,
+  };
+  if (border) {
+    buttonTdStyle['border-color'] = border.color;
+    buttonTdStyle['border-width'] = border.width;
+    buttonTdStyle['border-style'] = border.style;
+  }
+  buttonTdStyle['border-radius'] = `${radius}px`;
+  buttonTdStyle['box-sizing'] = 'border-box';
+  buttonTdStyle['text-align'] = 'center';
+  buttonTdStyle['vertical-align'] = 'middle';
+
   const anchorStyle: Record<string, string> = {
     display: 'inline-block',
-    'line-height': `${height}px`,
-    'mso-line-height-rule': 'exactly',
-    width: `${width}px`,
-    'text-align': 'center',
     'text-decoration': 'none',
-    'background-color': fill,
     color,
     'font-family': fontFamily,
     'font-size': fontSize,
     'font-weight': fontWeight,
-    ...(border
-      ? { border: `${border.width} ${border.style} ${border.color}` }
-      : {}),
-    'border-radius': `${radius}px`,
+    'line-height': `${height}px`,
+    'mso-line-height-rule': 'exactly',
+    width: '100%',
+    'text-align': 'center',
   };
   const anchor = `<a href="${href}" style="${escapeHtml(
     inlineCssString(anchorStyle),
   )}">${text}</a>`;
+  const fallback = `<table role="presentation" cellspacing="0" cellpadding="0" border="0" width="${width}" class="lk-button-table"><tr><td width="${width}" height="${height}" align="center" valign="middle"${styleAttribute(
+    buttonTdStyle,
+  )}>${anchor}</td></tr></table>`;
 
-  if (plainMso) {
-    return anchor;
-  }
-
-  return `<!--[if mso]>${vml}<![endif]--><!--[if !mso]><!-->${anchor}<!--<![endif]-->`;
+  return `<!--[if mso]>${vml}<![endif]--><!--[if !mso]><!-->${fallback}<!--<![endif]-->`;
 }
 
 /**
@@ -565,6 +603,88 @@ function renderNodeContent(
     return renderContainerTable(node, cellWidth, options);
   }
   return renderLeafContent(node, cellWidth, options);
+}
+
+const SHAPE_TD_TEXT_PROPERTIES = [
+  'color',
+  'font-family',
+  'font-size',
+  'font-weight',
+  'font-style',
+  'text-decoration',
+  'text-transform',
+  'letter-spacing',
+] as const;
+
+const SHAPE_TD_BOX_PROPERTIES = [
+  'background-color',
+  'background',
+  'background-image',
+  'border-color',
+  'border-width',
+  'border-style',
+] as const;
+
+/**
+ * Stili della td annidata per il fallback non-MSO delle forme "box":
+ * Outlook.com conserva gli stili su td/table ma svuota i div con sfondo/bordo.
+ * La td porta il box completo (incluso border-radius) e la tipografia del
+ * testo, senza `display` (regola Outlook sulle celle).
+ */
+function shapeFallbackTdCss(
+  css: Record<string, string>,
+  shapeType: string | undefined,
+  width: number,
+  height: number,
+  text: string,
+): Record<string, string> {
+  const fallback = buildShapeCssFallback(
+    shapeType,
+    width,
+    height,
+    css,
+    text,
+  );
+  const style: Record<string, string> = {
+    width: `${width}px`,
+    height: `${height}px`,
+  };
+  for (const property of SHAPE_TD_BOX_PROPERTIES) {
+    const value = css[property];
+    if (value) {
+      style[property] = value;
+    }
+  }
+  const radius = fallback['border-radius'] ?? css['border-radius'];
+  if (radius) {
+    style['border-radius'] = radius;
+  }
+  style['box-sizing'] = 'border-box';
+  style['text-align'] = 'center';
+  style['vertical-align'] = 'middle';
+  style['line-height'] = `${height}px`;
+  for (const property of SHAPE_TD_TEXT_PROPERTIES) {
+    const value = css[property];
+    if (value) {
+      style[property] = value;
+    }
+  }
+  return style;
+}
+
+function renderShapeBoxFallback(
+  shapeType: string | undefined,
+  css: Record<string, string>,
+  widthValue: number,
+  heightValue: number,
+  text: string,
+): string {
+  const width = Math.max(1, Math.round(widthValue));
+  const height = Math.max(1, Math.round(heightValue));
+  const style = shapeFallbackTdCss(css, shapeType, width, height, text);
+  return `<table role="presentation" cellspacing="0" cellpadding="0" border="0" width="${width}" class="lk-shape-table"><tr><td width="${width}" height="${height}" align="center" valign="middle"${styleAttribute(
+    style,
+  )}>${escapeHtml(text)}</td></tr></table>`;
 }
 
 function renderDivider(
@@ -666,20 +786,13 @@ function renderLeafContent(
         });
         return `<!--[if mso]>${vml}<![endif]--><!--[if !mso]><!-->${fallback}<!--<![endif]-->`;
       }
-      const fallbackCss = {
-        ...css,
-        width: `${cellWidth}px`,
-        ...buildShapeCssFallback(
-          node.shapeType,
-          cellWidth,
-          height,
-          css,
-          shapeText,
-        ),
-      };
-      const fallback = `<div${styleAttribute(fallbackCss)}>${escapeHtml(
+      const fallback = renderShapeBoxFallback(
+        node.shapeType,
+        css,
+        cellWidth,
+        height,
         shapeText,
-      )}</div>`;
+      );
       if (plainMso) {
         return fallback;
       }

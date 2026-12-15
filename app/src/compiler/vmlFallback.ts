@@ -73,6 +73,47 @@ function isInsideTextbox(
   );
 }
 
+/**
+ * Tabelle di fallback non-MSO (forme e pulsanti): le loro td annidate
+ * portano già il box nativo (sfondo/bordo/radius) e non vanno avvolte in un
+ * secondo VML, altrimenti comparirebbe un doppio box anche in ricezione.
+ */
+function findFallbackTableRanges(html: string): TextboxRange[] {
+  const ranges: TextboxRange[] = [];
+  const stack: { start: number; fallback: boolean }[] = [];
+  const tagRegex = /<table\b[^>]*>|<\/table>/gi;
+  // eslint-disable-next-line init-declarations
+  let match: RegExpExecArray | null;
+
+  while ((match = tagRegex.exec(html)) !== null) {
+    if (match[0].startsWith('</')) {
+      const entry = stack.pop();
+      if (entry?.fallback && !stack.some(item => item.fallback)) {
+        ranges.push({ start: entry.start, end: tagRegex.lastIndex });
+      }
+      continue;
+    }
+    const inherited = stack.some(item => item.fallback);
+    const isFallbackTable =
+      inherited ||
+      /class="[^"]*\blk-(?:shape|button)-table\b/i.test(match[0]);
+    stack.push({ start: match.index, fallback: isFallbackTable });
+  }
+  return ranges;
+}
+
+function isInsideFallbackTable(
+  range: TdRange,
+  tables: readonly TextboxRange[],
+): boolean {
+  if (range.end < 0) {
+    return false;
+  }
+  return tables.some(
+    table => range.openStart >= table.start && range.end <= table.end,
+  );
+}
+
 function parseTdRanges(html: string): TdRange[] {
   const ranges: TdRange[] = [];
   const stack: TdRange[] = [];
@@ -293,6 +334,7 @@ function transformCell(
   range: TdRange,
   config: VmlConfig,
   textboxes: readonly TextboxRange[],
+  fallbackTables: readonly TextboxRange[],
 ): string {
   let innerHtml = '';
   let ownContent = '';
@@ -305,9 +347,11 @@ function transformCell(
     const segment = html.slice(cursor, child.openStart);
     innerHtml += segment;
     ownContent += segment;
-    innerHtml += isInsideTextbox(child, textboxes)
-      ? html.slice(child.openStart, child.end)
-      : transformCell(html, child, config, textboxes);
+    innerHtml +=
+      isInsideTextbox(child, textboxes) ||
+      isInsideFallbackTable(child, fallbackTables)
+        ? html.slice(child.openStart, child.end)
+        : transformCell(html, child, config, textboxes, fallbackTables);
     cursor = child.end;
   }
   const tail = html.slice(cursor, range.closeStart);
@@ -349,6 +393,7 @@ export function applyVmlFallback(
     return html;
   }
   const textboxes = findTextboxRanges(html);
+  const fallbackTables = findFallbackTableRanges(html);
 
   let result = '';
   let cursor = 0;
@@ -357,9 +402,11 @@ export function applyVmlFallback(
       continue;
     }
     result += html.slice(cursor, range.openStart);
-    result += isInsideTextbox(range, textboxes)
-      ? html.slice(range.openStart, range.end)
-      : transformCell(html, range, config, textboxes);
+    result +=
+      isInsideTextbox(range, textboxes) ||
+      isInsideFallbackTable(range, fallbackTables)
+        ? html.slice(range.openStart, range.end)
+        : transformCell(html, range, config, textboxes, fallbackTables);
     cursor = range.end;
   }
   result += html.slice(cursor);

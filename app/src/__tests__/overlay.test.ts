@@ -502,6 +502,74 @@ describe('Rendering HTML composito overlay', () => {
     expect(html).toContain('Testo --&gt; con freccia');
   });
 
+  it('overlay non-MSO: pulsante e forma usano td annidate dentro lk-overlay', () => {
+    const elements = [
+      makeImage(),
+      makeElement({
+        id: 'overlay-shape',
+        type: 'SHAPE',
+        x: 120,
+        y: 140,
+        width: 180,
+        height: 48,
+        zIndex: 1,
+        text: 'Badge',
+        fill: '#dbeafe',
+        stroke: '#2563eb',
+        strokeWidth: 2,
+        borderStyle: 'solid',
+        cornerRadius: 12,
+        shapeType: 'rect',
+      }),
+      makeElement({
+        id: 'overlay-button',
+        type: 'BUTTON',
+        x: 210,
+        y: 220,
+        width: 180,
+        height: 42,
+        zIndex: 2,
+        text: 'Scopri',
+        label: 'Scopri',
+        href: 'https://example.com/overlay',
+        fill: '#2563eb',
+        color: '#ffffff',
+        borderStyle: 'solid',
+        stroke: '#0f172a',
+        strokeWidth: 1,
+        cornerRadius: 8,
+      }),
+    ];
+    const project = makeProject(elements);
+    const { html } = compileExport(elements, project.data.page);
+
+    expect(html).toContain('class="lk-overlay"');
+    expect(html).toContain('class="lk-shape-table"');
+    expect(html).toContain(
+      'width="180" height="48" align="center" valign="middle" style="width:180px;height:48px;background-color:#dbeafe',
+    );
+    expect(html).toContain('>Badge</td></tr></table>');
+    expect(html).toContain('class="lk-button-table"');
+    expect(html).toContain(
+      'width="180" height="42" align="center" valign="middle" style="width:180px;height:42px;background-color:#2563eb;border-color:#0f172a;border-width:1px;border-style:solid;border-radius:8px',
+    );
+    expect(html).toContain(
+      '<a href="https://example.com/overlay" style="display:inline-block;text-decoration:none;color:#ffffff;',
+    );
+    expect(html).toContain('>Scopri</a>');
+    // Un VML per shape (roundrect) e uno per il pulsante: nessun VML extra
+    // dalle td annidate del fallback.
+    expect(html.match(/<v:roundrect\b/g) ?? []).toHaveLength(2);
+    expect(html.match(/class="lk-overlay"/g) ?? []).toHaveLength(1);
+    expect(
+      validateHtmlString(html).filter(
+        issue =>
+          issue.code === 'TAG_NOT_ALLOWED' ||
+          issue.code === 'ATTRIBUTE_NOT_ALLOWED',
+      ),
+    ).toHaveLength(0);
+  });
+
   it('emette VML v:rect con v:fill tile e textbox per Outlook classico', () => {
     const html = renderHtml([
       makeImage(),

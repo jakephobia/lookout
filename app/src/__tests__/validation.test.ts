@@ -343,6 +343,16 @@ describe('VALIDATION_CODES - input → code + message + fixHint', () => {
     );
     expect(allowed).toHaveLength(0);
 
+    const shapeTable = validateHtmlString(
+      '<table role="presentation" cellspacing="0" cellpadding="0" border="0" width="160" class="lk-shape-table"><tr><td width="160" height="80" align="center" valign="middle" style="width:160px;height:80px;background-color:#dbeafe;border-color:#2563eb;border-width:2px;border-style:solid;border-radius:14px;box-sizing:border-box;text-align:center;vertical-align:middle;line-height:80px;color:#1e293b;font-family:Arial, Helvetica, sans-serif;font-size:16px">Box</td></tr></table>',
+    );
+    expect(shapeTable).toHaveLength(0);
+
+    const buttonTable = validateHtmlString(
+      '<table role="presentation" cellspacing="0" cellpadding="0" border="0" width="200" class="lk-button-table"><tr><td width="200" height="50" align="center" valign="middle" style="width:200px;height:50px;background-color:#2563eb;border-radius:10px;box-sizing:border-box;text-align:center;vertical-align:middle"><a href="https://example.com" style="display:inline-block;text-decoration:none;color:#ffffff;font-family:Arial, Helvetica, sans-serif;font-size:16px;line-height:50px;width:100%;text-align:center">CTA</a></td></tr></table>',
+    );
+    expect(buttonTable).toHaveLength(0);
+
     const dangerous = validateHtmlString(
       '<div style="clip-path:url(javascript:alert(1));background:expression(alert(1))">x</div>',
     );

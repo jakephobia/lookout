@@ -55,6 +55,8 @@ const POLYGON_SIDES: Record<string, number> = {
  * per Outlook classico continua a usare le geometrie originali.
  */
 const SHAPE_GLYPHS: Record<string, string> = {
+  circle: '\u25cf',
+  seal: '\u25cf',
   'star-5': '\u2605',
   'star-6': '\u2736',
   'star-8': '\u2737',
@@ -685,6 +687,10 @@ export function buildShapeCssFallback(
   text = '',
 ): Record<string, string> {
   const type = shapeType ?? '';
+  const glyph = getShapeFallbackGlyph(type, text);
+  if (glyph) {
+    return glyphFallbackCss(type, width, height, css);
+  }
   if (type === 'circle' || type === 'ellipse' || type === 'seal') {
     return { 'border-radius': '50%' };
   }
@@ -692,10 +698,6 @@ export function buildShapeCssFallback(
     return { 'border-radius': '999px' };
   }
 
-  const glyph = getShapeFallbackGlyph(type, text);
-  if (glyph) {
-    return glyphFallbackCss(type, width, height, css);
-  }
   if (Object.prototype.hasOwnProperty.call(SHAPE_GLYPHS, type)) {
     return { 'border-radius': glyphTextBorderRadius(type) };
   }
