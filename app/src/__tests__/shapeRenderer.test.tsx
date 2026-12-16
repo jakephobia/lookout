@@ -59,7 +59,7 @@ function makeElement(overrides: Partial<CanvasElement> = {}): CanvasElement {
     visible: true,
     fill: '#ffffff',
     stroke: '#334155',
-    strokeWidth: 1,
+    strokeWidth: 0,
     opacity: 1,
     text: '',
     fontFamily: 'Arial',

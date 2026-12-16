@@ -179,6 +179,20 @@ function isAllowedImageUrl(value: string): boolean {
   return kind === 'https' || kind === 'http' || kind === 'relative';
 }
 
+/**
+ * I box/pulsanti generati dal compiler producono PNG data URI raster
+ * (mai SVG, per evitare script). Nel ramo HTML non-MSO queste immagini sono
+ * emesse come `<img src="data:image/png;base64,...">`: il validator accetta
+ * solo raster base64 sicuri, mentre le data URI fornite dall'utente restano
+ * escluse da validateElement/assetResolver (D3).
+ */
+const SAFE_RASTER_DATA_URI =
+  /^data:image\/(?:png|jpe?g|gif|webp|bmp);base64,[A-Za-z0-9+/=\s]+$/i;
+
+function isAllowedHtmlImageUrl(value: string): boolean {
+  return isAllowedImageUrl(value) || SAFE_RASTER_DATA_URI.test(value.trim());
+}
+
 function isUnsafeStyleValue(value: string): boolean {
   return /(javascript\s*:|expression\s*\(|behavior\s*:|\burl\s*\(\s*['"]?\s*(?:javascript|vbscript)\s*:)/i.test(
     value,
@@ -665,7 +679,7 @@ export function validateHtmlString(html: string): ValidationIssue[] {
             'Usa URL http/https, mailto/tel/cid o percorsi relativi; data: è rifiutato.',
         });
       }
-      if (attrKey === 'src' && !isAllowedImageUrl(attrValue)) {
+      if (attrKey === 'src' && !isAllowedHtmlImageUrl(attrValue)) {
         issues.push({
           elementId: 'html',
           type: 'ERROR',

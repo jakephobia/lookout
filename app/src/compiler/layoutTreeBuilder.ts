@@ -6,6 +6,14 @@ import {
   getParentCycleIds,
   getVisibleElements,
 } from '../utils/elementTree';
+import {
+  hasRichTextFormatting,
+  resolveTextRuns,
+} from '../utils/richText';
+import {
+  buildRoundedBackgroundsWithContent,
+  getCompositeBackgroundIds,
+} from '../utils/roundedBackground';
 import { resolveAssetUrl } from './assetResolver';
 import {
   computeOverlayFallbackColor,
@@ -30,6 +38,13 @@ function getElementExportText(element: CanvasElement): string | undefined {
  */
 export interface BuildLayoutTreeOptions {
   roundedBackgrounds?: Readonly<Record<string, string>>;
+  /**
+   * Id degli elementi il cui PNG in `roundedBackgrounds` include già il testo
+   * (PNG composito). Se assente, l'albero lo deduce dalla stessa struttura
+   * usata da `roundedBackground` (container con soli figli TEXT / SHAPE box
+   * con testo).
+   */
+  compositeBackgroundIds?: Readonly<Record<string, true>>;
 }
 
 export function buildLayoutTree(
@@ -43,6 +58,15 @@ export function buildLayoutTree(
   const elementMap = buildElementMap(elements);
   const visibleElements = getVisibleElements(elements, elementMap);
   const visibleIdSet = new Set(visibleElements.map(element => element.id));
+  const generatedBackgrounds = options.roundedBackgrounds
+    ? undefined
+    : buildRoundedBackgroundsWithContent(elements);
+  const roundedBackgrounds =
+    options.roundedBackgrounds ?? generatedBackgrounds?.backgrounds;
+  const compositeBackgroundIds =
+    options.compositeBackgroundIds ??
+    generatedBackgrounds?.compositeIds ??
+    getCompositeBackgroundIds(elements);
 
   const childrenByParent = new Map<string, CanvasElement[]>();
   for (const element of elements) {
@@ -152,6 +176,7 @@ export function buildLayoutTree(
     return result;
   }
 
+  // eslint-disable-next-line complexity
   function buildNode(element: CanvasElement, depth: number): LayoutNode {
     if (depth >= MAX_NESTING_LEVEL) {
       throw new Error('Layout nesting exceeds the maximum supported depth');
@@ -171,6 +196,22 @@ export function buildLayoutTree(
       children.push(...applyOverlayGroups(built));
     }
 
+    const exportText = getElementExportText(element);
+    const resolvedRuns =
+      element.type === 'TEXT' &&
+      Array.isArray(element.richText) &&
+      element.richText.length > 0
+        ? resolveTextRuns(exportText ?? '', element.richText)
+        : [];
+    const richText = hasRichTextFormatting(resolvedRuns)
+      ? resolvedRuns
+      : undefined;
+
+    const roundedBackgroundSrc = roundedBackgrounds?.[element.id];
+    const roundedBackgroundComposite = Boolean(
+      roundedBackgroundSrc && compositeBackgroundIds[element.id],
+    );
+
     return {
       id: element.id,
       type: element.type,
@@ -184,12 +225,17 @@ export function buildLayoutTree(
       depth,
       isContainer,
       hasChildren: hasVisibleChildren,
-      text: getElementExportText(element),
+      text: exportText,
+      ...(richText ? { richText } : {}),
       shapeType: element.shapeType || undefined,
       src: element.src || element.imageSrc || undefined,
       alt: element.alt || undefined,
       href: element.href || undefined,
-      roundedBackgroundSrc: options.roundedBackgrounds?.[element.id],
+      ...(element.label ? { label: element.label } : {}),
+      roundedBackgroundSrc,
+      ...(roundedBackgroundComposite
+        ? { roundedBackgroundComposite: true }
+        : {}),
     };
   }
 

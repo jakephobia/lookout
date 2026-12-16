@@ -3,7 +3,10 @@
  * Pacchetto di esportazione composto da tre file separati (niente ZIP):
  * - HTML self-contained: stesso layout/CSS inline del compiler, con le
  *   immagini disponibili incorporate come data URI base64;
- * - .eml di prova: headers MIME minimi validi e body HTML in base64;
+ * - .eml di prova: se l'HTML contiene immagini data URI diventa
+ *   multipart/related con le immagini come parti inline (Content-ID) e
+ *   riferimenti cid: nel body HTML; altrimenti resta un single-part
+ *   text/html in base64;
  * - README.txt: istruzioni semplici in italiano.
  *
  * Il compiler non viene modificato: l'HTML del pacchetto riusa la stessa
@@ -20,6 +23,7 @@ import { applyVmlFallback } from '../compiler/vmlFallback';
 import type { CanvasElement, PageSettings } from '../store/types';
 import type { Project } from '../storage/types';
 import { escapeHtml } from './htmlEscape';
+import { buildRoundedBackgrounds } from './roundedBackground';
 import { classifyImageSrc } from './urlPolicy';
 
 export const EXPORT_PACK_HTML_FILENAME = 'lookout-email.html';
@@ -41,6 +45,8 @@ export interface ExportPack {
   eml: string;
   readme: string;
   embeddedImageCount: number;
+  /** Immagini uniche allegate inline nel .eml multipart/related. */
+  attachedImageCount?: number;
   warnings: string[];
 }
 
@@ -68,6 +74,7 @@ export interface BuildReadmeOptions {
   projectName?: string;
   generatedAt?: Date | string;
   embeddedImageCount?: number;
+  attachedImageCount?: number;
   warnings?: readonly string[];
 }
 
@@ -92,7 +99,24 @@ const BASE64_ALPHABET =
 const BASE64_MASK = 63;
 const BASE64_BYTES_PER_BLOCK = 3;
 const BASE64_LINE_LENGTH = 76;
+const BASE64_GROUP_LENGTH = 4;
 const BASE64_PAD = '=';
+const PERCENT_SEQUENCE_LENGTH = 3;
+const HEX_BASE = 16;
+const MAX_BMP_CODE_POINT = 0xffff;
+const LOWERCASE_HEX_DIGITS = '0123456789abcdef';
+const CRLF = '\r\n';
+const HTML_AMP_ENTITY = '&amp;';
+const LOOKOUT_CID_DOMAIN = 'lookout';
+const LOOKOUT_IMAGE_PREFIX = 'lookout-image-';
+const BOUNDARY_PREFIX = 'lookout-boundary-';
+const BOUNDARY_SUFFIX_SEPARATOR = '-';
+// Cattura data URI immagine ovunque nell'HTML: attributi src e CSS url().
+// Si ferma ai delimitatori di attributo/URL (virgolette, parentesi, spazi).
+const HTML_IMAGE_DATA_URI_PATTERN =
+  /data:image\/(?:png|jpe?g|gif|webp|bmp|svg\+xml)(?:;[^,"'()\s<>\\]*)?,[^"'()\s<>\\]*/gi;
+const IMAGE_SUBTYPE_PATTERN =
+  /^data:image\/(png|jpe?g|gif|webp|bmp|svg\+xml)(?:;|,)/i;
 const SHIFT_FIRST = 18;
 const SHIFT_SECOND = 12;
 const SHIFT_THIRD = 6;
@@ -303,30 +327,255 @@ function encodeHeaderValue(value: string): string {
   return `=?UTF-8?B?${encodeBase64Utf8(value)}?=`;
 }
 
+function hexDigitValue(char: string | undefined): number {
+  if (!char) {
+    return -1;
+  }
+  return LOWERCASE_HEX_DIGITS.indexOf(char.toLowerCase());
+}
+
+function padBase64Payload(payload: string): string {
+  const remainder = payload.length % BASE64_GROUP_LENGTH;
+  if (remainder === 0) {
+    return payload;
+  }
+  return `${payload}${BASE64_PAD.repeat(BASE64_GROUP_LENGTH - remainder)}`;
+}
+
+function base64PayloadToBytes(payload: string): Uint8Array {
+  if (typeof atob !== 'function') {
+    return new Uint8Array(0);
+  }
+  try {
+    const binary = atob(padBase64Payload(payload));
+    const bytes = new Uint8Array(binary.length);
+    for (let index = 0; index < binary.length; index += 1) {
+      bytes[index] = binary.charCodeAt(index);
+    }
+    return bytes;
+  } catch {
+    return new Uint8Array(0);
+  }
+}
+
+function percentPayloadToBytes(payload: string): Uint8Array {
+  const bytes: number[] = [];
+  let index = 0;
+  while (index < payload.length) {
+    const char = payload[index] ?? '';
+    if (char === '%') {
+      const high = hexDigitValue(payload[index + 1]);
+      const low = hexDigitValue(payload[index + 2]);
+      if (high >= 0 && low >= 0) {
+        bytes.push(high * HEX_BASE + low);
+        index += PERCENT_SEQUENCE_LENGTH;
+        continue;
+      }
+    }
+    const codePoint = payload.codePointAt(index) ?? 0;
+    const encoded = new TextEncoder().encode(String.fromCodePoint(codePoint));
+    for (const byte of encoded) {
+      bytes.push(byte);
+    }
+    index += codePoint > MAX_BMP_CODE_POINT ? 2 : 1;
+  }
+  return new Uint8Array(bytes);
+}
+
+interface DecodedDataImage {
+  mime: string;
+  extension: string;
+  base64: string;
+}
+
+function resolveImageType(rawSubtype: string): {
+  mime: string;
+  extension: string;
+} {
+  const subtype = rawSubtype.toLowerCase();
+  if (subtype === 'jpg' || subtype === 'jpeg') {
+    return { mime: 'jpeg', extension: 'jpg' };
+  }
+  if (subtype === 'svg+xml') {
+    return { mime: 'svg+xml', extension: 'svg' };
+  }
+  return { mime: subtype, extension: subtype };
+}
+
+function canonicalDataUri(uri: string): string {
+  return uri.split(HTML_AMP_ENTITY).join('&');
+}
+
+function decodeDataImage(uri: string): DecodedDataImage {
+  const separatorIndex = uri.indexOf(DATA_URI_SEPARATOR);
+  const metadata = separatorIndex >= 0 ? uri.slice(0, separatorIndex) : uri;
+  const payload = separatorIndex >= 0 ? uri.slice(separatorIndex + 1) : '';
+  const subtypeMatch = IMAGE_SUBTYPE_PATTERN.exec(metadata);
+  const rawSubtype = subtypeMatch?.[1] ?? 'png';
+  const type = resolveImageType(rawSubtype);
+  const bytes = BASE64_DATA_PATTERN.test(metadata)
+    ? base64PayloadToBytes(payload)
+    : percentPayloadToBytes(payload);
+  return { ...type, base64: bytesToBase64(bytes) };
+}
+
+interface InlineImagePart {
+  cid: string;
+  filename: string;
+  contentType: string;
+  base64: string;
+}
+
+interface ExtractedInlineImages {
+  html: string;
+  parts: InlineImagePart[];
+}
+
+function buildInlineImagePart(
+  dataUri: string,
+  position: number,
+): InlineImagePart {
+  const decoded = decodeDataImage(dataUri);
+  const baseName = `${LOOKOUT_IMAGE_PREFIX}${position}`;
+  return {
+    cid: `${baseName}@${LOOKOUT_CID_DOMAIN}`,
+    filename: `${baseName}.${decoded.extension}`,
+    contentType: `image/${decoded.mime}`,
+    base64: decoded.base64,
+  };
+}
+
 /**
- * Costruisce un messaggio .eml di test con headers minimi validi.
- * Il body HTML è codificato in UTF-8/base64 e suddiviso in righe da 76
- * caratteri, secondo RFC 2045.
+ * Sostituisce ogni data URI immagine nell'HTML con `cid:<id>@lookout`.
+ * La stessa data URI ripetuta riusa lo stesso Content-ID e viene allegata
+ * una sola volta.
  */
-export function buildTestEml(
+function extractInlineImages(html: string): ExtractedInlineImages {
+  const parts: InlineImagePart[] = [];
+  const cidByUri = new Map<string, string>();
+  const replacedHtml = html.replace(HTML_IMAGE_DATA_URI_PATTERN, match => {
+    const canonical = canonicalDataUri(match);
+    const existingCid = cidByUri.get(canonical);
+    if (existingCid) {
+      return `cid:${existingCid}`;
+    }
+    const part = buildInlineImagePart(canonical, parts.length + 1);
+    parts.push(part);
+    cidByUri.set(canonical, part.cid);
+    return `cid:${part.cid}`;
+  });
+  return { html: replacedHtml, parts };
+}
+
+function boundaryConflicts(
   html: string,
-  options: BuildEmlOptions = {},
+  parts: readonly InlineImagePart[],
+  boundary: string,
+): boolean {
+  if (html.includes(boundary)) {
+    return true;
+  }
+  for (const part of parts) {
+    if (part.base64.includes(boundary)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function createMultipartBoundary(
+  html: string,
+  parts: readonly InlineImagePart[],
 ): string {
+  const base = `${BOUNDARY_PREFIX}${html.length}-${parts.length}`;
+  let boundary = base;
+  let suffix = 1;
+  while (boundaryConflicts(html, parts, boundary)) {
+    boundary = `${base}${BOUNDARY_SUFFIX_SEPARATOR}${suffix}`;
+    suffix += 1;
+  }
+  return boundary;
+}
+
+function buildHtmlMimePart(boundary: string, html: string): string {
+  const headers = [
+    'Content-Type: text/html; charset="UTF-8"',
+    'Content-Transfer-Encoding: base64',
+  ];
+  const body = wrapBase64Lines(encodeBase64Utf8(html));
+  return `--${boundary}${CRLF}${headers.join(CRLF)}${CRLF}${CRLF}${body}${CRLF}`;
+}
+
+function buildImageMimePart(boundary: string, part: InlineImagePart): string {
+  const headers = [
+    `Content-Type: ${part.contentType}; name="${part.filename}"`,
+    'Content-Transfer-Encoding: base64',
+    `Content-ID: <${part.cid}>`,
+    `Content-Disposition: inline; filename="${part.filename}"`,
+    `Content-Location: ${part.filename}`,
+  ];
+  const body = wrapBase64Lines(part.base64);
+  return `--${boundary}${CRLF}${headers.join(CRLF)}${CRLF}${CRLF}${body}${CRLF}`;
+}
+
+interface BuiltEml {
+  eml: string;
+  attachedImageCount: number;
+}
+
+function buildEmlDocument(html: string, options: BuildEmlOptions): BuiltEml {
   const generatedAt = resolveGeneratedAt(options.generatedAt);
   const subject = sanitizeHeaderText(options.subject, DEFAULT_EML_SUBJECT);
   const from = sanitizeHeaderText(options.from, DEFAULT_EML_FROM);
   const to = sanitizeHeaderText(options.to, DEFAULT_EML_TO);
-  const headers = [
+  const baseHeaders = [
     `From: ${encodeHeaderValue(from)}`,
     `To: ${encodeHeaderValue(to)}`,
     `Subject: ${encodeHeaderValue(subject)}`,
     `Date: ${formatRfc5322Date(generatedAt)}`,
     'MIME-Version: 1.0',
-    'Content-Type: text/html; charset="UTF-8"',
-    'Content-Transfer-Encoding: base64',
   ];
-  const body = wrapBase64Lines(encodeBase64Utf8(html));
-  return `${headers.join('\r\n')}\r\n\r\n${body}\r\n`;
+  const extracted = extractInlineImages(html);
+  if (extracted.parts.length === 0) {
+    const headers = [
+      ...baseHeaders,
+      'Content-Type: text/html; charset="UTF-8"',
+      'Content-Transfer-Encoding: base64',
+    ];
+    const body = wrapBase64Lines(encodeBase64Utf8(html));
+    return {
+      eml: `${headers.join(CRLF)}${CRLF}${CRLF}${body}${CRLF}`,
+      attachedImageCount: 0,
+    };
+  }
+  const boundary = createMultipartBoundary(html, extracted.parts);
+  const headers = [
+    ...baseHeaders,
+    `Content-Type: multipart/related; type="text/html"; boundary="${boundary}"`,
+  ];
+  const bodyParts = [
+    buildHtmlMimePart(boundary, extracted.html),
+    ...extracted.parts.map(part => buildImageMimePart(boundary, part)),
+  ];
+  const body = `${bodyParts.join('')}--${boundary}--${CRLF}`;
+  return {
+    eml: `${headers.join(CRLF)}${CRLF}${CRLF}${body}`,
+    attachedImageCount: extracted.parts.length,
+  };
+}
+
+/**
+ * Costruisce un messaggio .eml di test con headers minimi validi.
+ * Se l'HTML contiene immagini data URI genera un multipart/related con le
+ * immagini come parti inline (Content-ID) e riferimenti cid: nell'HTML;
+ * senza immagini resta un single-part text/html. I body sono in base64
+ * UTF-8/binario suddiviso in righe da 76 caratteri, secondo RFC 2045.
+ */
+export function buildTestEml(
+  html: string,
+  options: BuildEmlOptions = {},
+): string {
+  return buildEmlDocument(html, options).eml;
 }
 
 function readmeDate(generatedAt: Date): string {
@@ -340,6 +589,7 @@ export function buildReadme(options: BuildReadmeOptions = {}): string {
   const generatedAt = resolveGeneratedAt(options.generatedAt);
   const projectName = options.projectName?.trim() || DEFAULT_PROJECT_NAME;
   const embeddedImageCount = options.embeddedImageCount ?? 0;
+  const attachedImageCount = options.attachedImageCount ?? 0;
   const warnings = options.warnings ?? [];
   const lines = [
     'LOOKOUT - Pacchetto export',
@@ -348,27 +598,29 @@ export function buildReadme(options: BuildReadmeOptions = {}): string {
     `Generato il: ${readmeDate(generatedAt)}`,
     '',
     'File inclusi:',
-    `- ${EXPORT_PACK_HTML_FILENAME}: email completa in un unico file HTML. Gli stili sono già dentro il file e le immagini disponibili sono incorporate direttamente nel file.`,
-    `- ${EXPORT_PACK_EML_FILENAME}: email di prova pronta da aprire in un programma di posta.`,
+    `- ${EXPORT_PACK_HTML_FILENAME}: email completa in un unico file HTML. Gli stili sono già dentro il file e le immagini disponibili sono incorporate direttamente nel file (data URI), così si apre nel browser anche offline.`,
+    `- ${EXPORT_PACK_EML_FILENAME}: email di prova pronta da aprire in un programma di posta. Le immagini sono incluse nel messaggio come allegati inline (Content-ID), così Outlook le mostra correttamente.`,
     `- ${EXPORT_PACK_README_FILENAME}: queste istruzioni.`,
     '',
     'Come usare i file:',
     `1. Fai doppio clic su ${EXPORT_PACK_HTML_FILENAME} per aprire l'email nel browser e controllare il risultato.`,
     `2. Apri ${EXPORT_PACK_EML_FILENAME} con Outlook, Thunderbird o un altro programma di posta, oppure trascinalo nella cartella Posta in arrivo per vederlo come messaggio.`,
-    '3. Il file HTML contiene già tutti gli stili: non servono altri file o fogli di stile.',
+    '3. Il file HTML contiene già tutti gli stili e le immagini: non servono altri file o fogli di stile.',
     '4. Il file HTML non contiene script ed è sicuro da aprire nel browser.',
     '',
     'Immagini:',
-    '- Le immagini disponibili nel progetto sono incorporate nel file HTML, così il file è autonomo.',
+    '- Nel file HTML le immagini del progetto sono incorporate direttamente (data URI): il file resta autonomo nel browser.',
+    '- Nel file .eml le immagini sono allegati inline con Content-ID e l’HTML le richiama con riferimenti cid:, così Outlook le mostra correttamente.',
     '- Le immagini con indirizzo web (https:// o http://) restano collegate a Internet.',
     '- Le immagini non disponibili al momento della creazione del pacchetto vengono omesse dal file HTML.',
     '',
     'Note per Outlook:',
-    '- Outlook desktop può bloccare o mostrare in modo diverso le immagini incorporate nel file HTML. Per un invio reale è più affidabile usare immagini pubblicate a un indirizzo https://.',
-    '- Alcuni programmi di posta chiedono di scaricare le immagini: è normale per la protezione della privacy.',
-    '- Il file .eml serve per una prova: non contiene allegati e non crea uno ZIP.',
+    '- Nel file .eml le immagini sono parti interne del messaggio (Content-ID), non collegamenti esterni: Outlook non le blocca come immagini scaricate da Internet.',
+    '- Se un programma di posta chiede di scaricare le immagini, è normale per le immagini collegate a Internet (https:// o http://).',
+    '- Il file .eml serve per una prova: non crea uno ZIP e non ha allegati separati visibili oltre alle immagini incorporate.',
     '',
     `Immagini incorporate nel file HTML: ${embeddedImageCount}.`,
+    `Immagini incluse nel file .eml come allegati inline: ${attachedImageCount}.`,
   ];
   if (warnings.length > 0) {
     lines.push('', 'Avvisi durante la creazione del pacchetto:');
@@ -488,7 +740,8 @@ function compilePackHtml(
   page: PageSettings,
 ): string {
   const project = createPackProject(elements, page);
-  const layoutTree = buildLayoutTree(project);
+  const roundedBackgrounds = buildRoundedBackgrounds(elements);
+  const layoutTree = buildLayoutTree(project, { roundedBackgrounds });
   const emailLayout = buildEmailLayoutTree(layoutTree);
   return applyVmlFallback(buildHtml(emailLayout, page));
 }
@@ -542,11 +795,13 @@ export function buildExportPack(input: BuildExportPackInput): ExportPack {
   const generatedAt = resolveGeneratedAt(input.generatedAt);
   const subject = input.subject?.trim() || defaultSubject(input.projectName);
   const warnings = uniqueWarnings(prepared.warnings);
-  const eml = buildTestEml(html, { subject, generatedAt });
+  const emlDocument = buildEmlDocument(html, { subject, generatedAt });
+  const eml = emlDocument.eml;
   const readme = buildReadme({
     projectName: input.projectName,
     generatedAt,
     embeddedImageCount: replaced.count,
+    attachedImageCount: emlDocument.attachedImageCount,
     warnings,
   });
   const files: ExportPackFile[] = [
@@ -575,6 +830,7 @@ export function buildExportPack(input: BuildExportPackInput): ExportPack {
     eml,
     readme,
     embeddedImageCount: replaced.count,
+    attachedImageCount: emlDocument.attachedImageCount,
     warnings,
   };
 }

@@ -19,6 +19,7 @@ import {
   useCallback,
   useEffect,
   useId,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -28,6 +29,7 @@ import {
   type PointerEvent as ReactPointerEvent,
   type RefObject,
 } from 'react';
+import { createPortal } from 'react-dom';
 import type { Asset } from '../storage/types';
 import { ProjectRepository } from '../storage/projectRepository';
 import { useProjectStore } from '../store/useProjectStore';
@@ -46,6 +48,7 @@ import {
   type Rect,
   type SaturationValue,
 } from '../utils/color';
+import { classifyImageSrc } from '../utils/urlPolicy';
 import { Icon } from './ui';
 import '../styles/color-picker.css';
 
@@ -62,8 +65,11 @@ const DEFAULT_HEX = '#000000';
 const WHITE_HEX = '#ffffff';
 const BLACK_RGBA = 'rgba(0, 0, 0, 0)';
 const BLACK_SOLID_RGBA = 'rgba(0, 0, 0, 1)';
-const SPECTRUM_WIDTH = 272;
-const SPECTRUM_HEIGHT = 160;
+const SPECTRUM_WIDTH = 340;
+const SPECTRUM_HEIGHT = 200;
+const POPOVER_WIDTH = 384;
+const POPOVER_GUTTER = 8;
+const POPOVER_GAP = 8;
 const HUE_MAX = 359;
 const HUE_WRAP = 360;
 const HUE_SEGMENTS = 6;
@@ -88,6 +94,34 @@ type EyeDropperConstructor = new () => EyeDropperLike;
 
 interface EyeDropperWindow {
   EyeDropper?: EyeDropperConstructor;
+}
+
+interface PopoverPosition {
+  top: number;
+  left: number;
+}
+
+/** Icona contagocce coerente con lo stile delle icone UI (tratto 1.5). */
+function EyedropperGlyph(): JSX.Element {
+  return (
+    <svg
+      aria-hidden="true"
+      focusable="false"
+      width={16}
+      height={16}
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={1.5}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      className="lookout-color-picker-action-icon"
+    >
+      <path d="m2 22 1-1h3l9-9" />
+      <path d="M3 21v-3l9-9" />
+      <path d="m15 6 3.4-3.4a2.1 2.1 0 1 1 3 3L18 9l.4.4a2.1 2.1 0 1 1-3 3l-3.8-3.8a2.1 2.1 0 1 1 3-3l.4.4Z" />
+    </svg>
+  );
 }
 
 function getEyeDropperConstructor(): EyeDropperConstructor | null {
@@ -117,6 +151,40 @@ function revokeObjectUrl(url: string): void {
 
 function isRasterAsset(asset: Asset): boolean {
   return asset.type !== 'svg';
+}
+
+// eslint-disable-next-line no-control-regex
+const URL_CONTROL_CHARS = /[\u0000-\u001F\u007F-\u009F]/g;
+
+/**
+ * Normalizza e filtra una sorgente immagine per il campionamento.
+ * Ammette solo http/https, relativi non protocol-relative e blob già
+ * risolti dagli asset della libreria; scarta data:, javascript:, schemi
+ * sconosciuti e blob non risolti.
+ */
+function resolveSafeImageSrc(
+  value: unknown,
+  allowedBlobUrls: ReadonlySet<string>,
+): string | null {
+  if (typeof value !== 'string') {
+    return null;
+  }
+  const normalized = value.replace(URL_CONTROL_CHARS, '').trim();
+  if (!normalized) {
+    return null;
+  }
+  const kind = classifyImageSrc(normalized);
+  if (kind === 'https' || kind === 'http') {
+    return normalized;
+  }
+  if (kind === 'relative') {
+    // Rifiuta //host, \\host e /\host (protocol-relative travestiti).
+    return normalized.replace(/\\/g, '/').startsWith('//') ? null : normalized;
+  }
+  if (kind === 'blob') {
+    return allowedBlobUrls.has(normalized) ? normalized : null;
+  }
+  return null;
 }
 
 function buildHueGradient(): string {
@@ -694,6 +762,7 @@ function ImageColorSection({ disabled, onPick }: ImageColorSectionProps) {
   }, []);
 
   const documentImages = useMemo<ImageChoice[]>(() => {
+    const allowedBlobUrls = new Set(assetImages.map(img => img.url));
     const urlByAssetId = new Map(assetImages.map(img => [img.id, img.url]));
     const seen = new Set<string>();
     const choices: ImageChoice[] = [];
@@ -701,7 +770,15 @@ function ImageColorSection({ disabled, onPick }: ImageColorSectionProps) {
       const fromAsset = element.assetId
         ? urlByAssetId.get(element.assetId)
         : null;
-      const url = element.src || element.imageSrc || fromAsset || null;
+      const candidates = [element.src, element.imageSrc, fromAsset];
+      let url: string | null = null;
+      for (const candidate of candidates) {
+        const safe = resolveSafeImageSrc(candidate, allowedBlobUrls);
+        if (safe) {
+          url = safe;
+          break;
+        }
+      }
       if (!url || seen.has(url)) {
         continue;
       }
@@ -863,6 +940,7 @@ function TriggerButton({
 /* ColorPicker                                                         */
 /* ------------------------------------------------------------------ */
 
+// eslint-disable-next-line complexity
 export function ColorPicker(props: ColorPickerProps): JSX.Element {
   const {
     id,
@@ -876,6 +954,7 @@ export function ColorPicker(props: ColorPickerProps): JSX.Element {
   const triggerId = id ?? generatedId;
   const hexInputId = `${triggerId}-hex`;
   const popoverId = `${triggerId}-popover`;
+  const eyeDropperHintId = `${triggerId}-eyedropper-hint`;
   const displayLabel = label ?? 'Colore';
 
   const normalizedValue = normalizeHex(value);
@@ -885,9 +964,14 @@ export function ColorPicker(props: ColorPickerProps): JSX.Element {
   );
   const [hexDraft, setHexDraft] = useState(initialHex);
   const [open, setOpen] = useState(false);
+  const [popoverPosition, setPopoverPosition] = useState<PopoverPosition>({
+    top: POPOVER_GUTTER,
+    left: POPOVER_GUTTER,
+  });
 
   const rootRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
+  const popoverRef = useRef<HTMLDivElement>(null);
   const spectrumRef = useRef<HTMLDivElement>(null);
   const lastEmittedRef = useRef<string | null>(null);
 
@@ -921,6 +1005,76 @@ export function ColorPicker(props: ColorPickerProps): JSX.Element {
     }
   }, []);
 
+  /* Posiziona il popover (in portal su body) rispetto al trigger:
+   * sotto se c'è spazio, altrimenti sopra, sempre clampato nel viewport. */
+  const updatePopoverPosition = useCallback((): void => {
+    if (typeof window === 'undefined') {
+      return;
+    }
+    const trigger = triggerRef.current;
+    if (!trigger) {
+      return;
+    }
+    const viewportWidth = window.innerWidth || 1024;
+    const viewportHeight = window.innerHeight || 768;
+    const triggerRect = trigger.getBoundingClientRect();
+    const popoverHeight = Math.min(
+      popoverRef.current?.getBoundingClientRect().height ?? 0,
+      Math.max(0, viewportHeight - POPOVER_GUTTER * 2),
+    );
+    const width = Math.min(
+      POPOVER_WIDTH,
+      Math.max(0, viewportWidth - POPOVER_GUTTER * 2),
+    );
+    const spaceBelow =
+      viewportHeight - triggerRect.bottom - POPOVER_GAP - POPOVER_GUTTER;
+    const spaceAbove = triggerRect.top - POPOVER_GAP - POPOVER_GUTTER;
+    const placeAbove =
+      popoverHeight > 0 &&
+      spaceBelow < popoverHeight &&
+      spaceAbove > spaceBelow;
+    const preferredTop = placeAbove
+      ? triggerRect.top - POPOVER_GAP - popoverHeight
+      : triggerRect.bottom + POPOVER_GAP;
+    const maxTop = Math.max(
+      POPOVER_GUTTER,
+      viewportHeight - POPOVER_GUTTER - popoverHeight,
+    );
+    const top = clampNumber(preferredTop, POPOVER_GUTTER, maxTop);
+    const maxLeft = Math.max(
+      POPOVER_GUTTER,
+      viewportWidth - POPOVER_GUTTER - width,
+    );
+    const left = clampNumber(triggerRect.left, POPOVER_GUTTER, maxLeft);
+    setPopoverPosition(previous => {
+      if (previous.top === top && previous.left === left) {
+        return previous;
+      }
+      return { top, left };
+    });
+  }, []);
+
+  useLayoutEffect(() => {
+    if (!open) {
+      return;
+    }
+    updatePopoverPosition();
+    const handleReposition = (): void => updatePopoverPosition();
+    window.addEventListener('resize', handleReposition);
+    window.addEventListener('scroll', handleReposition, true);
+    const popover = popoverRef.current;
+    let observer: ResizeObserver | null = null;
+    if (popover && typeof ResizeObserver !== 'undefined') {
+      observer = new ResizeObserver(handleReposition);
+      observer.observe(popover);
+    }
+    return () => {
+      window.removeEventListener('resize', handleReposition);
+      window.removeEventListener('scroll', handleReposition, true);
+      observer?.disconnect();
+    };
+  }, [open, updatePopoverPosition]);
+
   useEffect(() => {
     if (!open) {
       return;
@@ -932,12 +1086,12 @@ export function ColorPicker(props: ColorPickerProps): JSX.Element {
       }
     };
     const handlePointerDown = (event: MouseEvent): void => {
-      const root = rootRef.current;
-      if (
-        root &&
-        event.target instanceof Node &&
-        !root.contains(event.target)
-      ) {
+      if (!(event.target instanceof Node)) {
+        return;
+      }
+      const insideTrigger = rootRef.current?.contains(event.target) ?? false;
+      const insidePopover = popoverRef.current?.contains(event.target) ?? false;
+      if (!insideTrigger && !insidePopover) {
         setOpen(false);
       }
     };
@@ -1038,68 +1192,97 @@ export function ColorPicker(props: ColorPickerProps): JSX.Element {
         onToggle={handleToggle}
       />
 
-      {open && (
-        <div
-          id={popoverId}
-          role="dialog"
-          aria-label={`${displayLabel}: selettore colore`}
-          className="lookout-color-picker-popover"
-        >
-          <div className="lookout-color-picker-header">
-            <span className="lookout-color-picker-title">Colore</span>
-            <button
-              type="button"
-              title="Chiudi selettore colore"
-              aria-label="Chiudi selettore colore"
-              onClick={() => closePopover(true)}
-              className="lookout-color-picker-close"
-            >
-              <Icon name="close" size={16} />
-            </button>
-          </div>
+      {open &&
+        typeof document !== 'undefined' &&
+        createPortal(
+          <div
+            ref={popoverRef}
+            id={popoverId}
+            role="dialog"
+            aria-label={`${displayLabel}: selettore colore`}
+            style={{ top: popoverPosition.top, left: popoverPosition.left }}
+            className="lookout-color-picker-popover"
+          >
+            <div className="lookout-color-picker-header">
+              <span className="lookout-color-picker-title">Colore</span>
+              <button
+                type="button"
+                title="Chiudi selettore colore"
+                aria-label="Chiudi selettore colore"
+                onClick={() => closePopover(true)}
+                className="lookout-color-picker-close"
+              >
+                <Icon name="close" size={16} />
+              </button>
+            </div>
 
-          <SpectrumPicker
-            hsv={hsv}
-            disabled={disabled}
-            containerRef={spectrumRef}
-            onChange={handleHsvChange}
-          />
-          <HueSlider
-            hue={hsv.h}
-            disabled={disabled}
-            onChange={hue => handleHsvChange({ ...hsv, h: hue })}
-          />
-          <HexField
-            id={hexInputId}
-            draft={hexDraft}
-            currentHex={localHex}
-            disabled={disabled}
-            onChange={handleHexDraftChange}
-            onBlur={handleHexBlur}
-          />
-
-          {eyeDropperAvailable && (
-            <button
-              type="button"
+            <SpectrumPicker
+              hsv={hsv}
               disabled={disabled}
-              title="Contagocce"
-              aria-label="Contagocce: scegli un colore ovunque"
-              onClick={handleEyeDropper}
-              className="lookout-color-picker-action"
-            >
-              Contagocce
-            </button>
-          )}
+              containerRef={spectrumRef}
+              onChange={handleHsvChange}
+            />
+            <HueSlider
+              hue={hsv.h}
+              disabled={disabled}
+              onChange={hue => handleHsvChange({ ...hsv, h: hue })}
+            />
+            <HexField
+              id={hexInputId}
+              draft={hexDraft}
+              currentHex={localHex}
+              disabled={disabled}
+              onChange={handleHexDraftChange}
+              onBlur={handleHexBlur}
+            />
 
-          <DocumentPalette
-            palette={palette}
-            currentHex={localHex}
-            disabled={disabled}
-            onPick={handlePickAndClose}
-          />
-          <ImageColorSection disabled={disabled} onPick={handlePickAndClose} />
-        </div>
-      )}
+            <div className="lookout-color-picker-eyedropper">
+              <button
+                type="button"
+                disabled={disabled || !eyeDropperAvailable}
+                title={
+                  eyeDropperAvailable
+                    ? 'Contagocce: scegli un colore ovunque'
+                    : 'Contagocce non disponibile in questo browser'
+                }
+                aria-label={
+                  eyeDropperAvailable
+                    ? 'Contagocce: scegli un colore ovunque'
+                    : 'Contagocce non disponibile in questo browser'
+                }
+                {...(eyeDropperAvailable
+                  ? {}
+                  : { 'aria-describedby': eyeDropperHintId })}
+                onClick={handleEyeDropper}
+                className="lookout-color-picker-action"
+              >
+                <EyedropperGlyph />
+                <span>Contagocce</span>
+              </button>
+              {!eyeDropperAvailable && (
+                <p
+                  id={eyeDropperHintId}
+                  className="lookout-color-picker-eyedropper-note"
+                >
+                  Contagocce non disponibile in questo browser. Scegli il colore
+                  da HEX, palette o immagine.
+                </p>
+              )}
+            </div>
+
+            <DocumentPalette
+              palette={palette}
+              currentHex={localHex}
+              disabled={disabled}
+              onPick={handlePickAndClose}
+            />
+            <ImageColorSection
+              disabled={disabled}
+              onPick={handlePickAndClose}
+            />
+          </div>,
+          document.body,
+        )}
     </div>
   );
 }

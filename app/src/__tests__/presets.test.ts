@@ -8,6 +8,7 @@ import {
   createButtonPreset,
   applyPresetToElement,
   OUTLOOK_BLOCK_PRESETS,
+  OUTLOOK_BOX_PRESETS,
 } from '../presets/presets';
 import type { CanvasElement } from '../store/types';
 
@@ -221,8 +222,95 @@ describe('OUTLOOK_BLOCK_PRESETS', () => {
       expect(preset.width).toBeGreaterThan(0);
       expect(preset.height).toBeGreaterThan(0);
       expect(preset.rootDefaults.cornerRadius).toBe(0);
+      expect(preset.rootDefaults.strokeWidth).toBe(0);
       expect(preset.children.length).toBeGreaterThan(0);
     }
+  });
+
+  it('i container dei blocchi hanno bordo 0, mentre il divider resta visibile (1)', () => {
+    for (const preset of OUTLOOK_BLOCK_PRESETS) {
+      const visit = (
+        children: readonly (typeof preset.children)[number][],
+      ): void => {
+        for (const child of children) {
+          if (child.type === 'DIVIDER') {
+            expect(child.defaults.strokeWidth).toBe(1);
+          } else if (child.type === 'CONTAINER') {
+            expect(child.defaults.strokeWidth).toBe(0);
+          } else if (typeof child.defaults.strokeWidth !== 'undefined') {
+            expect(child.defaults.strokeWidth).toBe(0);
+          }
+          if (child.children) {
+            visit(child.children);
+          }
+        }
+      };
+      visit(preset.children);
+    }
+  });
+});
+
+describe('OUTLOOK_BOX_PRESETS', () => {
+  it('definisce 7 box modificabili con figlio testuale posizionato con padding', () => {
+    expect(OUTLOOK_BOX_PRESETS).toHaveLength(7);
+    expect(OUTLOOK_BOX_PRESETS.map(preset => preset.kind)).toEqual([
+      'card',
+      'sharp',
+      'bordered',
+      'dashed',
+      'pill',
+      'banner',
+      'accent',
+    ]);
+    for (const preset of OUTLOOK_BOX_PRESETS) {
+      expect(preset.toolboxItemId).toMatch(/^box-/);
+      expect(preset.width).toBeGreaterThan(0);
+      expect(preset.height).toBeGreaterThan(0);
+      expect(preset.rootDefaults.type).toBeUndefined();
+      expect(preset.rootDefaults.shapeType).toBeDefined();
+      expect(preset.rootDefaults.fill).toBeDefined();
+      expect(preset.rootDefaults.stroke).toBeDefined();
+      expect(preset.rootDefaults.cornerRadius).toBeGreaterThanOrEqual(0);
+      expect(preset.children.length).toBeGreaterThan(0);
+      const child = preset.children[0]!;
+      expect(child.type).toBe('TEXT');
+      expect(child.offsetX).toBeGreaterThan(0);
+      expect(child.offsetY).toBeGreaterThan(0);
+      expect(child.offsetX + child.width).toBeLessThanOrEqual(preset.width);
+      expect(child.offsetY + child.height).toBeLessThanOrEqual(preset.height);
+      expect(child.defaults.fill).toBe('transparent');
+      expect(child.defaults.strokeWidth).toBe(0);
+      expect(child.defaults.text).toBeTruthy();
+    }
+  });
+
+  it('usa bordo 1 solo per i tipi con bordo/tratteggiato e 0 per gli altri box', () => {
+    for (const preset of OUTLOOK_BOX_PRESETS) {
+      const expected =
+        preset.kind === 'bordered' || preset.kind === 'dashed' ? 1 : 0;
+      expect(preset.rootDefaults.strokeWidth, preset.kind).toBe(expected);
+      expect(preset.rootDefaults.borderStyle, preset.kind).toBeDefined();
+    }
+    expect(
+      OUTLOOK_BOX_PRESETS.find(preset => preset.kind === 'bordered')
+        ?.rootDefaults.borderStyle,
+    ).toBe('solid');
+    expect(
+      OUTLOOK_BOX_PRESETS.find(preset => preset.kind === 'dashed')?.rootDefaults
+        .borderStyle,
+    ).toBe('dashed');
+  });
+
+  it('espone un banner scuro con testo bianco centrato', () => {
+    const banner = OUTLOOK_BOX_PRESETS.find(preset => preset.kind === 'banner');
+    expect(banner).toBeDefined();
+    expect(banner?.rootDefaults.fill).toBe('#1e293b');
+    expect(banner?.rootDefaults.stroke).toBe('#1e293b');
+    const text = banner?.children[0];
+    expect(text?.type).toBe('TEXT');
+    expect(text?.defaults.color).toBe('#ffffff');
+    expect(text?.defaults.textAlign).toBe('center');
+    expect(text?.defaults.fontWeight).toBe('bold');
   });
 });
 

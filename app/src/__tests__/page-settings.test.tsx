@@ -366,8 +366,9 @@ describe('PageSettingsPanel sfondo pagina (W4)', () => {
 
     clickElement(trigger);
     await flushAsync();
+    // Il popover ColorPicker è in portal su document.body.
     const hexInput = requireElement<HTMLInputElement>(
-      container,
+      document.body,
       'input[placeholder="#rrggbb"]',
     );
     setInputValue(hexInput, '#123456');
@@ -562,7 +563,7 @@ describe('PropertiesPanel controlli grafici (W4)', () => {
     );
     await flushAsync();
     const hexInput = requireElement<HTMLInputElement>(
-      container,
+      document.body,
       'input[placeholder="#rrggbb"]',
     );
     setInputValue(hexInput, '#00ff00');
@@ -603,7 +604,7 @@ describe('PropertiesPanel controlli grafici (W4)', () => {
     ).toBe('Testo');
     expect(
       container.querySelector('label[for="element-content-href"]')?.textContent,
-    ).toBe('Link');
+    ).toBe('Link CTA (URL)');
     expectNoTechnicalLabels(container);
 
     unmount();

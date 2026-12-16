@@ -314,6 +314,9 @@ export type PresetElementType = 'TEXT' | 'SHAPE' | 'BUTTON';
 
 export type OutlookBlockKind = 'header' | 'hero' | 'two-columns' | 'footer';
 
+export type OutlookBoxKind =
+  'card' | 'sharp' | 'bordered' | 'dashed' | 'pill' | 'banner' | 'accent';
+
 export interface OutlookBlockChildPreset {
   /** Suffisso stabile: l'id generato è `${rootId}-${key}`. */
   key: string;
@@ -329,6 +332,16 @@ export interface OutlookBlockChildPreset {
 
 export interface OutlookBlockPreset {
   kind: OutlookBlockKind;
+  toolboxItemId: string;
+  name: string;
+  width: number;
+  height: number;
+  rootDefaults: Partial<CanvasElement>;
+  children: readonly OutlookBlockChildPreset[];
+}
+
+export interface OutlookBoxPreset {
+  kind: OutlookBoxKind;
   toolboxItemId: string;
   name: string;
   width: number;
@@ -353,7 +366,7 @@ export const OUTLOOK_BLOCK_PRESETS: readonly OutlookBlockPreset[] = [
       shapeType: 'block-header',
       fill: '#1e293b',
       stroke: '#1e293b',
-      strokeWidth: 1,
+      strokeWidth: 0,
       borderStyle: 'solid',
       cornerRadius: 0,
     },
@@ -410,7 +423,7 @@ export const OUTLOOK_BLOCK_PRESETS: readonly OutlookBlockPreset[] = [
       shapeType: 'block-hero',
       fill: '#eff6ff',
       stroke: '#bfdbfe',
-      strokeWidth: 1,
+      strokeWidth: 0,
       borderStyle: 'solid',
       cornerRadius: 0,
     },
@@ -491,7 +504,7 @@ export const OUTLOOK_BLOCK_PRESETS: readonly OutlookBlockPreset[] = [
       shapeType: 'block-two-columns',
       fill: '#ffffff',
       stroke: BLOCK_BORDER,
-      strokeWidth: 1,
+      strokeWidth: 0,
       borderStyle: 'solid',
       cornerRadius: 0,
     },
@@ -508,7 +521,7 @@ export const OUTLOOK_BLOCK_PRESETS: readonly OutlookBlockPreset[] = [
           shapeType: 'block-column',
           fill: '#f8fafc',
           stroke: BLOCK_BORDER,
-          strokeWidth: 1,
+          strokeWidth: 0,
           borderStyle: 'solid',
           cornerRadius: 0,
         },
@@ -567,7 +580,7 @@ export const OUTLOOK_BLOCK_PRESETS: readonly OutlookBlockPreset[] = [
           shapeType: 'block-column',
           fill: '#f8fafc',
           stroke: BLOCK_BORDER,
-          strokeWidth: 1,
+          strokeWidth: 0,
           borderStyle: 'solid',
           cornerRadius: 0,
         },
@@ -627,7 +640,7 @@ export const OUTLOOK_BLOCK_PRESETS: readonly OutlookBlockPreset[] = [
       shapeType: 'block-footer',
       fill: '#f1f5f9',
       stroke: BLOCK_BORDER,
-      strokeWidth: 1,
+      strokeWidth: 0,
       borderStyle: 'solid',
       cornerRadius: 0,
     },
@@ -686,6 +699,232 @@ export const OUTLOOK_BLOCK_PRESETS: readonly OutlookBlockPreset[] = [
           cornerRadius: 0,
         },
       },
+    ],
+  },
+];
+
+/* ------------------------------------------------------------------ */
+/* Box generati come PNG (card, banner, badge, barra accento)          */
+/* Tutti i box sono CONTAINER modificabili (fill, stroke, borderStyle, */
+/* strokeWidth, cornerRadius) con un figlio TEXT già posizionato con    */
+/* padding. Il PNG viene generato in export da utils/roundedBackground. */
+/* ------------------------------------------------------------------ */
+
+const BOX_INK = '#0f172a';
+const BOX_MUTED = '#475569';
+const BOX_DARK = '#1e293b';
+const BOX_BLUE = '#2563eb';
+const BOX_BLUE_DARK = '#1e3a8a';
+const BOX_BLUE_BG = '#eff6ff';
+const BOX_WHITE = '#ffffff';
+const BOX_SOFT = '#f8fafc';
+const BOX_BORDER = '#cbd5e1';
+
+function boxTextChild(
+  overrides: Partial<CanvasElement> & { label: string; text: string },
+  layout: { offsetX: number; offsetY: number; width: number; height: number },
+): OutlookBlockChildPreset {
+  return {
+    key: 'text',
+    type: 'TEXT',
+    offsetX: layout.offsetX,
+    offsetY: layout.offsetY,
+    width: layout.width,
+    height: layout.height,
+    defaults: {
+      fontSize: 16,
+      lineHeight: 1.4,
+      color: BOX_INK,
+      textAlign: 'left',
+      fill: 'transparent',
+      strokeWidth: 0,
+      borderStyle: 'none',
+      cornerRadius: 0,
+      ...overrides,
+    },
+  };
+}
+
+export const OUTLOOK_BOX_PRESETS: readonly OutlookBoxPreset[] = [
+  {
+    kind: 'card',
+    toolboxItemId: 'box-card',
+    name: 'Card arrotondata',
+    width: 520,
+    height: 100,
+    rootDefaults: {
+      label: 'Card arrotondata',
+      shapeType: 'box-card',
+      // Tinta neutra leggera: una card bianca con bordo 0 sparirebbe su pagina bianca.
+      fill: '#f1f5f9',
+      stroke: BOX_BORDER,
+      strokeWidth: 0,
+      borderStyle: 'solid',
+      cornerRadius: 12,
+    },
+    children: [
+      boxTextChild(
+        { label: 'Testo card', text: 'Titolo della card' },
+        { offsetX: 20, offsetY: 22, width: 480, height: 56 },
+      ),
+    ],
+  },
+  {
+    kind: 'sharp',
+    toolboxItemId: 'box-sharp',
+    name: 'Box netto',
+    width: 520,
+    height: 100,
+    rootDefaults: {
+      label: 'Box netto',
+      shapeType: 'box-sharp',
+      fill: BOX_SOFT,
+      stroke: BOX_BORDER,
+      strokeWidth: 0,
+      borderStyle: 'solid',
+      cornerRadius: 0,
+    },
+    children: [
+      boxTextChild(
+        { label: 'Testo box', text: 'Contenuto del box' },
+        { offsetX: 20, offsetY: 22, width: 480, height: 56 },
+      ),
+    ],
+  },
+  {
+    kind: 'bordered',
+    toolboxItemId: 'box-bordered',
+    name: 'Box con bordo',
+    width: 520,
+    height: 100,
+    rootDefaults: {
+      label: 'Box con bordo',
+      shapeType: 'box-bordered',
+      fill: BOX_WHITE,
+      stroke: BOX_BLUE,
+      // Il bordo è parte dichiarata del tipo: spessore 1 visibile da subito.
+      // Gli altri box e gli elementi generici restano a bordo 0 di default.
+      strokeWidth: 1,
+      borderStyle: 'solid',
+      cornerRadius: 8,
+    },
+    children: [
+      boxTextChild(
+        { label: 'Testo box bordo', text: 'Contenuto con bordo' },
+        { offsetX: 20, offsetY: 22, width: 480, height: 56 },
+      ),
+    ],
+  },
+  {
+    kind: 'dashed',
+    toolboxItemId: 'box-dashed',
+    name: 'Box tratteggiato',
+    width: 520,
+    height: 100,
+    rootDefaults: {
+      label: 'Box tratteggiato',
+      shapeType: 'box-dashed',
+      fill: BOX_WHITE,
+      stroke: BOX_MUTED,
+      // Il tratteggio è parte dichiarata del tipo: spessore 1 visibile da subito.
+      strokeWidth: 1,
+      borderStyle: 'dashed',
+      cornerRadius: 8,
+    },
+    children: [
+      boxTextChild(
+        {
+          label: 'Testo box tratteggiato',
+          text: 'Contenuto con bordo tratteggiato',
+        },
+        { offsetX: 20, offsetY: 22, width: 480, height: 56 },
+      ),
+    ],
+  },
+  {
+    kind: 'pill',
+    toolboxItemId: 'box-pill',
+    name: 'Pillola / Badge',
+    width: 220,
+    height: 48,
+    rootDefaults: {
+      label: 'Pillola',
+      shapeType: 'box-pill',
+      fill: BOX_BLUE,
+      stroke: BOX_BLUE,
+      strokeWidth: 0,
+      borderStyle: 'solid',
+      cornerRadius: 24,
+    },
+    children: [
+      boxTextChild(
+        {
+          label: 'Testo pillola',
+          text: 'Novità',
+          fontSize: 14,
+          fontWeight: 'bold',
+          color: BOX_WHITE,
+          textAlign: 'center',
+        },
+        { offsetX: 16, offsetY: 12, width: 188, height: 24 },
+      ),
+    ],
+  },
+  {
+    kind: 'banner',
+    toolboxItemId: 'box-banner',
+    name: 'Banner / Striscia',
+    width: 520,
+    height: 56,
+    rootDefaults: {
+      label: 'Banner',
+      shapeType: 'box-banner',
+      fill: BOX_DARK,
+      stroke: BOX_DARK,
+      strokeWidth: 0,
+      borderStyle: 'solid',
+      cornerRadius: 4,
+    },
+    children: [
+      boxTextChild(
+        {
+          label: 'Testo banner',
+          text: 'Banner informativo',
+          fontSize: 14,
+          fontWeight: 'bold',
+          color: BOX_WHITE,
+          textAlign: 'center',
+        },
+        { offsetX: 20, offsetY: 16, width: 480, height: 24 },
+      ),
+    ],
+  },
+  {
+    kind: 'accent',
+    toolboxItemId: 'box-accent',
+    name: 'Box con barra accento',
+    width: 520,
+    height: 96,
+    rootDefaults: {
+      label: 'Box con barra accento',
+      shapeType: 'box-accent-left',
+      fill: BOX_BLUE_BG,
+      // Il colore del contorno definisce anche la barra accento laterale.
+      stroke: BOX_BLUE,
+      strokeWidth: 0,
+      borderStyle: 'solid',
+      cornerRadius: 8,
+    },
+    children: [
+      boxTextChild(
+        {
+          label: 'Testo box accento',
+          text: 'Box con barra laterale',
+          color: BOX_BLUE_DARK,
+        },
+        // Padding sinistro maggiorato per lasciare spazio alla barra.
+        { offsetX: 28, offsetY: 22, width: 472, height: 52 },
+      ),
     ],
   },
 ];

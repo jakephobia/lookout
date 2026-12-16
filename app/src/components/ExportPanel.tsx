@@ -29,7 +29,7 @@ import {
 import { applyVmlFallback } from '../compiler/vmlFallback';
 import type { GlobalStatus, ValidationIssue } from '../compiler/types';
 import { ProjectRepository } from '../storage/projectRepository';
-import { buildRoundedBackgrounds } from '../utils/roundedBackground';
+import { buildRoundedBackgroundsWithContent } from '../utils/roundedBackground';
 import type { Project } from '../storage/types';
 import type { CanvasElement, PageSettings } from '../store/types';
 import {
@@ -79,8 +79,12 @@ function compileProject(
   assetBytesById: Readonly<Record<string, number>> = {},
 ): CompiledOutput {
   const project = buildProject(elements, page);
-  const roundedBackgrounds = buildRoundedBackgrounds(elements);
-  const layoutTree = buildLayoutTree(project, { roundedBackgrounds });
+  const { backgrounds: roundedBackgrounds, compositeIds } =
+    buildRoundedBackgroundsWithContent(elements);
+  const layoutTree = buildLayoutTree(project, {
+    roundedBackgrounds,
+    compositeBackgroundIds: compositeIds,
+  });
   const emailLayout = buildEmailLayoutTree(layoutTree);
   const html = applyVmlFallback(buildHtml(emailLayout, page));
   const issues = [

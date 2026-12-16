@@ -512,4 +512,3 @@ describe('getGlobalStatus - combinazioni SAFE / PARTIAL / UNSAFE', () => {
     expect(getGlobalStatus(issues)).toBe('UNSAFE');
   });
 });
-

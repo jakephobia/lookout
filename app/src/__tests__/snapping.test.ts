@@ -5,9 +5,12 @@ import {
   getColumnLines,
   getColumnWidth,
   getRowLines,
+  getSnapGuideTargets,
+  snapElementToGuides,
   snapElementX,
   snapElementY,
   snapResizeBox,
+  snapResizeBoxToGuides,
 } from '../utils/snapping';
 
 describe('griglia Outlook a 12 colonne', () => {
@@ -431,6 +434,290 @@ describe('snapResizeBox', () => {
       pageHeight: 900,
       preserveAspectRatio: true,
       fixedEdges: { left: true, top: true, right: false, bottom: false },
+    });
+    expect(result.width / result.height).toBeCloseTo(2, 5);
+    expect(result).toMatchObject({ x: 50, y: 100, width: 150, height: 75 });
+    expect(result.guideX).not.toBeNull();
+    expect(result.guideY).toBeNull();
+    expect(result.snapped).toBe(true);
+  });
+});
+
+describe('getSnapGuideTargets', () => {
+  const elements = [
+    { id: 'parent', x: 0, y: 0, width: 200, height: 100 },
+    { id: 'child', x: 10, y: 10, width: 100, height: 50, parentId: 'parent' },
+    {
+      id: 'grandchild',
+      x: 20,
+      y: 20,
+      width: 40,
+      height: 20,
+      parentId: 'child',
+    },
+    { id: 'other', x: 300, y: 200, width: 100, height: 80 },
+    { id: 'hidden', x: 400, y: 400, width: 100, height: 100, visible: false },
+    {
+      id: 'hidden-child',
+      x: 0,
+      y: 0,
+      width: 10,
+      height: 10,
+      parentId: 'hidden',
+    },
+  ];
+
+  it('esclude l’elemento trascinato e i suoi discendenti', () => {
+    expect(getSnapGuideTargets(elements, 'parent').map(t => t.id)).toEqual([
+      'other',
+    ]);
+  });
+
+  it('per un figlio trascinato mantiene il genitore e i fratelli visibili', () => {
+    expect(getSnapGuideTargets(elements, 'child').map(t => t.id)).toEqual([
+      'parent',
+      'other',
+    ]);
+  });
+
+  it('usa dimensioni effettive scalate e ignora elementi nascosti', () => {
+    expect(
+      getSnapGuideTargets([
+        {
+          id: 'scaled',
+          x: 100,
+          y: 50,
+          width: 100,
+          height: 40,
+          scaleX: 2,
+          scaleY: 0.5,
+        },
+        {
+          id: 'hidden',
+          x: 300,
+          y: 300,
+          width: 100,
+          height: 100,
+          visible: false,
+        },
+      ]),
+    ).toEqual([{ id: 'scaled', x: 100, y: 50, width: 200, height: 20 }]);
+  });
+});
+
+describe('snapElementToGuides', () => {
+  const target = { id: 'a', x: 100, y: 100, width: 100, height: 100 };
+
+  it('aggancia il bordo sinistro a un altro elemento', () => {
+    const result = snapElementToGuides({
+      x: 103,
+      y: 300,
+      width: 50,
+      height: 50,
+      pageWidth: 600,
+      pageHeight: 900,
+      targets: [target],
+    });
+    expect(result.x).toBe(100);
+    expect(result.guideXs).toContain(100);
+    expect(result.snapped).toBe(true);
+  });
+
+  it('aggancia il bordo destro a un altro elemento', () => {
+    const result = snapElementToGuides({
+      x: 148,
+      y: 300,
+      width: 50,
+      height: 50,
+      pageWidth: 600,
+      pageHeight: 900,
+      targets: [target],
+    });
+    expect(result.x).toBe(150);
+    expect(result.guideXs).toContain(200);
+    expect(result.snapped).toBe(true);
+  });
+
+  it('aggancia il centro di un elemento al centro di un altro elemento', () => {
+    // Target: centro X = 150. Box largo 60: centro 153 → x 120.
+    const result = snapElementToGuides({
+      x: 123,
+      y: 300,
+      width: 60,
+      height: 50,
+      pageWidth: 600,
+      pageHeight: 900,
+      targets: [target],
+    });
+    expect(result.x).toBe(120);
+    expect(result.guideXs).toContain(150);
+    expect(result.snapped).toBe(true);
+  });
+
+  it('include il centro pagina tra le guide', () => {
+    const result = snapElementToGuides({
+      x: 258,
+      y: 400,
+      width: 80,
+      height: 40,
+      pageWidth: 600,
+      pageHeight: 900,
+    });
+    // Centro del box 298 → centro pagina 300.
+    expect(result.x).toBe(260);
+    expect(result.guideXs).toContain(300);
+  });
+
+  it('include i bordi pagina tra le guide', () => {
+    const result = snapElementToGuides({
+      x: 3,
+      y: 400,
+      width: 100,
+      height: 40,
+      pageWidth: 600,
+      pageHeight: 900,
+    });
+    expect(result.x).toBe(0);
+    expect(result.guideXs).toContain(0);
+  });
+
+  it('dà priorità alle guide degli elementi rispetto alla griglia', () => {
+    // Target con bordo a 145 (fuori griglia). Il box a 148 è vicino sia a
+    // 145 (3 px) sia alla colonna 150 (2 px): vince la guida elemento.
+    const result = snapElementToGuides({
+      x: 148,
+      y: 400,
+      width: 50,
+      height: 40,
+      pageWidth: 600,
+      pageHeight: 900,
+      targets: [{ id: 'off-grid', x: 145, y: 600, width: 100, height: 100 }],
+    });
+    expect(result.x).toBe(145);
+    expect(result.guideXs).toContain(145);
+    expect(result.guideXs).not.toContain(150);
+  });
+
+  it('usa la griglia come fallback quando nessuna guida è vicina', () => {
+    const result = snapElementToGuides({
+      x: 48,
+      y: 213,
+      width: 100,
+      height: 100,
+      pageWidth: 600,
+      pageHeight: 900,
+    });
+    expect(result.x).toBe(50);
+    expect(result.guideXs).toEqual([50]);
+    expect(result.y).toBe(213);
+    expect(result.guideYs).toEqual([]);
+    expect(result.snapped).toBe(true);
+  });
+
+  it('rispetta la soglia personalizzata', () => {
+    const near = snapElementToGuides({
+      x: 106,
+      y: 700,
+      width: 50,
+      height: 40,
+      pageWidth: 600,
+      pageHeight: 900,
+      targets: [target],
+    });
+    expect(near.x).toBe(100);
+    const far = snapElementToGuides({
+      x: 107,
+      y: 700,
+      width: 50,
+      height: 40,
+      pageWidth: 600,
+      pageHeight: 900,
+      targets: [target],
+      threshold: 5,
+    });
+    expect(far.x).toBe(107);
+    expect(far.guideXs).toEqual([]);
+  });
+
+  it('restituisce più guide verticali e orizzontali allineate', () => {
+    const result = snapElementToGuides({
+      x: 98,
+      y: 98,
+      width: 200,
+      height: 100,
+      pageWidth: 600,
+      pageHeight: 900,
+      targets: [{ id: 'a', x: 100, y: 100, width: 200, height: 100 }],
+    });
+    expect(result.x).toBe(100);
+    expect(result.y).toBe(100);
+    expect(result.guideXs).toEqual([100, 200, 300]);
+    expect(result.guideYs).toEqual([100, 150, 200]);
+  });
+});
+
+describe('snapResizeBoxToGuides', () => {
+  it('aggancia il bordo destro mobile a un altro elemento', () => {
+    const result = snapResizeBoxToGuides({
+      x: 40,
+      y: 300,
+      width: 58,
+      height: 80,
+      pageWidth: 600,
+      pageHeight: 900,
+      fixedEdges: { left: true, right: false, top: true, bottom: true },
+      targets: [{ id: 'a', x: 100, y: 600, width: 100, height: 100 }],
+    });
+    expect(result.x).toBe(40);
+    expect(result.width).toBe(60);
+    expect(result.guideXs).toContain(100);
+    expect(result.guideX).toBe(100);
+    expect(result.snapped).toBe(true);
+  });
+
+  it('aggancia il centro del box al centro pagina durante il resize', () => {
+    const result = snapResizeBoxToGuides({
+      x: 100,
+      y: 300,
+      width: 397,
+      height: 100,
+      pageWidth: 600,
+      pageHeight: 900,
+      fixedEdges: { left: true, right: false, top: true, bottom: true },
+    });
+    // Bordo destro 497 → centro 298.5; snap al centro pagina 300 → width 400.
+    expect(result.x).toBe(100);
+    expect(result.width).toBe(400);
+    expect(result.guideXs).toContain(300);
+    expect(result.snapped).toBe(true);
+  });
+
+  it('restituisce più guide allineate durante il resize', () => {
+    const result = snapResizeBoxToGuides({
+      x: 100,
+      y: 300,
+      width: 98,
+      height: 80,
+      pageWidth: 600,
+      pageHeight: 900,
+      fixedEdges: { left: true, right: false, top: true, bottom: true },
+      targets: [{ id: 'a', x: 100, y: 600, width: 100, height: 100 }],
+    });
+    expect(result.width).toBe(100);
+    expect(result.guideXs).toEqual([100, 150, 200]);
+  });
+
+  it('mantiene preserveAspectRatio e la logica esistente con i target', () => {
+    const result = snapResizeBoxToGuides({
+      x: 50,
+      y: 100,
+      width: 153,
+      height: 76.5,
+      pageWidth: 600,
+      pageHeight: 900,
+      preserveAspectRatio: true,
+      fixedEdges: { left: true, top: true, right: false, bottom: false },
+      targets: [],
     });
     expect(result.width / result.height).toBeCloseTo(2, 5);
     expect(result).toMatchObject({ x: 50, y: 100, width: 150, height: 75 });

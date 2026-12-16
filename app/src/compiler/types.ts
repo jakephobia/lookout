@@ -1,4 +1,4 @@
-import type { CanvasElement } from '../store/types';
+import type { CanvasElement, TextRun } from '../store/types';
 
 /**
  * Metadati del blocco composito overlay: immagine di sfondo + elementi
@@ -52,6 +52,8 @@ export interface LayoutNode {
   hasChildren?: boolean;
   /** Testo dell'elemento (per TEXT, BUTTON, SHAPE) */
   text?: string;
+  /** Formattazione locale del testo (solo TEXT, se presente e coerente con `text`) */
+  richText?: TextRun[];
   /** Sotto-tipologia geometrica delle forme (per SHAPE) */
   shapeType?: string;
   /** Sorgente immagine (per IMAGE) */
@@ -60,8 +62,16 @@ export interface LayoutNode {
   alt?: string;
   /** URL di destinazione (per BUTTON) */
   href?: string;
+  /** Etichetta legacy dell'elemento (usata come fallback per l'alt) */
+  label?: string;
   /** PNG data URL con sfondo arrotondato generato in fase di export */
   roundedBackgroundSrc?: string;
+  /**
+   * True quando il PNG in `roundedBackgroundSrc` contiene già anche il testo
+   * del box (figli TEXT del container o testo proprio della SHAPE box): in
+   * export il nodo diventa una vera `<img>` senza testi HTML duplicati.
+   */
+  roundedBackgroundComposite?: boolean;
   /**
    * Presente solo sull'immagine capofila di un gruppo overlay: i figli
    * sovrapposti sono in `children` e il nodo occupa il rettangolo dell'immagine.

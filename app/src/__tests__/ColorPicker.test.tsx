@@ -148,8 +148,10 @@ function getTrigger(container: HTMLElement): HTMLButtonElement {
   return trigger;
 }
 
-function getDialog(container: HTMLElement): Element | null {
-  return container.querySelector('[role="dialog"]');
+/* Il popover è in portal su document.body: le query vanno sul documento,
+ * non sul container di mount (equivalente delle screen queries). */
+function getDialog(): Element | null {
+  return document.querySelector('[role="dialog"]');
 }
 
 describe('ColorPicker', () => {
@@ -203,26 +205,32 @@ describe('ColorPicker', () => {
     const trigger = getTrigger(container);
     expect(trigger.disabled).toBe(true);
     clickElement(trigger);
-    expect(getDialog(container)).toBeNull();
+    expect(getDialog()).toBeNull();
 
     unmount();
   });
 
-  it('apre il popover dialog con spettro, hue e campo HEX', async () => {
+  it('apre il popover dialog in portal con spettro, hue e campo HEX', async () => {
     const { container, unmount } = mountPicker();
 
     clickElement(getTrigger(container));
     await flushAsync();
 
-    const dialog = getDialog(container);
+    const dialog = getDialog();
     expect(dialog).not.toBeNull();
+    expect(container.contains(dialog)).toBe(false);
+    expect(dialog?.parentElement).toBe(document.body);
     expect(dialog?.getAttribute('aria-expanded')).toBeNull();
+    expect((dialog as HTMLElement | null)?.className).toContain(
+      'lookout-color-picker-popover',
+    );
+    expect((dialog as HTMLElement | null)?.style.top).not.toBe('');
     expect(getTrigger(container).getAttribute('aria-expanded')).toBe('true');
-    expect(container.querySelector('[aria-label="Tonalità"]')).not.toBeNull();
+    expect(document.querySelector('[aria-label="Tonalità"]')).not.toBeNull();
     expect(
-      container.querySelector('[aria-label="Saturazione e valore"]'),
+      document.querySelector('[aria-label="Saturazione e valore"]'),
     ).not.toBeNull();
-    const hexInput = container.querySelector<HTMLInputElement>(
+    const hexInput = document.querySelector<HTMLInputElement>(
       'input[placeholder="#rrggbb"]',
     );
     expect(hexInput).not.toBeNull();
@@ -236,31 +244,42 @@ describe('ColorPicker', () => {
 
     clickElement(getTrigger(container));
     await flushAsync();
-    expect(getDialog(container)).not.toBeNull();
+    expect(getDialog()).not.toBeNull();
 
     act(() => {
       document.dispatchEvent(
         new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }),
       );
     });
-    expect(getDialog(container)).toBeNull();
+    expect(getDialog()).toBeNull();
 
     unmount();
   });
 
-  it('chiude con click esterno', async () => {
+  it('chiude con click esterno ma resta aperto su click interno al popover', async () => {
     const { container, unmount } = mountPicker();
 
     clickElement(getTrigger(container));
     await flushAsync();
-    expect(getDialog(container)).not.toBeNull();
+    expect(getDialog()).not.toBeNull();
+
+    const dialog = getDialog();
+    if (!dialog) {
+      throw new Error('dialog non renderizzato');
+    }
+    act(() => {
+      dialog.dispatchEvent(
+        new MouseEvent('mousedown', { bubbles: true, cancelable: true }),
+      );
+    });
+    expect(getDialog()).not.toBeNull();
 
     act(() => {
       document.body.dispatchEvent(
         new MouseEvent('mousedown', { bubbles: true, cancelable: true }),
       );
     });
-    expect(getDialog(container)).toBeNull();
+    expect(getDialog()).toBeNull();
 
     unmount();
   });
@@ -270,7 +289,7 @@ describe('ColorPicker', () => {
 
     clickElement(getTrigger(container));
     await flushAsync();
-    const hexInput = container.querySelector<HTMLInputElement>(
+    const hexInput = document.querySelector<HTMLInputElement>(
       'input[placeholder="#rrggbb"]',
     );
     if (!hexInput) {
@@ -283,7 +302,9 @@ describe('ColorPicker', () => {
     setInputValue(hexInput, '#zzz');
     expect(emitted).toEqual(['#00ff00']);
     expect(hexInput.getAttribute('aria-invalid')).toBe('true');
-    expect(container.textContent).toContain('Usa il formato #rgb o #rrggbb');
+    expect(document.body.textContent).toContain(
+      'Usa il formato #rgb o #rrggbb',
+    );
 
     unmount();
   });
@@ -308,12 +329,12 @@ describe('ColorPicker', () => {
     clickElement(getTrigger(container));
     await flushAsync();
 
-    const background = container.querySelector(
+    const background = document.querySelector(
       '[aria-label="Usa colore #ABCDEF"]',
     );
-    const red = container.querySelector('[aria-label="Usa colore #FF0000"]');
-    const green = container.querySelector('[aria-label="Usa colore #00FF00"]');
-    const blue = container.querySelector('[aria-label="Usa colore #0000FF"]');
+    const red = document.querySelector('[aria-label="Usa colore #FF0000"]');
+    const green = document.querySelector('[aria-label="Usa colore #00FF00"]');
+    const blue = document.querySelector('[aria-label="Usa colore #0000FF"]');
     expect(background).not.toBeNull();
     expect(red).not.toBeNull();
     expect(green).not.toBeNull();
@@ -324,18 +345,27 @@ describe('ColorPicker', () => {
     }
     clickElement(blue);
     expect(emitted).toEqual(['#0000ff']);
-    expect(getDialog(container)).toBeNull();
+    expect(getDialog()).toBeNull();
 
     unmount();
   });
 
-  it('contagocce nativo: assente senza EyeDropper, emette se disponibile', async () => {
+  it('contagocce: affordance disabilitata senza EyeDropper, emette se disponibile', async () => {
     const mounted = mountPicker();
     clickElement(getTrigger(mounted.container));
     await flushAsync();
-    expect(
-      mounted.container.querySelector('[aria-label^="Contagocce"]'),
-    ).toBeNull();
+    const unavailableButton = document.querySelector<HTMLButtonElement>(
+      '[aria-label^="Contagocce"]',
+    );
+    expect(unavailableButton).not.toBeNull();
+    expect(unavailableButton?.disabled).toBe(true);
+    expect(unavailableButton?.textContent).toContain('Contagocce');
+    expect(unavailableButton?.getAttribute('aria-label')).toContain(
+      'non disponibile',
+    );
+    expect(document.body.textContent).toContain(
+      'Contagocce non disponibile in questo browser',
+    );
     mounted.unmount();
 
     class MockEyeDropper {
@@ -348,17 +378,20 @@ describe('ColorPicker', () => {
     const withDropper = mountPicker();
     clickElement(getTrigger(withDropper.container));
     await flushAsync();
-    const dropperButton = withDropper.container.querySelector(
+    const dropperButton = document.querySelector<HTMLButtonElement>(
       '[aria-label^="Contagocce"]',
     );
     expect(dropperButton).not.toBeNull();
     if (!dropperButton) {
       throw new Error('bottone contagocce non trovato');
     }
+    expect(dropperButton.disabled).toBe(false);
+    expect(dropperButton.textContent).toContain('Contagocce');
+    expect(dropperButton.querySelector('svg')).not.toBeNull();
     clickElement(dropperButton);
     await flushAsync();
     expect(withDropper.emitted).toEqual(['#123456']);
-    expect(getDialog(withDropper.container)).toBeNull();
+    expect(getDialog()).toBeNull();
 
     withDropper.unmount();
   });
@@ -368,8 +401,7 @@ describe('ColorPicker', () => {
       makeElement({
         id: 'img-1',
         type: 'IMAGE',
-        imageSrc:
-          'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8Xw8AAwMCAO+ip1sAAAAASUVORK5CYII=',
+        imageSrc: '/foto-documento.png',
         alt: 'Foto documento',
       }),
     ]);
@@ -378,8 +410,8 @@ describe('ColorPicker', () => {
     clickElement(getTrigger(container));
     await flushAsync();
 
-    expect(container.textContent).toContain('Da immagine');
-    const thumb = container.querySelector(
+    expect(document.body.textContent).toContain('Da immagine');
+    const thumb = document.querySelector(
       '[aria-label="Campionare colore da Foto documento (nel documento)"]',
     );
     expect(thumb).not.toBeNull();
@@ -388,7 +420,92 @@ describe('ColorPicker', () => {
       await flushAsync();
     }
     // Canvas 2D assente in jsdom: il popover resta aperto, nessun crash.
-    expect(getDialog(container)).not.toBeNull();
+    expect(getDialog()).not.toBeNull();
+
+    unmount();
+  });
+
+  it('esclude immagini del documento con URL non ammessi, data: o blob non risolti', async () => {
+    resetStore([
+      makeElement({
+        id: 'unsafe-js',
+        type: 'IMAGE',
+        // Costruito per evitare la regola lint no-script-url sul literal.
+        imageSrc: ['java', 'script:alert(1)'].join(''),
+        alt: 'JavaScript',
+      }),
+      makeElement({
+        id: 'unsafe-data-html',
+        type: 'IMAGE',
+        imageSrc: 'data:text/html,<script>alert(1)</script>',
+        alt: 'Data HTML',
+      }),
+      makeElement({
+        id: 'unsafe-data-img',
+        type: 'IMAGE',
+        src: 'data:image/png;base64,AAAA',
+        alt: 'Data immagine',
+      }),
+      makeElement({
+        id: 'unsafe-blob',
+        type: 'IMAGE',
+        imageSrc: 'blob:http://localhost/abc',
+        alt: 'Blob non risolto',
+      }),
+      makeElement({
+        id: 'unsafe-proto',
+        type: 'IMAGE',
+        imageSrc: '//evil.example/foto.png',
+        alt: 'Protocol relative',
+      }),
+      makeElement({
+        id: 'safe-relative',
+        type: 'IMAGE',
+        src: '/foto-locale.png',
+        alt: 'Locale sicura',
+      }),
+      makeElement({
+        id: 'safe-https',
+        type: 'IMAGE',
+        imageSrc: 'https://example.com/foto.png',
+        alt: 'Remota https',
+      }),
+    ]);
+    const { container, unmount } = mountPicker();
+
+    clickElement(getTrigger(container));
+    await flushAsync();
+
+    const thumbSources = Array.from(
+      document.querySelectorAll<HTMLImageElement>(
+        '.lookout-color-picker-thumb img',
+      ),
+    ).map(img => img.getAttribute('src'));
+    expect(thumbSources).toEqual([
+      '/foto-locale.png',
+      'https://example.com/foto.png',
+    ]);
+    expect(document.body.textContent).not.toContain('Data immagine');
+    expect(
+      document.querySelector(
+        '[aria-label="Campionare colore da JavaScript (nel documento)"]',
+      ),
+    ).toBeNull();
+    expect(
+      document.querySelector(
+        '[aria-label="Campionare colore da Data HTML (nel documento)"]',
+      ),
+    ).toBeNull();
+    expect(
+      document.querySelector(
+        '[aria-label="Campionare colore da Blob non risolto (nel documento)"]',
+      ),
+    ).toBeNull();
+    expect(
+      document.querySelector(
+        '[aria-label="Campionare colore da Protocol relative (nel documento)"]',
+      ),
+    ).toBeNull();
 
     unmount();
   });

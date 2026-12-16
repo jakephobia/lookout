@@ -1,6 +1,7 @@
 /* eslint-disable @typescript-eslint/no-use-before-define */
 import { inlineCssString } from '../utils/elementCss';
 import { escapeHtml, escapeMultilineHtml } from '../utils/htmlEscape';
+import { renderRichTextHtml } from '../utils/richText';
 import { sanitizeHref } from '../utils/urlPolicy';
 import {
   FORBIDDEN_CSS,
@@ -57,6 +58,40 @@ function isAllowedCssProperty(
     options.allowOverlayBackground === true &&
     OVERLAY_BACKGROUND_CSS_PROPERTIES.has(property)
   );
+}
+
+const IMAGE_ALT_MAX_LENGTH = 120;
+const IMAGE_ALT_WORD_BOUNDARY_RATIO = 0.6;
+const IMAGE_ALT_ELLIPSIS = '…';
+
+/**
+ * Normalizza e accorcia l'alt delle immagini generate (box/CTA).
+ * Outlook/Word tronca o corrompe i tag `<img>` con alt molto lunghi
+ * (es. paragrafi interi dentro un box composito): l'immagine risulta
+ * "collegata e non trovata". Un alt breve resta accessibile e sicuro.
+ */
+export function normalizeImageAlt(
+  value: string | undefined,
+  fallback = '',
+): string {
+  const normalized = (value ?? '')
+    .replace(/\s+/g, ' ')
+    .replace(/[\u2018\u2019]/g, "'")
+    .replace(/[\u201C\u201D]/g, '"')
+    .trim();
+  if (!normalized) {
+    return fallback;
+  }
+  if (normalized.length <= IMAGE_ALT_MAX_LENGTH) {
+    return normalized;
+  }
+  const cut = normalized.slice(0, IMAGE_ALT_MAX_LENGTH - 1);
+  const lastSpace = cut.lastIndexOf(' ');
+  const minBoundary = Math.floor(
+    IMAGE_ALT_MAX_LENGTH * IMAGE_ALT_WORD_BOUNDARY_RATIO,
+  );
+  const base = lastSpace >= minBoundary ? cut.slice(0, lastSpace) : cut;
+  return `${base.trimEnd()}${IMAGE_ALT_ELLIPSIS}`;
 }
 
 /**
@@ -467,6 +502,13 @@ function cssValue(
  * centrato verticalmente (Word ignora height/line-height). Il VML roundrect
  * con v-text-anchor:middle fa da bottone per MSO; l'`<a>` inline-block resta
  * il fallback per gli altri client.
+ *
+ * Quando è disponibile il PNG generato in export (`roundedBackgroundSrc`) il
+ * CTA è SEMPRE un'immagine cliccabile, per tutti i client (incluso Outlook
+ * classico e i contesti plainMso): niente VML condizionale né differenze di
+ * forma tra Outlook desktop, Outlook.com/new Outlook e webmail. Il VML/anchor
+ * CSS resta solo come fallback quando il PNG non è disponibile (es. ambiente
+ * senza canvas).
  */
 function renderButton(
   node: LayoutNode,
@@ -479,6 +521,20 @@ function renderButton(
   const text = escapeMultilineHtml(node.text || '');
   const width = buttonDimension(css, 'width', node.width);
   const height = buttonDimension(css, 'height', node.height);
+
+  // CTA come immagine PNG reale: il testo è disegnato nel PNG e l'anchor
+  // attorno all'img rende tutta l'immagine cliccabile. Vale per tutti i
+  // client, anche in plainMso (dentro v:textbox): nessun commento MSO/VML.
+  if (node.roundedBackgroundSrc) {
+    const altText = normalizeImageAlt(node.text || '');
+    const imgW = Math.max(1, Math.round(width));
+    const imgH = Math.max(1, Math.round(height));
+    const buttonImage = `<img src="${escapeHtml(
+      node.roundedBackgroundSrc,
+    )}" alt="${escapeHtml(altText)}" width="${imgW}" height="${imgH}" border="0" class="lk-button-img" style="display:block;width:${imgW}px;height:${imgH}px;border:0" />`;
+    return `<a href="${href}" style="display:inline-block;text-decoration:none;">${buttonImage}</a>`;
+  }
+
   const radius = buttonRadius(css);
   const border = buttonBorder(css);
   const fill = cssValue(css, 'background-color', DEFAULT_BUTTON_FILL);
@@ -538,20 +594,6 @@ function renderButton(
     )}">${text}</a>`;
   }
 
-  // Proposta 1: se abbiamo il PNG arrotondato generato per questo pulsante,
-  // usiamo un'immagine reale (Outlook.com rimuove border-radius sui td ma
-  // renderizza le immagini). Testo disegnato nel PNG, link sull'anchor.
-  if (node.roundedBackgroundSrc) {
-    const altText = (node.text || '').replace(/\s+/g, ' ').trim();
-    const imgW = Math.max(1, Math.round(width));
-    const imgH = Math.max(1, Math.round(height));
-    const buttonImage = `<img src="${escapeHtml(
-      node.roundedBackgroundSrc,
-    )}" alt="${escapeHtml(altText)}" width="${imgW}" height="${imgH}" border="0" class="lk-button-img" style="display:block;width:${width}px;height:${height}px;border:0" />`;
-    const imageLink = `<a href="${href}" style="display:inline-block;text-decoration:none;">${buttonImage}</a>`;
-    return `<!--[if mso]>${vml}<![endif]--><!--[if !mso]><!-->${imageLink}<!--<![endif]-->`;
-  }
-
   // Fallback Outlook.com/Nuovo Outlook: il box (sfondo, bordo, angoli,
   // dimensioni) vive sulla td annidata, cosÃ¬ sopravvive anche quando il
   // client rimuove display/width dall'anchor. L'anchor porta solo link,
@@ -593,19 +635,188 @@ function renderButton(
   return `<!--[if mso]>${vml}<![endif]--><!--[if !mso]><!-->${fallback}<!--<![endif]-->`;
 }
 
+// eslint-disable-next-line complexity
+function compositeBoxAlt(node: LayoutNode): string {
+  const parts: string[] = [];
+  if (node.children.length > 0) {
+    const sorted = [...node.children].sort((a, b) => a.zIndex - b.zIndex);
+    for (const child of sorted) {
+      if (child.type !== 'TEXT') {
+        continue;
+      }
+      const text = (child.text || '').replace(/\s+/g, ' ').trim();
+      if (text) {
+        parts.push(text);
+      }
+    }
+  }
+  if (parts.length === 0 && node.text) {
+    const text = node.text.replace(/\s+/g, ' ').trim();
+    if (text) {
+      parts.push(text);
+    }
+  }
+  if (parts.length === 0 && node.label) {
+    const label = node.label.replace(/\s+/g, ' ').trim();
+    if (label) {
+      parts.push(label);
+    }
+  }
+  if (parts.length === 0 && node.alt) {
+    const alt = node.alt.replace(/\s+/g, ' ').trim();
+    if (alt) {
+      parts.push(alt);
+    }
+  }
+  return normalizeImageAlt(parts.join(' ').trim(), 'Box');
+}
+
+/**
+ * Box con PNG composito (testo già disegnato nell'immagine): vera `<img>`
+ * per tutti i client, incluso Outlook classico, senza background-image CSS
+ * né VML condizionale. Se il nodo ha un href valido l'immagine è cliccabile.
+ */
+// eslint-disable-next-line complexity
+function renderCompositeBoxImage(
+  node: LayoutNode,
+  width: number,
+  height: number,
+): string {
+  const src = node.roundedBackgroundSrc;
+  if (!src) {
+    return '';
+  }
+  const fallbackWidth = Number.isFinite(node.width) && node.width > 0 ? node.width : 1;
+  const fallbackHeight =
+    Number.isFinite(node.height) && node.height > 0 ? node.height : 1;
+  const imgW = Math.max(
+    1,
+    Math.round(Number.isFinite(width) && width > 0 ? width : fallbackWidth),
+  );
+  const imgH = Math.max(
+    1,
+    Math.round(Number.isFinite(height) && height > 0 ? height : fallbackHeight),
+  );
+  const alt = escapeHtml(compositeBoxAlt(node));
+  const img = `<img src="${escapeHtml(
+    src,
+  )}" alt="${alt}" width="${imgW}" height="${imgH}" border="0" class="lk-box-img" style="display:block;width:${imgW}px;height:${imgH}px;border:0" />`;
+  const safeHref = node.href ? sanitizeHref(node.href) : null;
+  if (safeHref) {
+    return `<a href="${escapeHtml(
+      safeHref,
+    )}" style="display:inline-block;text-decoration:none;">${img}</a>`;
+  }
+  return img;
+}
+
 /**
  * Renderizza ricorsivamente un layout node (container o foglia) in HTML.
  */
+// eslint-disable-next-line complexity
 function renderNode(
   node: EmailTableNode,
   cellWidth: number,
   options: RenderOptions = {},
 ): string {
+  const layoutNode = node.node;
+  const isCompositeBackground =
+    layoutNode.roundedBackgroundComposite === true &&
+    typeof layoutNode.roundedBackgroundSrc === 'string' &&
+    layoutNode.roundedBackgroundSrc.length > 0;
+  if (
+    isCompositeBackground &&
+    (layoutNode.type === 'CONTAINER' || layoutNode.type === 'GROUP')
+  ) {
+    const attrs = tdAttributes(node, cellWidth);
+    const tableWidth = Math.max(1, roundedFinite(cellWidth, 1));
+    const height = Math.max(1, elementHeight(layoutNode));
+    const outerStyle = styleAttribute({
+      width: `${tableWidth}px`,
+      height: `${height}px`,
+    });
+    const imgWidth = layoutNode.overlay ? layoutNode.width : tableWidth;
+    const imgHeight = layoutNode.overlay ? layoutNode.height : height;
+    const content = renderCompositeBoxImage(
+      layoutNode,
+      imgWidth,
+      imgHeight,
+    );
+    return `<td class="lk-cell"${attrs}${outerStyle}>${content}</td>`;
+  }
+  const roundedContainer =
+    (layoutNode.type === 'CONTAINER' || layoutNode.type === 'GROUP') &&
+    !layoutNode.overlay &&
+    typeof layoutNode.roundedBackgroundSrc === 'string' &&
+    layoutNode.roundedBackgroundSrc.length > 0 &&
+    options.plainMso !== true;
+  if (roundedContainer) {
+    return renderRoundedContainerCell(node, cellWidth, options);
+  }
   const attrs = tdAttributes(node, cellWidth);
   const style = nodeStyle(node, cellWidth);
   const content = renderNodeContent(node.node, cellWidth, options);
 
   return `<td class="lk-cell"${attrs}${style}>${content}</td>`;
+}
+
+/**
+ * Container/GROUP con sfondo PNG: il box (fill/bordo/angoli/accento) vive in
+ * un'immagine reale nel ramo non-MSO, mentre i figli restano HTML sopra e
+ * modificabili. Per Outlook classico resta il VML condizionale con lo stesso
+ * box e le righe interne in modalità plainMso.
+ */
+function renderRoundedContainerCell(
+  node: EmailTableNode,
+  cellWidth: number,
+  options: RenderOptions,
+): string {
+  const layoutNode = node.node;
+  const src = layoutNode.roundedBackgroundSrc;
+  if (!src) {
+    const attrs = tdAttributes(node, cellWidth);
+    const style = nodeStyle(node, cellWidth);
+    return `<td class="lk-cell"${attrs}${style}>${renderNodeContent(
+      layoutNode,
+      cellWidth,
+      options,
+    )}</td>`;
+  }
+  const attrs = tdAttributes(node, cellWidth);
+  const tableWidth = Math.max(1, roundedFinite(cellWidth, 1));
+  const height = Math.max(1, elementHeight(layoutNode));
+  const outerStyle = styleAttribute({
+    width: `${tableWidth}px`,
+    height: `${height}px`,
+  });
+  const innerHtml = renderContainerTable(layoutNode, tableWidth, options);
+  const msoInnerHtml = neutralizeCommentEnd(
+    renderContainerTable(layoutNode, tableWidth, {
+      ...options,
+      plainMso: true,
+    }),
+  );
+  const msoCss = sanitizeCssForOutlook(layoutNode.css, {
+    dropDisplay: true,
+    allowOverlayBackground: true,
+  });
+  const vml = buildOverlayShapeVml({
+    width: tableWidth,
+    height,
+    css: msoCss,
+    innerHtml: msoInnerHtml,
+  });
+  const boxStyle: Record<string, string> = {
+    width: `${tableWidth}px`,
+    height: `${height}px`,
+    'background-image': cssUrlValue(src),
+    'background-size': '100% 100%',
+    'background-repeat': 'no-repeat',
+  };
+  const htmlBlock = `<table role="presentation" cellspacing="0" cellpadding="0" border="0" width="${tableWidth}" class="lk-box-table"><tr><td width="${tableWidth}" height="${height}" valign="top"${overlayStyleAttribute(
+    boxStyle,
+  )}>${innerHtml}</td></tr></table>`;
+  return `<td class="lk-cell"${attrs}${outerStyle}><!--[if mso]>${vml}<![endif]--><!--[if !mso]><!-->${htmlBlock}<!--<![endif]--></td>`;
 }
 
 /**
@@ -617,6 +828,13 @@ function renderNodeContent(
   options: RenderOptions = {},
 ): string {
   if (node.overlay) {
+    if (
+      node.roundedBackgroundComposite === true &&
+      typeof node.roundedBackgroundSrc === 'string' &&
+      node.roundedBackgroundSrc.length > 0
+    ) {
+      return renderCompositeBoxImage(node, node.width, elementHeight(node));
+    }
     return renderOverlayContent(node, cellWidth);
   }
   if (node.isContainer && node.children.length > 0) {
@@ -657,27 +875,36 @@ function shapeFallbackTdCss(
   width: number,
   height: number,
   text: string,
+  roundedBackgroundSrc?: string,
 ): Record<string, string> {
-  const fallback = buildShapeCssFallback(
-    shapeType,
-    width,
-    height,
-    css,
-    text,
-  );
   const style: Record<string, string> = {
     width: `${width}px`,
     height: `${height}px`,
   };
-  for (const property of SHAPE_TD_BOX_PROPERTIES) {
-    const value = css[property];
-    if (value) {
-      style[property] = value;
+  if (roundedBackgroundSrc) {
+    // Il PNG generato contiene già fill, bordo, angoli e accento: nel ramo
+    // non-MSO la td mostra solo l'immagine e lascia il testo HTML sopra.
+    style['background-image'] = cssUrlValue(roundedBackgroundSrc);
+    style['background-size'] = '100% 100%';
+    style['background-repeat'] = 'no-repeat';
+  } else {
+    const fallback = buildShapeCssFallback(
+      shapeType,
+      width,
+      height,
+      css,
+      text,
+    );
+    for (const property of SHAPE_TD_BOX_PROPERTIES) {
+      const value = css[property];
+      if (value) {
+        style[property] = value;
+      }
     }
-  }
-  const radius = fallback['border-radius'] ?? css['border-radius'];
-  if (radius) {
-    style['border-radius'] = radius;
+    const radius = fallback['border-radius'] ?? css['border-radius'];
+    if (radius) {
+      style['border-radius'] = radius;
+    }
   }
   style['box-sizing'] = 'border-box';
   style['text-align'] = 'center';
@@ -698,13 +925,24 @@ function renderShapeBoxFallback(
   widthValue: number,
   heightValue: number,
   text: string,
+  roundedBackgroundSrc?: string,
 ): string {
   const width = Math.max(1, Math.round(widthValue));
   const height = Math.max(1, Math.round(heightValue));
-  const style = shapeFallbackTdCss(css, shapeType, width, height, text);
-  return `<table role="presentation" cellspacing="0" cellpadding="0" border="0" width="${width}" class="lk-shape-table"><tr><td width="${width}" height="${height}" align="center" valign="middle"${styleAttribute(
-    style,
-  )}>${escapeMultilineHtml(text)}</td></tr></table>`;
+  const style = shapeFallbackTdCss(
+    css,
+    shapeType,
+    width,
+    height,
+    text,
+    roundedBackgroundSrc,
+  );
+  const styleAttr = roundedBackgroundSrc
+    ? overlayStyleAttribute(style)
+    : styleAttribute(style);
+  return `<table role="presentation" cellspacing="0" cellpadding="0" border="0" width="${width}" class="lk-shape-table"><tr><td width="${width}" height="${height}" align="center" valign="middle"${styleAttr}>${escapeMultilineHtml(
+    text,
+  )}</td></tr></table>`;
 }
 
 function renderDivider(
@@ -745,9 +983,11 @@ function renderLeafContent(
     case 'TEXT': {
       const innerCss = stripBoxCss(css);
       innerCss.width = `${cellWidth}px`;
-      return `<div${styleAttribute(innerCss)}>${escapeMultilineHtml(
-        node.text || '',
-      )}</div>`;
+      const content =
+        node.richText && node.richText.length > 0
+          ? renderRichTextHtml(node.richText)
+          : escapeMultilineHtml(node.text || '');
+      return `<div${styleAttribute(innerCss)}>${content}</div>`;
     }
 
     case 'IMAGE': {
@@ -769,7 +1009,7 @@ function renderLeafContent(
         innerCss.display = 'block';
       }
       return `<img src="${escapeHtml(src)}" alt="${escapeHtml(
-        node.alt || '',
+        normalizeImageAlt(node.alt || ''),
       )}"${imageDimensionAttributes(
         node,
         cellWidth,
@@ -780,6 +1020,13 @@ function renderLeafContent(
       // La td è solo layout: la forma vive nel VML MSO per Outlook Desktop
       // e nel div HTML con stili box per gli altri client. Niente doppioni.
       const height = elementHeight(node);
+      if (
+        node.roundedBackgroundComposite === true &&
+        typeof node.roundedBackgroundSrc === 'string' &&
+        node.roundedBackgroundSrc.length > 0
+      ) {
+        return renderCompositeBoxImage(node, cellWidth, height);
+      }
       const shapeText = node.text || '';
       const glyph = getShapeFallbackGlyph(node.shapeType, shapeText);
       if (glyph) {
@@ -812,6 +1059,7 @@ function renderLeafContent(
         cellWidth,
         height,
         shapeText,
+        plainMso ? '' : node.roundedBackgroundSrc,
       );
       if (plainMso) {
         return fallback;
@@ -998,16 +1246,13 @@ function renderOverlayContent(node: LayoutNode, cellWidth: number): string {
   // Proposta 1: sfondo arrotondato come PNG reale (trasparente fuori dagli
   // angoli); il VML MSO resta col CSS originale per Outlook classico.
   const htmlBackgroundCss = node.roundedBackgroundSrc
-    ? sanitizeCssForOutlook(
-        {
-          width: `${tableWidth}px`,
-          height: `${height}px`,
-          'background-image': cssUrlValue(node.roundedBackgroundSrc),
-          'background-size': '100% 100%',
-          'background-repeat': 'no-repeat',
-        },
-        { dropDisplay: true, allowOverlayBackground: true },
-      )
+    ? {
+        width: `${tableWidth}px`,
+        height: `${height}px`,
+        'background-image': cssUrlValue(node.roundedBackgroundSrc),
+        'background-size': '100% 100%',
+        'background-repeat': 'no-repeat',
+      }
     : backgroundCss;
   const borderWidth = Number.parseFloat(backgroundCss['border-width'] ?? '');
   const border = Number.isFinite(borderWidth) && borderWidth > 0 ? borderWidth : 0;

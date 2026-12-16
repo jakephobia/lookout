@@ -17,6 +17,7 @@ import { buildHtml } from '../compiler/htmlBuilder';
 import { applyVmlFallback } from '../compiler/vmlFallback';
 import type { CanvasElement, PageSettings } from '../store/types';
 import type { Project } from '../storage/types';
+import { buildExportPack } from '../utils/exportPack';
 
 function makeElement(overrides: Partial<CanvasElement> = {}): CanvasElement {
   return {
@@ -278,5 +279,40 @@ describe('Export pipeline completa', () => {
     const elapsed = performance.now() - start;
 
     expect(elapsed).toBeLessThan(2000);
+  });
+
+  it('pacchetto export: immagine nel progetto → .eml multipart/related con CID', () => {
+    const pngBytes = Buffer.concat([
+      Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+      Buffer.from('integration', 'utf8'),
+    ]);
+    const dataUri = `data:image/png;base64,${pngBytes.toString('base64')}`;
+    const image = makeElement({
+      id: 'image-int',
+      type: 'IMAGE',
+      width: 120,
+      height: 80,
+      alt: 'Logo',
+      src: dataUri,
+      imageSrc: dataUri,
+    });
+    const project = makeProject('proj-eml-cid', [image]);
+    const pack = buildExportPack({
+      elements: project.data.elements,
+      page: project.data.page,
+      generatedAt: '2026-12-16T10:00:00.000Z',
+    });
+
+    expect(pack.html).toContain(dataUri);
+    expect(pack.attachedImageCount).toBe(1);
+    expect(pack.eml).toContain(
+      'Content-Type: multipart/related; type="text/html"; boundary="',
+    );
+    expect(pack.eml).toContain(
+      'Content-Type: image/png; name="lookout-image-1.png"',
+    );
+    expect(pack.eml).toContain('Content-ID: <lookout-image-1@lookout>');
+    expect(pack.eml).toContain('Content-Transfer-Encoding: base64');
+    expect(pack.eml).not.toContain(dataUri);
   });
 });

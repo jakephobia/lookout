@@ -218,7 +218,7 @@ function findEntryByText(text: string): MockKonvaEntry | undefined {
 function openTextEditor(
   rootContainer: HTMLElement,
   expectedText = 'Ciao',
-): HTMLTextAreaElement {
+): HTMLDivElement {
   const entry = findEntryByText(expectedText);
   expect(entry).toBeDefined();
   const callback = entry!.props.onDblClick as DblClickHandler | undefined;
@@ -226,24 +226,17 @@ function openTextEditor(
   act(() => {
     callback!({ cancelBubble: false });
   });
-  const textarea = rootContainer.querySelector(
-    'textarea[aria-label="Modifica testo"]',
+  const editor = rootContainer.querySelector(
+    'div[contenteditable="true"][aria-label="Modifica testo"]',
   );
-  expect(textarea).not.toBeNull();
-  return textarea as HTMLTextAreaElement;
+  expect(editor).not.toBeNull();
+  return editor as HTMLDivElement;
 }
 
-function changeTextareaValue(
-  textarea: HTMLTextAreaElement,
-  value: string,
-): void {
-  const descriptor = Object.getOwnPropertyDescriptor(
-    HTMLTextAreaElement.prototype,
-    'value',
-  );
+function changeTextareaValue(editor: HTMLElement, value: string): void {
   act(() => {
-    descriptor?.set?.call(textarea, value);
-    textarea.dispatchEvent(new Event('input', { bubbles: true }));
+    editor.textContent = value;
+    editor.dispatchEvent(new Event('input', { bubbles: true }));
   });
 }
 
@@ -366,9 +359,9 @@ describe('CanvasLayer', () => {
 
   it('doppio clic su TEXT apre un editor inline focalizzato e nasconde il testo Konva', () => {
     renderCanvas();
-    const textarea = openTextEditor(container);
-    expect(document.activeElement).toBe(textarea);
-    expect(textarea.value).toBe('Ciao');
+    const editor = openTextEditor(container);
+    expect(document.activeElement).toBe(editor);
+    expect(editor.textContent).toBe('Ciao');
     // Il nodo Konva non mostra più il testo mentre si edita.
     expect(findEntryByText('Ciao')).toBeUndefined();
     expect(findEntryByText('')).toBeDefined();
@@ -376,19 +369,22 @@ describe('CanvasLayer', () => {
 
   it('blur committa testo con newline in text/docs con una sola voce undo', () => {
     renderCanvas();
-    const textarea = openTextEditor(container);
-    changeTextareaValue(textarea, 'Ciao\nmondo');
+    const editor = openTextEditor(container);
+    changeTextareaValue(editor, 'Ciao\nmondo');
     act(() => {
-      textarea.dispatchEvent(new FocusEvent('focusout', { bubbles: true }));
+      editor.dispatchEvent(new FocusEvent('focusout', { bubbles: true }));
     });
     const state = useProjectStore.getState();
     const saved = state.elements.find(element => element.id === 'text-1');
     expect(saved?.text).toBe('Ciao\nmondo');
     expect(saved?.content).toBe('Ciao\nmondo');
+    expect(saved?.richText).toBeUndefined();
     expect(state.selectedIds).toEqual(['text-1']);
     expect(state.history.undoStack).toHaveLength(1);
     expect(
-      container.querySelector('textarea[aria-label="Modifica testo"]'),
+      container.querySelector(
+        'div[contenteditable="true"][aria-label="Modifica testo"]',
+      ),
     ).toBeNull();
     act(() => {
       state.undo();
@@ -402,10 +398,10 @@ describe('CanvasLayer', () => {
 
   it('Ctrl+Enter committa e Escape annulla mantenendo la selezione', () => {
     renderCanvas();
-    const textarea = openTextEditor(container);
-    changeTextareaValue(textarea, 'Prima\nSeconda');
+    const editor = openTextEditor(container);
+    changeTextareaValue(editor, 'Prima\nSeconda');
     act(() => {
-      textarea.dispatchEvent(
+      editor.dispatchEvent(
         new KeyboardEvent('keydown', {
           key: 'Enter',
           ctrlKey: true,
@@ -419,11 +415,11 @@ describe('CanvasLayer', () => {
         .elements.find(element => element.id === 'text-1')?.text,
     ).toBe('Prima\nSeconda');
 
-    const secondTextarea = openTextEditor(container, 'Prima\nSeconda');
-    expect(secondTextarea.value).toBe('Prima\nSeconda');
-    changeTextareaValue(secondTextarea, 'Da annullare');
+    const secondEditor = openTextEditor(container, 'Prima\nSeconda');
+    expect(secondEditor.textContent).toBe('Prima\nSeconda');
+    changeTextareaValue(secondEditor, 'Da annullare');
     act(() => {
-      secondTextarea.dispatchEvent(
+      secondEditor.dispatchEvent(
         new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }),
       );
     });
@@ -433,7 +429,9 @@ describe('CanvasLayer', () => {
     );
     expect(state.selectedIds).toEqual(['text-1']);
     expect(
-      container.querySelector('textarea[aria-label="Modifica testo"]'),
+      container.querySelector(
+        'div[contenteditable="true"][aria-label="Modifica testo"]',
+      ),
     ).toBeNull();
   });
 
@@ -582,6 +580,97 @@ describe('CanvasLayer', () => {
       .elements.find(element => element.id === 'circle-1');
     expect(saved?.x).toBe(200);
     expect(saved?.y).toBe(240);
+  });
+
+  it('durante il drag mostra più guide verticali allineate agli altri elementi e le nasconde al rilascio', () => {
+    useProjectStore.getState().setProject({
+      elements: [
+        makeElement('target-1', {
+          type: 'SHAPE',
+          x: 100,
+          y: 100,
+          width: 200,
+          height: 80,
+        }),
+        makeElement('shape-1', {
+          type: 'SHAPE',
+          x: 98,
+          y: 400,
+          width: 200,
+          height: 50,
+        }),
+      ],
+      page: PAGE,
+    });
+    renderCanvas();
+
+    const entry = findDraggableEntry(98, 400);
+    fireDrag(entry, 'onDragStart', 98, 400);
+    // A x=100 i tre bordi (sx, centro, dx) sono allineati a target-1:
+    // guide verticali multiple a 100, 200 e 300.
+    expect(
+      container.querySelectorAll('[data-testid="konva-guide-vertical"]'),
+    ).toHaveLength(3);
+
+    fireDrag(entry, 'onDragMove', 100, 400);
+    expect(
+      container.querySelectorAll('[data-testid="konva-guide-vertical"]'),
+    ).toHaveLength(3);
+
+    fireDrag(entry, 'onDragEnd', 98, 400);
+    expect(
+      container.querySelector('[data-testid="konva-guide-vertical"]'),
+    ).toBeNull();
+    expect(
+      container.querySelector('[data-testid="konva-guide-horizontal"]'),
+    ).toBeNull();
+    const saved = useProjectStore
+      .getState()
+      .elements.find(element => element.id === 'shape-1');
+    expect(saved?.x).toBe(100);
+  });
+
+  it('con snap disattivato non aggancia né mostra guide', () => {
+    useProjectStore.getState().setProject({
+      elements: [
+        makeElement('target-1', {
+          type: 'SHAPE',
+          x: 100,
+          y: 100,
+          width: 200,
+          height: 80,
+        }),
+        makeElement('shape-1', {
+          type: 'SHAPE',
+          x: 98,
+          y: 400,
+          width: 200,
+          height: 50,
+        }),
+      ],
+      page: PAGE,
+    });
+    act(() => {
+      useProjectStore.getState().toggleSnap();
+    });
+    renderCanvas();
+
+    const entry = findDraggableEntry(98, 400);
+    fireDrag(entry, 'onDragStart', 98, 400);
+    expect(
+      container.querySelector('[data-testid="konva-guide-vertical"]'),
+    ).toBeNull();
+    expect(
+      container.querySelector('[data-testid="konva-guide-horizontal"]'),
+    ).toBeNull();
+
+    fireDrag(entry, 'onDragMove', 103, 400);
+    fireDrag(entry, 'onDragEnd', 103, 400);
+    const saved = useProjectStore
+      .getState()
+      .elements.find(element => element.id === 'shape-1');
+    expect(saved?.x).toBe(103);
+    expect(saved?.y).toBe(400);
   });
 
   it('produces a stable render snapshot', () => {

@@ -34,6 +34,22 @@ export interface ViewSettings {
   preview: boolean;
 }
 
+/**
+ * Porzione di testo con formattazione locale opzionale.
+ * Il testo canonico dell'elemento resta in `text`/`content`: `richText`
+ * è solo un livello di stile aggiuntivo e viene ignorato se assente o se
+ * non coincide con il plain text canonico.
+ */
+export interface TextRun {
+  text: string;
+  bold?: boolean;
+  italic?: boolean;
+  underline?: boolean;
+  color?: string;
+  fontSize?: number;
+  fontFamily?: string;
+}
+
 export interface CanvasElement {
   id: string;
   type: ElementType;
@@ -54,6 +70,8 @@ export interface CanvasElement {
   preserveAspectRatio?: boolean;
   parentId?: string;
   content?: string;
+  /** Formattazione locale per porzioni di testo (opzionale, compatibile con i testi esistenti). */
+  richText?: TextRun[];
   fontFamily?: string;
   fontSize?: number;
   fontWeight?: string | number;

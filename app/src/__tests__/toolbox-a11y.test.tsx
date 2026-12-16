@@ -9,6 +9,7 @@ import { act } from 'react';
 import ReactDOM from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Toolbox } from '../components/Toolbox';
+import { useProjectStore } from '../store/useProjectStore';
 
 const tokenStyles = new Map<string, string>([
   ['--color-neutral-0', '#ffffff'],
@@ -213,6 +214,68 @@ describe('Toolbox — accessibilità e tastiera (Step 3)', () => {
 
     pressKeyOn(cerchio, ' ');
     expect(added).toHaveLength(2);
+
+    unmount();
+  });
+
+  it('la categoria Box è accessibile da tastiera e inserisce container + testo', () => {
+    useProjectStore.getState().setProject({
+      elements: [],
+      page: {
+        width: 600,
+        height: 900,
+        backgroundColor: '#ffffff',
+        gridSize: 10,
+        safeOutlook: true,
+      },
+    });
+    const { container, added, unmount } = mountToolbox();
+
+    clickCategoryHeader(container, 'Box');
+    const card = container.querySelector(
+      '[aria-label="Aggiungi Box con barra accento (Box)"]',
+    ) as HTMLElement | null;
+    expect(card).not.toBeNull();
+    expect(card?.getAttribute('role')).toBe('button');
+    expect(card?.getAttribute('tabindex')).toBe('0');
+    expect(card?.getAttribute('draggable')).toBe('false');
+
+    pressKeyOn(card!, 'Enter');
+    let state = useProjectStore.getState();
+    expect(state.elements).toHaveLength(2);
+    const root = state.elements.find(element => !element.parentId);
+    const child = state.elements.find(element => element.parentId);
+    expect(root?.type).toBe('CONTAINER');
+    expect(root?.shapeType).toBe('box-accent-left');
+    expect(child?.type).toBe('TEXT');
+    expect(child?.parentId).toBe(root?.id);
+
+    pressKeyOn(card!, ' ');
+    state = useProjectStore.getState();
+    expect(state.elements).toHaveLength(4);
+    expect(state.elements.filter(element => !element.parentId)).toHaveLength(2);
+    expect(added).toHaveLength(0);
+
+    unmount();
+  });
+
+  it('la categoria Bottoni CTA è accessibile da tastiera e mostra le anteprime', () => {
+    const { container, added, unmount } = mountToolbox();
+
+    clickCategoryHeader(container, 'Bottoni CTA');
+    expect(container.querySelectorAll('[data-button-preview]')).toHaveLength(6);
+    const card = container.querySelector(
+      '[aria-label="Aggiungi CTA arrotondato (Bottoni CTA)"]',
+    ) as HTMLElement | null;
+    expect(card).not.toBeNull();
+    expect(card?.getAttribute('role')).toBe('button');
+    expect(card?.getAttribute('tabindex')).toBe('0');
+    expect(card?.getAttribute('draggable')).toBe('true');
+
+    pressKeyOn(card!, 'Enter');
+    expect(added).toEqual(['cta-rounded']);
+    pressKeyOn(card!, ' ');
+    expect(added).toEqual(['cta-rounded', 'cta-rounded']);
 
     unmount();
   });

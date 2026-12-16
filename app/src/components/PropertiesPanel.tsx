@@ -195,6 +195,13 @@ const ROW_STYLE: CSSProperties = {
   marginBottom: 'var(--space-2)',
 };
 
+const CONTENT_HELPER_STYLE: CSSProperties = {
+  margin: 'var(--space-1) 0 0',
+  fontSize: 'var(--text-xs)',
+  lineHeight: 1.4,
+  color: 'var(--color-primary-500)',
+};
+
 const SLIDER_HEADER_STYLE: CSSProperties = {
   display: 'flex',
   alignItems: 'center',
@@ -203,6 +210,9 @@ const SLIDER_HEADER_STYLE: CSSProperties = {
 };
 
 const FORMAT_PAINTER_ICON_SIZE = 16;
+// Valore esplicito undefined per azzerare richText quando si modifica il testo.
+// eslint-disable-next-line no-undefined
+const CLEARED_RICH_TEXT = undefined;
 
 const FORMAT_PAINTER_STYLE: CSSProperties = {
   display: 'flex',
@@ -731,6 +741,8 @@ interface PropertyContentRowProps {
   onChange: (value: string) => void;
   disabled?: boolean;
   multiline?: boolean;
+  placeholder?: string;
+  helper?: string;
 }
 
 function PropertyContentRow({
@@ -740,8 +752,12 @@ function PropertyContentRow({
   onChange,
   disabled = false,
   multiline = false,
+  placeholder,
+  helper,
 }: PropertyContentRowProps) {
   const inputId = `element-content-${field}`;
+  const helperId = `${inputId}-helper`;
+  const describedByProps = helper ? { 'aria-describedby': helperId } : {};
   return (
     <div style={ROW_STYLE}>
       <label htmlFor={inputId} className="ui-field-label">
@@ -754,6 +770,8 @@ function PropertyContentRow({
           value={value}
           onChange={event => onChange(event.target.value)}
           disabled={disabled}
+          placeholder={placeholder}
+          {...describedByProps}
           block
         />
       ) : (
@@ -764,8 +782,15 @@ function PropertyContentRow({
           value={value}
           onChange={event => onChange(event.target.value)}
           disabled={disabled}
+          placeholder={placeholder}
+          {...describedByProps}
           block
         />
+      )}
+      {helper && (
+        <p id={helperId} style={CONTENT_HELPER_STYLE}>
+          {helper}
+        </p>
       )}
     </div>
   );
@@ -1101,11 +1126,17 @@ export function PropertiesPanel({ element }: PropertiesPanelProps) {
                           text: value,
                           content: value,
                           label: value,
+                          ...(typeof element.richText !== 'undefined'
+                            ? { richText: CLEARED_RICH_TEXT }
+                            : {}),
                         });
                       } else {
                         updateElement(element.id, {
                           text: value,
                           content: value,
+                          ...(typeof element.richText !== 'undefined'
+                            ? { richText: CLEARED_RICH_TEXT }
+                            : {}),
                         });
                       }
                     }}
@@ -1114,9 +1145,11 @@ export function PropertiesPanel({ element }: PropertiesPanelProps) {
                 {element.type === 'BUTTON' && (
                   <PropertyContentRow
                     field="href"
-                    label="Link"
-                    value={element.href ?? '#'}
+                    label="Link CTA (URL)"
+                    value={element.href ?? ''}
                     disabled={disabled}
+                    placeholder="https://esempio.it"
+                    helper="Incolla qui l'indirizzo: nell'email il pulsante aprirà questo link."
                     onChange={value => handlePropertyChange('href', value)}
                   />
                 )}

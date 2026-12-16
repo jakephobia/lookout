@@ -21,7 +21,7 @@ function makeElement(
     visible: true,
     fill: '#ffffff',
     stroke: '#cbd5e1',
-    strokeWidth: 1,
+    strokeWidth: 0,
     opacity: 1,
     text: '',
     fontFamily: 'Arial',
@@ -693,7 +693,7 @@ describe('useProjectStore', () => {
       fill: '#ffffff',
       color: '#1e293b',
       stroke: '#cbd5e1',
-      strokeWidth: 1,
+      strokeWidth: 0,
       cornerRadius: 0,
     });
 

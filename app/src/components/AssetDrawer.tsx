@@ -25,7 +25,14 @@ import type { Asset } from '../storage/types';
 import type { AssetRepository } from '../storage/assetRepository';
 import { ProjectRepository } from '../storage/projectRepository';
 import { localStorageFallback } from '../storage/localStorageFallback';
+import { resetAssetImageUrlCache } from '../utils/assetImageResolver';
 import { formatByteSize } from '../utils/preflight';
+import {
+  compressImageFile,
+  formatCompressionNotice,
+  resolveRasterMime,
+  type CompressedImageResult,
+} from '../utils/imageCompression';
 import { AssetUploader } from './AssetUploader';
 import { Icon } from './ui';
 
@@ -82,10 +89,15 @@ interface AssetItem {
   asset: Asset | null;
 }
 
+interface CompressionFeedback {
+  kind: 'info' | 'success' | 'error';
+  message: string;
+}
+
 function createPreviewUrl(blob: Blob): string | null {
   try {
     if (typeof URL.createObjectURL === 'function') {
-      return URL.createObjectURL(blob);
+      return URL.createObjectURL(blob) || null;
     }
   } catch {
     // Ambiente senza createObjectURL: nessuna anteprima.
@@ -118,6 +130,71 @@ function assetSizeLabel(asset: Asset | null): string | null {
 
 function toErrorMessage(error: unknown, fallback: string): string {
   return error instanceof Error && error.message ? error.message : fallback;
+}
+
+function getCompressionDisabledReason(item: AssetItem): string | null {
+  if (!item.asset || !item.asset.blob) {
+    return 'File non disponibile per la compressione.';
+  }
+  const lowerName = item.name.toLowerCase();
+  const isSvgOrGif =
+    item.type === 'svg' ||
+    item.type === 'gif' ||
+    item.asset.blob.type === 'image/svg+xml' ||
+    item.asset.blob.type === 'image/gif' ||
+    lowerName.endsWith('.svg') ||
+    lowerName.endsWith('.gif');
+  if (isSvgOrGif) {
+    return 'SVG e GIF non vengono compressi.';
+  }
+  const mime = resolveRasterMime({
+    type: item.asset.blob.type,
+    name: item.name,
+  });
+  if (!mime) {
+    return 'Formato non comprimibile (solo PNG, JPG e WEBP).';
+  }
+  return null;
+}
+
+function toSourceFile(asset: Asset): File {
+  if (asset.blob instanceof File) {
+    return asset.blob;
+  }
+  return new File([asset.blob], asset.name || 'asset', {
+    type: asset.blob.type || 'application/octet-stream',
+  });
+}
+
+function compressionFeedbackFromResult(
+  result: CompressedImageResult,
+): CompressionFeedback {
+  if (result.compressed) {
+    return {
+      kind: 'success',
+      message: formatCompressionNotice(result) ?? 'Compresso',
+    };
+  }
+  if (result.skipReason === 'dimensions-too-large') {
+    return {
+      kind: 'error',
+      message:
+        'Immagine troppo grande da decodificare in sicurezza. File originale mantenuto.',
+    };
+  }
+  const failed =
+    result.skipReason === 'decode-failed' ||
+    result.skipReason === 'canvas-unavailable' ||
+    result.skipReason === 'encode-failed' ||
+    result.skipReason === 'compression-failed';
+  if (failed) {
+    return {
+      kind: 'error',
+      message:
+        'Compressione non riuscita. Il file originale è stato mantenuto.',
+    };
+  }
+  return { kind: 'info', message: 'Già ottimale' };
 }
 
 function normalizeAssetType(value: string): Asset['type'] {
@@ -215,17 +292,27 @@ interface AssetTileProps {
   tokens: DrawerTokens;
   canInsert: boolean;
   deleting: boolean;
+  compressing: boolean;
+  compressionDisabledReason: string | null;
+  compressionFeedback: CompressionFeedback | null;
   onInsert: (item: AssetItem) => void;
   onDelete: (item: AssetItem) => void;
+  onCompress: (item: AssetItem) => void;
 }
 
+// Tile con anteprima, azioni, compressione e feedback: complessità visiva.
+// eslint-disable-next-line complexity
 function AssetTile({
   item,
   tokens,
   canInsert,
   deleting,
+  compressing,
+  compressionDisabledReason,
+  compressionFeedback,
   onInsert,
   onDelete,
+  onCompress,
 }: AssetTileProps) {
   const thumbStyle: CSSProperties = {
     position: 'relative',
@@ -266,6 +353,14 @@ function AssetTile({
     ? `Inserisci ${item.name} nel canvas`
     : item.name;
   const sizeLabel = assetSizeLabel(item.asset);
+  const compressionDisabled =
+    deleting || compressing || compressionDisabledReason !== null;
+  const compressLabel = compressing
+    ? `Compressione in corso per ${item.name}`
+    : `Comprimi ${item.name}`;
+  const compressTitle =
+    compressionDisabledReason ??
+    (compressing ? 'Compressione in corso…' : 'Comprimi l’immagine');
 
   return (
     <li
@@ -294,7 +389,7 @@ function AssetTile({
       <button
         type="button"
         onClick={() => onDelete(item)}
-        disabled={deleting}
+        disabled={deleting || compressing}
         aria-label={`Elimina ${item.name}`}
         style={{
           position: 'absolute',
@@ -312,8 +407,8 @@ function AssetTile({
           backgroundColor: tokens.surface,
           border: `1px solid ${tokens.errorBorder}`,
           borderRadius: 'var(--radius-pill)',
-          cursor: deleting ? 'not-allowed' : 'pointer',
-          opacity: deleting ? 0.5 : 1,
+          cursor: deleting || compressing ? 'not-allowed' : 'pointer',
+          opacity: deleting || compressing ? 0.5 : 1,
         }}
       >
         <Icon name="close" size={14} />
@@ -341,6 +436,46 @@ function AssetTile({
           {sizeLabel}
         </span>
       )}
+      <button
+        type="button"
+        onClick={event => {
+          event.stopPropagation();
+          onCompress(item);
+        }}
+        disabled={compressionDisabled}
+        aria-label={compressLabel}
+        title={compressTitle}
+        style={{
+          padding: 'var(--space-1) var(--space-2)',
+          fontSize: 'var(--text-xs)',
+          fontWeight: 'var(--font-weight-semibold)',
+          color: compressionDisabled ? tokens.muted : tokens.text,
+          backgroundColor: compressionDisabled
+            ? tokens.surfaceAlt
+            : tokens.accentBg,
+          border: `1px solid ${tokens.border}`,
+          borderRadius: 'var(--radius-sm)',
+          cursor: compressionDisabled ? 'not-allowed' : 'pointer',
+          opacity: compressionDisabled && !compressing ? 0.7 : 1,
+        }}
+      >
+        {compressing ? 'Compressione…' : 'Comprimi'}
+      </button>
+      {compressionFeedback && (
+        <span
+          role={compressionFeedback.kind === 'error' ? 'alert' : 'status'}
+          style={{
+            fontSize: 'var(--text-xs)',
+            color:
+              compressionFeedback.kind === 'error'
+                ? tokens.errorText
+                : tokens.muted,
+            overflowWrap: 'anywhere',
+          }}
+        >
+          {compressionFeedback.message}
+        </span>
+      )}
     </li>
   );
 }
@@ -363,6 +498,12 @@ export function AssetDrawer({
   const [items, setItems] = useState<AssetItem[]>([]);
   const [loading, setLoading] = useState(false);
   const [dropUploading, setDropUploading] = useState(false);
+  const [compressingIds, setCompressingIds] = useState<Set<string>>(
+    () => new Set<string>(),
+  );
+  const [compressionFeedback, setCompressionFeedback] = useState<
+    Record<string, CompressionFeedback>
+  >({});
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [dragActive, setDragActive] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -445,6 +586,8 @@ export function AssetDrawer({
       setItems([]);
       setError(null);
       setDragActive(false);
+      setCompressingIds(new Set<string>());
+      setCompressionFeedback({});
       return;
     }
     loadAssets();
@@ -554,6 +697,100 @@ export function AssetDrawer({
       onInsertImage(item.asset, item.objectUrl);
     },
     [onInsertImage],
+  );
+
+  // Gestione completa di compressione, persistenza e feedback in un unico flusso.
+  const handleCompress = useCallback(
+    // eslint-disable-next-line complexity
+    async (item: AssetItem) => {
+      const asset = item.asset;
+      if (!asset || !asset.blob || compressingIds.has(asset.id)) {
+        return;
+      }
+      setCompressingIds(previous => {
+        const next = new Set(previous);
+        next.add(asset.id);
+        return next;
+      });
+      setCompressionFeedback(previous => {
+        if (!(asset.id in previous)) {
+          return previous;
+        }
+        const next = { ...previous };
+        delete next[asset.id];
+        return next;
+      });
+      try {
+        const result = await compressImageFile(toSourceFile(asset));
+        if (!result.compressed || result.file.size >= asset.blob.size) {
+          const feedback = result.compressed
+            ? { kind: 'info' as const, message: 'Già ottimale' }
+            : compressionFeedbackFromResult(result);
+          setCompressionFeedback(previous => ({
+            ...previous,
+            [asset.id]: feedback,
+          }));
+          return;
+        }
+        const repo = await resolveRepo();
+        if (!repo) {
+          throw new Error('Compressione non disponibile senza IndexedDB.');
+        }
+        const updated = await repo.updateAssetBlob(asset.id, result.file);
+        if (!updated) {
+          throw new Error('Asset non trovato nel repository.');
+        }
+        const oldUrl = item.objectUrl;
+        const newUrl = createPreviewUrl(updated.blob);
+        if (newUrl) {
+          ownedUrlsRef.current.add(newUrl);
+        }
+        setItems(previous =>
+          previous.map(entry => {
+            if (entry.id !== updated.id) {
+              return entry;
+            }
+            return {
+              ...entry,
+              name: updated.name,
+              type: updated.type,
+              asset: updated,
+              objectUrl: newUrl ?? entry.objectUrl,
+            };
+          }),
+        );
+        if (newUrl && oldUrl && ownedUrlsRef.current.has(oldUrl)) {
+          revokePreviewUrl(oldUrl);
+          ownedUrlsRef.current.delete(oldUrl);
+        }
+        resetAssetImageUrlCache();
+        setCompressionFeedback(previous => ({
+          ...previous,
+          [updated.id]: {
+            kind: 'success',
+            message: formatCompressionNotice(result) ?? 'Compresso',
+          },
+        }));
+      } catch (compressError) {
+        setCompressionFeedback(previous => ({
+          ...previous,
+          [asset.id]: {
+            kind: 'error',
+            message: toErrorMessage(
+              compressError,
+              'Compressione non riuscita. Il file originale è stato mantenuto.',
+            ),
+          },
+        }));
+      } finally {
+        setCompressingIds(previous => {
+          const next = new Set(previous);
+          next.delete(asset.id);
+          return next;
+        });
+      }
+    },
+    [compressingIds, resolveRepo],
   );
 
   const uploadDroppedFiles = useCallback(
@@ -867,9 +1104,15 @@ export function AssetDrawer({
                   tokens={tokens}
                   canInsert={canInsert && Boolean(item.asset && item.objectUrl)}
                   deleting={deletingId === item.id}
+                  compressing={compressingIds.has(item.id)}
+                  compressionDisabledReason={getCompressionDisabledReason(item)}
+                  compressionFeedback={compressionFeedback[item.id] ?? null}
                   onInsert={handleInsert}
                   onDelete={itemToDelete => {
                     handleDelete(itemToDelete);
+                  }}
+                  onCompress={itemToCompress => {
+                    handleCompress(itemToCompress);
                   }}
                 />
               ))}

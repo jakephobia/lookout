@@ -600,6 +600,48 @@
     max-width: 100%;
   }
 
+  /* Toolbox — anteprima visiva dei box generati (categoria Box) */
+  .lookout-box-preview {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 100%;
+    height: var(--space-12);
+    padding: var(--space-1);
+    border: var(--border-width-1) dashed var(--color-primary-200);
+    border-radius: var(--radius-md);
+    background-color: var(--color-primary-50);
+    overflow: hidden;
+  }
+
+  .lookout-box-preview__box {
+    position: relative;
+    display: flex;
+    align-items: center;
+    box-sizing: border-box;
+    min-width: 0;
+    max-width: 100%;
+    overflow: hidden;
+  }
+
+  .lookout-box-preview__accent {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: 0;
+    width: var(--space-1);
+  }
+
+  .lookout-box-preview__text {
+    display: block;
+    width: 100%;
+    min-width: 0;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    line-height: 1.2;
+  }
+
   /* Drawer (D24: 360px desktop, scrollbar separata dal contenuto) */
   .lookout-drawer {
     position: relative;

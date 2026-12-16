@@ -165,6 +165,7 @@ describe('OUTLOOK_BLOCK_PRESETS e Toolbox Blocchi', () => {
       expect(root?.x).toBe(20);
       expect(root?.y).toBe(40);
       expect(root?.cornerRadius).toBe(0);
+      expect(root?.strokeWidth).toBe(0);
 
       const ids = new Set(elements.map(element => element.id));
       expect(ids.size).toBe(elements.length);
@@ -173,6 +174,7 @@ describe('OUTLOOK_BLOCK_PRESETS e Toolbox Blocchi', () => {
         expect(ids.has(child.parentId ?? '')).toBe(true);
         expect(child.cornerRadius).toBe(0);
         expect(child.fontFamily).toContain(',');
+        expect(child.strokeWidth).toBe(child.type === 'DIVIDER' ? 1 : 0);
       }
     }
   });

@@ -14,12 +14,14 @@ import React, { useCallback, useId, useState } from 'react';
 import { v4 as uuidv4 } from 'uuid';
 import {
   createBlockElementsFromToolboxItem,
+  createBoxElementsFromToolboxItem,
   defaultTheme,
   toolboxCategories,
   toolboxItemsByCategory,
   type ToolboxItem,
 } from '../store/elementFactory';
 import type { CanvasElement } from '../store/types';
+import { OUTLOOK_BOX_PRESETS, type OutlookBoxPreset } from '../presets/presets';
 import { useProjectStore } from '../store/useProjectStore';
 import { DRAG_TYPE } from '../hooks/useElementDrag';
 import { Button, Icon, type IconName } from './ui';
@@ -67,6 +69,19 @@ const SHAPE_ICON_NAMES: Record<string, IconName> = {
   'block-hero': 'rect',
   'block-two-columns': 'grid',
   'block-footer': 'divider',
+  'box-card': 'rect',
+  'box-sharp': 'square',
+  'box-bordered': 'rect',
+  'box-dashed': 'rect',
+  'box-pill': 'badge',
+  'box-banner': 'ribbon',
+  'box-accent-left': 'rect',
+  'cta-rounded': 'badge',
+  'cta-sharp': 'rect',
+  'cta-pill': 'badge',
+  'cta-outline': 'cta',
+  'cta-arrow': 'arrow-right',
+  'cta-compact': 'cta',
 };
 
 const TYPE_ICON_NAMES: Record<string, IconName> = {
@@ -94,6 +109,282 @@ function getItemIconName(shapeType?: string, type?: string): IconName {
   return FALLBACK_ICON;
 }
 
+interface BoxPreviewProps {
+  item: ToolboxItem;
+}
+
+interface BoxPreviewModel {
+  fill: string;
+  stroke: string;
+  strokeWidth: number;
+  borderStyle: string;
+  hasBorder: boolean;
+  hasAccent: boolean;
+  cornerRadius: number;
+  boxStyle: React.CSSProperties;
+  accentColor: string;
+  text: string;
+  textColor: string;
+  textFontWeight: string | number;
+  textFontSize: string;
+  textAlign: NonNullable<CanvasElement['textAlign']>;
+}
+
+function clampPreview(value: number, min: number, max: number): number {
+  return Math.min(max, Math.max(min, value));
+}
+
+function previewRadius(presetHeight: number, cornerRadius: number): string {
+  if (cornerRadius >= presetHeight / 2) {
+    return 'var(--radius-pill)';
+  }
+  return `${Math.max(0, Math.round(cornerRadius * 0.4))}px`;
+}
+
+function previewJustifyContent(
+  textAlign: NonNullable<CanvasElement['textAlign']>,
+): React.CSSProperties['justifyContent'] {
+  if (textAlign === 'center') {
+    return 'center';
+  }
+  if (textAlign === 'right') {
+    return 'flex-end';
+  }
+  return 'flex-start';
+}
+
+// eslint-disable-next-line complexity
+function buildBoxPreviewModel(
+  preset: OutlookBoxPreset,
+  item: ToolboxItem,
+): BoxPreviewModel {
+  const root = preset.rootDefaults;
+  const textDefaults =
+    preset.children.find(child => child.type === 'TEXT')?.defaults ?? {};
+  const shapeType = String(root.shapeType ?? item.shapeType ?? '');
+  const hasAccent = shapeType.includes('box-accent');
+  const strokeWidth = root.strokeWidth ?? 0;
+  const borderStyle = root.borderStyle ?? 'solid';
+  const hasBorder = strokeWidth > 0 && borderStyle !== 'none';
+  const cornerRadius = root.cornerRadius ?? 0;
+  const previewHeight = clampPreview(Math.round(preset.height * 0.32), 20, 32);
+  const previewWidth = clampPreview(
+    Math.round((preset.width / 520) * 100),
+    58,
+    100,
+  );
+  const rawFontSize =
+    typeof textDefaults.fontSize === 'number' ? textDefaults.fontSize : 14;
+  const previewFontSize = clampPreview(Math.round(rawFontSize * 0.6), 7, 11);
+  const textAlign = textDefaults.textAlign ?? 'left';
+  const boxStyle: React.CSSProperties = {
+    width: `${previewWidth}%`,
+    height: `${previewHeight}px`,
+    backgroundColor: root.fill ?? 'transparent',
+    border: hasBorder
+      ? `${Math.max(1, Math.round(strokeWidth))}px ${borderStyle} ${root.stroke ?? 'transparent'}`
+      : 'none',
+    borderRadius: previewRadius(preset.height, cornerRadius),
+    paddingLeft: hasAccent ? 'var(--space-3)' : 'var(--space-2)',
+    paddingRight: 'var(--space-2)',
+    justifyContent: previewJustifyContent(textAlign),
+  };
+  return {
+    fill: root.fill ?? 'transparent',
+    stroke: root.stroke ?? '',
+    strokeWidth,
+    borderStyle,
+    hasBorder,
+    hasAccent,
+    cornerRadius,
+    boxStyle,
+    accentColor: root.stroke ?? '#2563eb',
+    text: String(textDefaults.text ?? item.label),
+    textColor: textDefaults.color ?? '#0f172a',
+    textFontWeight: textDefaults.fontWeight ?? 'normal',
+    textFontSize: `${previewFontSize}px`,
+    textAlign,
+  };
+}
+
+/**
+ * Anteprima fedele di un box generato: legge i valori reali da
+ * OUTLOOK_BOX_PRESETS (sfondo, bordo, angoli, barra accento e testo figlio)
+ * e li riduce in una miniatura compatta per la griglia del toolbox.
+ */
+function BoxPreview({ item }: BoxPreviewProps) {
+  const preset = OUTLOOK_BOX_PRESETS.find(
+    candidate => candidate.kind === item.box,
+  );
+  if (!preset) {
+    return null;
+  }
+  const model = buildBoxPreviewModel(preset, item);
+  return (
+    <div
+      className="lookout-box-preview"
+      data-testid={`box-preview-${item.id}`}
+      data-box-preview={item.box}
+      title={`Anteprima: ${item.label}`}
+      role="img"
+      aria-label={`Anteprima: ${item.label}`}
+    >
+      <div
+        className="lookout-box-preview__box"
+        data-box-preview-surface="true"
+        data-preview-fill={model.fill}
+        data-preview-stroke={model.stroke}
+        data-preview-stroke-width={String(model.strokeWidth)}
+        data-preview-border-style={model.borderStyle}
+        data-preview-radius={String(model.cornerRadius)}
+        style={model.boxStyle}
+      >
+        {model.hasAccent && (
+          <span
+            className="lookout-box-preview__accent"
+            data-box-preview-accent="true"
+            data-preview-accent-color={model.accentColor}
+            style={{ backgroundColor: model.accentColor }}
+          />
+        )}
+        <span
+          className="lookout-box-preview__text"
+          data-box-preview-text="true"
+          data-preview-color={model.textColor}
+          data-preview-text-align={model.textAlign}
+          data-preview-font-weight={String(model.textFontWeight)}
+          style={{
+            color: model.textColor,
+            fontWeight: model.textFontWeight,
+            fontSize: model.textFontSize,
+            textAlign: model.textAlign,
+          }}
+        >
+          {model.text}
+        </span>
+      </div>
+    </div>
+  );
+}
+
+interface ButtonPreviewModel {
+  fill: string;
+  stroke: string;
+  strokeWidth: number;
+  borderStyle: string;
+  cornerRadius: number;
+  boxStyle: React.CSSProperties;
+  text: string;
+  textColor: string;
+  textFontWeight: string | number;
+  textFontSize: string;
+  textAlign: NonNullable<CanvasElement['textAlign']>;
+}
+
+function previewButtonRadius(
+  presetHeight: number,
+  previewHeight: number,
+  cornerRadius: number,
+): string {
+  if (cornerRadius >= presetHeight / 2) {
+    return 'var(--radius-pill)';
+  }
+  const scale = previewHeight / Math.max(1, presetHeight);
+  return `${Math.max(0, Math.round(cornerRadius * scale))}px`;
+}
+
+// eslint-disable-next-line complexity
+function buildButtonPreviewModel(item: ToolboxItem): ButtonPreviewModel {
+  const defaults = item.defaults;
+  const strokeWidth = defaults.strokeWidth ?? 0;
+  const borderStyle = defaults.borderStyle ?? 'solid';
+  const hasBorder = strokeWidth > 0 && borderStyle !== 'none';
+  const cornerRadius = defaults.cornerRadius ?? 0;
+  const previewHeight = clampPreview(Math.round(item.height * 0.42), 20, 28);
+  const previewWidth = clampPreview(
+    Math.round((item.width / 240) * 100),
+    62,
+    100,
+  );
+  const scale = previewHeight / Math.max(1, item.height);
+  const rawFontSize =
+    typeof defaults.fontSize === 'number' ? defaults.fontSize : 16;
+  const previewFontSize = clampPreview(Math.round(rawFontSize * 0.55), 7, 11);
+  const textAlign = defaults.textAlign ?? 'center';
+  // I bottoni legacy (es. email-cta) non dichiarano fill/stroke nel preset:
+  // in anteprima usano il blu accento per restare visibili sullo stage neutro.
+  const fallbackFill = '#2563eb';
+  const fill = defaults.fill ?? fallbackFill;
+  const stroke = defaults.stroke ?? fallbackFill;
+  const boxStyle: React.CSSProperties = {
+    width: `${previewWidth}%`,
+    height: `${previewHeight}px`,
+    backgroundColor: fill,
+    border: hasBorder
+      ? `${Math.max(1, Math.round(strokeWidth * scale))}px ${borderStyle} ${stroke}`
+      : 'none',
+    borderRadius: previewButtonRadius(item.height, previewHeight, cornerRadius),
+    paddingLeft: 'var(--space-2)',
+    paddingRight: 'var(--space-2)',
+    justifyContent: previewJustifyContent(textAlign),
+  };
+  return {
+    fill,
+    stroke,
+    strokeWidth,
+    borderStyle,
+    cornerRadius,
+    boxStyle,
+    text: String(defaults.text ?? defaults.label ?? item.label),
+    textColor: defaults.color ?? '#ffffff',
+    textFontWeight: defaults.fontWeight ?? 'normal',
+    textFontSize: `${previewFontSize}px`,
+    textAlign,
+  };
+}
+
+/** Anteprima visiva dei bottoni CTA riusa lo stage delle anteprime Box. */
+function ButtonPreview({ item }: BoxPreviewProps) {
+  const model = buildButtonPreviewModel(item);
+  return (
+    <div
+      className="lookout-box-preview"
+      data-testid={`button-preview-${item.id}`}
+      data-button-preview={item.shapeType ?? item.id}
+      title={`Anteprima: ${item.label}`}
+      role="img"
+      aria-label={`Anteprima: ${item.label}`}
+    >
+      <div
+        className="lookout-box-preview__box"
+        data-button-preview-surface="true"
+        data-preview-fill={model.fill}
+        data-preview-stroke={model.stroke}
+        data-preview-stroke-width={String(model.strokeWidth)}
+        data-preview-border-style={model.borderStyle}
+        data-preview-radius={String(model.cornerRadius)}
+        style={model.boxStyle}
+      >
+        <span
+          className="lookout-box-preview__text"
+          data-button-preview-text="true"
+          data-preview-color={model.textColor}
+          data-preview-text-align={model.textAlign}
+          data-preview-font-weight={String(model.textFontWeight)}
+          style={{
+            color: model.textColor,
+            fontWeight: model.textFontWeight,
+            fontSize: model.textFontSize,
+            textAlign: model.textAlign,
+          }}
+        >
+          {model.text}
+        </span>
+      </div>
+    </div>
+  );
+}
+
 interface ToolboxItemProps {
   item: ToolboxItem;
   onAdd: (item: ToolboxItem) => void;
@@ -102,9 +393,9 @@ interface ToolboxItemProps {
 
 function ToolboxItemCard({ item, onAdd, activeId }: ToolboxItemProps) {
   const isActive = activeId === item.id;
-  // I blocchi sono composti da più elementi annidati: si inseriscono solo
-  // con un click (D16), non con il drag del singolo elemento.
-  const isDraggable = !item.block;
+  // Blocchi e box sono composti da più elementi annidati (box + testo):
+  // si inseriscono solo con un click (D16), non con il drag del singolo elemento.
+  const isDraggable = !item.block && !item.box;
 
   const handleDragStart = (event: React.DragEvent<HTMLDivElement>) => {
     if (!isDraggable) {
@@ -139,9 +430,15 @@ function ToolboxItemCard({ item, onAdd, activeId }: ToolboxItemProps) {
       tabIndex={0}
       aria-label={`Aggiungi ${item.label} (${item.category})`}
     >
-      <div className="lookout-library-icon">
-        <Icon name={getItemIconName(item.shapeType, item.type)} />
-      </div>
+      {item.box ? (
+        <BoxPreview item={item} />
+      ) : item.type === 'BUTTON' ? (
+        <ButtonPreview item={item} />
+      ) : (
+        <div className="lookout-library-icon">
+          <Icon name={getItemIconName(item.shapeType, item.type)} />
+        </div>
+      )}
       <div className="lookout-library-label">{item.label}</div>
     </div>
   );
@@ -320,7 +617,7 @@ export function Toolbox({ onAdd, onOpenAssetLibrary }: ToolboxProps) {
   const handleAdd = useCallback(
     (item: ToolboxItem) => {
       setActiveId(item.id);
-      if (item.block) {
+      if (item.block || item.box) {
         const store = useProjectStore.getState();
         const placement = nextBlockPosition(
           store.elements,
@@ -328,13 +625,22 @@ export function Toolbox({ onAdd, onOpenAssetLibrary }: ToolboxProps) {
           item.width,
         );
         const rootId = `el-${uuidv4()}`;
-        const elements = createBlockElementsFromToolboxItem(
-          item,
-          rootId,
-          placement.x,
-          placement.y,
-          defaultTheme(),
-        );
+        const theme = defaultTheme();
+        const elements = item.box
+          ? createBoxElementsFromToolboxItem(
+              item,
+              rootId,
+              placement.x,
+              placement.y,
+              theme,
+            )
+          : createBlockElementsFromToolboxItem(
+              item,
+              rootId,
+              placement.x,
+              placement.y,
+              theme,
+            );
         for (const element of elements) {
           store.addElement(element);
         }

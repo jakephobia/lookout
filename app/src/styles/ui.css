@@ -508,11 +508,47 @@ aside[aria-label^='Pannello Propriet'] .ui-segmented--sm button {
   cursor: pointer;
 }
 
-[data-layer-id] .ui-select {
-  height: var(--layer-control-size);
-  min-height: var(--layer-control-size);
-  padding-top: 0;
-  padding-bottom: 0;
+.ui-layers-scroll {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  flex: 1 1 auto;
+  min-height: 0;
+  max-height: min(45vh, 380px);
+  overflow-x: hidden;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--color-scrollbar-thumb) transparent;
+}
+
+.ui-layer-row {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  flex-wrap: nowrap;
+  gap: 2px;
+  height: 30px;
+  min-height: 30px;
+  max-height: 30px;
+  padding: 0 var(--space-1);
+  overflow: hidden;
+  white-space: nowrap;
+}
+
+.ui-layer-row .ui-layer-select {
+  width: 22px;
+  height: 22px;
+  min-width: 22px;
+  min-height: 22px;
+  padding: 0;
+}
+
+.ui-layer-row .ui-icon-button {
+  width: 22px;
+  height: 22px;
+  min-width: 22px;
+  min-height: 22px;
+  padding: 0;
 }
 
 .ui-layer-search .ui-icon-button {

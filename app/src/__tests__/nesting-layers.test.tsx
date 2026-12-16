@@ -446,7 +446,7 @@ describe('LayersPanel', () => {
     unmount();
   });
 
-  it("rende l'albero gerarchico con livelli e etichette del genitore", () => {
+  it("rende l'albero gerarchico con livelli e senza etichetta genitore nella riga", () => {
     const store = useProjectStore.getState();
     act(() => {
       store.addElement(
@@ -476,95 +476,53 @@ describe('LayersPanel', () => {
 
     const childItem = itemWithText(container, 'Forma · Figlio A');
     expect(childItem?.getAttribute('aria-level')).toBe('2');
-    expect(childItem?.textContent).toContain('Contenitore A');
+    // La riga compatta non ripete più il genitore su una seconda riga
+    expect(childItem?.textContent).not.toContain('Contenitore A');
 
     const rootItem = itemWithText(container, 'Forma · Radice');
     expect(rootItem?.getAttribute('aria-level')).toBe('1');
     unmount();
   });
 
-  it('il controllo di sgancio rimuove il parentId', () => {
+  it('non mostra il select contenitore ma mantiene la gerarchia e il parentId nel modello', () => {
     const store = useProjectStore.getState();
     act(() => {
-      store.addElement(makeElement('container-1', { type: 'CONTAINER' }));
-      store.promoteToContainer('container-1');
-      store.addElement(makeElement('child-1', { parentId: 'container-1' }));
-    });
-
-    const { container, unmount } = renderPanel();
-    const childItem = itemWithText(container, 'Forma · chil')!;
-    const select = childItem.querySelector('select')!;
-    expect(select.value).toBe('container-1');
-
-    act(() => {
-      select.value = '';
-      select.dispatchEvent(new Event('change', { bubbles: true }));
-    });
-
-    expect(
-      useProjectStore.getState().elements.find(el => el.id === 'child-1')
-        ?.parentId,
-    ).toBeUndefined();
-    // Dopo il detach l'elemento torna al livello 1 dell'albero
-    expect(
-      itemWithText(container, 'Forma · chil')?.getAttribute('aria-level'),
-    ).toBe('1');
-    unmount();
-  });
-
-  it('il controllo di collegamento imposta il parentId su un contenitore ammissibile', () => {
-    const store = useProjectStore.getState();
-    act(() => {
-      store.addElement(makeElement('root-1'));
-      store.addElement(makeElement('container-1', { type: 'CONTAINER' }));
-      store.promoteToContainer('container-1');
-    });
-
-    const { container, unmount } = renderPanel();
-    const rootItem = itemWithText(container, 'Forma · root')!;
-    const select = rootItem.querySelector('select')!;
-    expect(select.value).toBe('');
-
-    act(() => {
-      select.value = 'container-1';
-      select.dispatchEvent(new Event('change', { bubbles: true }));
-    });
-
-    expect(
-      useProjectStore.getState().elements.find(el => el.id === 'root-1')
-        ?.parentId,
-    ).toBe('container-1');
-    unmount();
-  });
-
-  it('le opzioni di collegamento non includono l elemento né i suoi discendenti', () => {
-    const store = useProjectStore.getState();
-    act(() => {
-      store.addElement(makeElement('container-1', { type: 'CONTAINER' }));
+      store.addElement(
+        makeElement('container-1', { type: 'CONTAINER', label: 'Riquadro' }),
+      );
       store.promoteToContainer('container-1');
       store.addElement(
-        makeElement('child-1', { parentId: 'container-1', type: 'CONTAINER' }),
+        makeElement('child-1', { parentId: 'container-1', label: 'Figlio' }),
       );
-      store.promoteToContainer('child-1');
-      store.addElement(makeElement('grandchild-1', { parentId: 'child-1' }));
-      // Contenitore locked: non deve essere proponibile come nuovo genitore
       store.addElement(
-        makeElement('locked-1', { type: 'CONTAINER', locked: true }),
+        makeElement('nested-1', {
+          parentId: 'container-1',
+          type: 'CONTAINER',
+          label: 'Annidato',
+        }),
       );
-      store.promoteToContainer('locked-1');
+      store.promoteToContainer('nested-1');
+      store.addElement(
+        makeElement('grandchild-1', { parentId: 'nested-1', label: 'Nipote' }),
+      );
     });
 
     const { container, unmount } = renderPanel();
-    const childItem = itemWithText(container, 'Contenitore · chil')!;
-    const select = childItem.querySelector('select')!;
-    const values = Array.from(select.querySelectorAll('option')).map(
-      option => option.value,
-    );
+    expect(container.querySelector('select')).toBeNull();
+    expect(container.querySelector('[aria-label*="contenitore"]')).toBeNull();
+    expect(container.querySelector('[aria-label*="Sgancia"]')).toBeNull();
 
-    expect(values).not.toContain('child-1'); // se stesso
-    expect(values).not.toContain('grandchild-1'); // discendente → ciclo
-    expect(values).not.toContain('locked-1'); // container locked
-    expect(values).toContain('container-1'); // genitore già valido
+    // La gerarchia resta visibile tramite aria-level e il modello resta intatto
+    expect(
+      itemWithText(container, 'Forma · Figlio')?.getAttribute('aria-level'),
+    ).toBe('2');
+    expect(
+      itemWithText(container, 'Forma · Nipote')?.getAttribute('aria-level'),
+    ).toBe('3');
+    const child = useProjectStore
+      .getState()
+      .elements.find(el => el.id === 'child-1');
+    expect(child?.parentId).toBe('container-1');
     unmount();
   });
 

@@ -544,4 +544,95 @@ describe('LayersPanel — livelli avanzati', () => {
     ]);
     unmount();
   });
+
+  it('racchiude la lista in un contenitore scrollabile dedicato', () => {
+    const store = useProjectStore.getState();
+    act(() => {
+      store.addElement(makeElement('a', { label: 'A' }));
+      store.addElement(makeElement('b', { label: 'B' }));
+    });
+    const { container, unmount } = renderPanel();
+
+    const scroll = container.querySelector<HTMLElement>('[data-layers-scroll]');
+    expect(scroll).not.toBeNull();
+    expect(scroll?.style.overflowY).toBe('auto');
+    expect(Number.parseFloat(scroll?.style.minHeight ?? 'NaN')).toBe(0);
+    expect(scroll?.style.maxHeight).not.toBe('');
+    expect(scroll?.querySelector('[role="tree"]')).not.toBeNull();
+    // La ricerca resta fissa sopra il contenitore scrollabile
+    expect(scroll?.querySelector('input')).toBeNull();
+    const search = container.querySelector(
+      'input[aria-label="Cerca livello per nome o tipo"]',
+    );
+    expect(search).not.toBeNull();
+    expect(scroll?.contains(search!)).toBe(false);
+    unmount();
+  });
+
+  it('non mostra il dropdown contenitore nella UI dei livelli', () => {
+    const store = useProjectStore.getState();
+    act(() => {
+      store.addElement(makeElement('container-1', { type: 'CONTAINER' }));
+      store.promoteToContainer('container-1');
+      store.addElement(
+        makeElement('child-1', { parentId: 'container-1', label: 'Figlio' }),
+      );
+      store.addElement(makeElement('root-1', { label: 'Radice' }));
+    });
+    const { container, unmount } = renderPanel();
+
+    expect(container.querySelector('select')).toBeNull();
+    expect(container.querySelector('[aria-label*="contenitore"]')).toBeNull();
+    expect(container.querySelector('[aria-label*="Sgancia"]')).toBeNull();
+    // Il parentId resta nel modello e la gerarchia resta resa
+    expect(
+      useProjectStore.getState().elements.find(el => el.id === 'child-1')
+        ?.parentId,
+    ).toBe('container-1');
+    expect(
+      container
+        .querySelector('[data-layer-id="child-1"]')
+        ?.closest('[role="treeitem"]')
+        ?.getAttribute('aria-level'),
+    ).toBe('2');
+    unmount();
+  });
+
+  it('rende ogni livello su una sola riga compatta senza seconda riga genitore', () => {
+    const store = useProjectStore.getState();
+    act(() => {
+      store.addElement(
+        makeElement('container-1', { type: 'CONTAINER', label: 'Gruppo' }),
+      );
+      store.promoteToContainer('container-1');
+      store.addElement(
+        makeElement('child-1', { parentId: 'container-1', label: 'Figlio' }),
+      );
+    });
+    const { container, unmount } = renderPanel();
+
+    const row = rowById(container, 'child-1');
+    expect(row.style.display).toBe('flex');
+    expect(row.style.flexDirection).toBe('row');
+    expect(row.style.flexWrap).toBe('nowrap');
+    const rowHeight = Number.parseFloat(row.style.height);
+    expect(rowHeight).toBeGreaterThanOrEqual(28);
+    expect(rowHeight).toBeLessThanOrEqual(34);
+    // Tutti i controlli principali sono nella stessa riga, nessun testo genitore
+    expect(row.querySelector('[data-layer-label]')?.textContent).toBe(
+      'Forma · Figlio',
+    );
+    expect(row.textContent).not.toContain('Gruppo');
+    expect(row.querySelectorAll('button').length).toBeGreaterThan(0);
+    expect(
+      row.querySelector('[aria-label="Seleziona Forma · Figlio"]'),
+    ).not.toBeNull();
+    expect(
+      row.querySelector('[aria-label="Nascondi elemento"]'),
+    ).not.toBeNull();
+    expect(row.querySelector('[aria-label="Blocca elemento"]')).not.toBeNull();
+    expect(row.querySelector('[role="group"]')).not.toBeNull();
+    expect(row.querySelector('[aria-label="Elimina livello"]')).not.toBeNull();
+    unmount();
+  });
 });

@@ -6,6 +6,11 @@ import type { Asset, Project } from './types';
 const ASSETS_STORE = 'assets';
 const PROJECTS_STORE = 'projects';
 const MAX_ASSET_BYTES = 20 * 1024 * 1024;
+const COMPRESSED_UPDATE_MIMES = new Set([
+  'image/png',
+  'image/jpeg',
+  'image/webp',
+]);
 
 type AssetType = Asset['type'];
 
@@ -27,6 +32,19 @@ const TYPE_BY_MIME: Record<string, AssetType> = {
   'image/gif': 'gif',
   'image/svg+xml': 'svg',
 };
+
+function validateCompressedUpdateBlob(blob: Blob): void {
+  if (!blob || blob.size <= 0) {
+    throw new Error('Asset blob must not be empty');
+  }
+  if (blob.size > MAX_ASSET_BYTES) {
+    throw new Error('Asset exceeds the 20 MB size limit');
+  }
+  const mime = (blob.type ?? '').toLowerCase();
+  if (!COMPRESSED_UPDATE_MIMES.has(mime)) {
+    throw new Error(`Unsupported compressed asset MIME type: ${blob.type}`);
+  }
+}
 
 export class AssetRepository {
   private db: Database;
@@ -120,6 +138,41 @@ export class AssetRepository {
     this.memory.set(asset.id, asset);
     this.hashIndex.set(hash, asset.id);
     return asset;
+  }
+
+  /**
+   * Sostituisce il blob di un asset esistente mantenendo id, nome e tipo.
+   * Valida blob non vuoto, MIME del flusso compressione e limite 20 MB;
+   * calcola il nuovo hash SHA-256 e rifiuta conflitti con un altro asset
+   * (dedup: un hash appartiene a un solo asset id). Persiste il record
+   * aggiornato e aggiorna la cache solo dopo il successo del DB.
+   * Ritorna null se l'asset non esiste.
+   */
+  async updateAssetBlob(id: string, blob: Blob): Promise<Asset | null> {
+    validateCompressedUpdateBlob(blob);
+    const current = this.memory.get(id);
+    if (!current) {
+      return null;
+    }
+    const hash = await hashBlob(blob.slice());
+    const existingId = this.hashIndex.get(hash);
+    if (typeof existingId !== 'undefined' && existingId !== id) {
+      throw new Error(
+        'An asset with the same compressed content already exists',
+      );
+    }
+    const updated: Asset = {
+      ...current,
+      hash,
+      blob,
+    };
+    await this.db.objectStore(ASSETS_STORE).put(updated);
+    this.memory.set(id, updated);
+    if (current.hash !== hash && this.hashIndex.get(current.hash) === id) {
+      this.hashIndex.delete(current.hash);
+    }
+    this.hashIndex.set(hash, id);
+    return updated;
   }
 
   /**

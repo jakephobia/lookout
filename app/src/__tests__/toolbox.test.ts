@@ -1,14 +1,31 @@
 import { describe, expect, it } from 'vitest';
 import {
+  createBlockElementsFromToolboxItem,
+  createBoxElementsFromToolboxItem,
+  createButtonElement,
+  createContainerElement,
+  createDividerElement,
+  createElementFromToolboxItem,
+  createGroupElement,
+  createImageElement,
+  createShapeElement,
+  createTextElement,
+  defaultTheme,
+  TOOLBOX_ITEMS,
   toolboxCategories,
   toolboxItemsByCategory,
 } from '../store/elementFactory';
 
 describe('Toolbox categories', () => {
-  it('returns all 12 categories', () => {
+  it('returns all 14 categories with Bottoni CTA right after Box', () => {
     const categories = toolboxCategories();
-    expect(categories).toHaveLength(12);
+    expect(categories).toHaveLength(14);
     expect(categories).toContain('Blocchi');
+    expect(categories).toContain('Box');
+    expect(categories).toContain('Bottoni CTA');
+    expect(categories.indexOf('Bottoni CTA')).toBe(
+      categories.indexOf('Box') + 1,
+    );
     expect(categories).toContain('Testo');
     expect(categories).toContain('Forme');
     expect(categories).toContain('Poligoni');
@@ -43,6 +60,68 @@ describe('Toolbox items', () => {
       expect(item.category).toBe('Blocchi');
       expect(item.type).toBe('CONTAINER');
       expect(item.block).toBeDefined();
+    });
+  });
+
+  it('returns the 7 generated Box presets in Box category', () => {
+    const items = toolboxItemsByCategory('Box');
+    expect(items).toHaveLength(7);
+    expect(items.map(item => item.label)).toEqual([
+      'Card arrotondata',
+      'Box netto',
+      'Box con bordo',
+      'Box tratteggiato',
+      'Pillola / Badge',
+      'Banner / Striscia',
+      'Box con barra accento',
+    ]);
+    expect(items.map(item => item.id)).toEqual([
+      'box-card',
+      'box-sharp',
+      'box-bordered',
+      'box-dashed',
+      'box-pill',
+      'box-banner',
+      'box-accent',
+    ]);
+    items.forEach(item => {
+      expect(item.category).toBe('Box');
+      expect(item.type).toBe('CONTAINER');
+      expect(item.box).toBeDefined();
+      expect(item.block).toBeUndefined();
+    });
+  });
+
+  it('returns the 6 CTA button presets in Bottoni CTA category', () => {
+    const items = toolboxItemsByCategory('Bottoni CTA');
+    expect(items).toHaveLength(6);
+    expect(items.map(item => item.id)).toEqual([
+      'cta-rounded',
+      'cta-sharp',
+      'cta-pill',
+      'cta-outline',
+      'cta-arrow',
+      'cta-compact',
+    ]);
+    expect(items.map(item => item.label)).toEqual([
+      'CTA arrotondato',
+      'CTA rettangolare',
+      'CTA pillola',
+      'CTA contorno',
+      'CTA con freccia',
+      'CTA compatto',
+    ]);
+    items.forEach(item => {
+      expect(item.category).toBe('Bottoni CTA');
+      expect(item.type).toBe('BUTTON');
+      expect(item.shapeType).toBe(item.id);
+      expect(item.defaults.href).toBe('');
+      expect(item.defaults.textAlign).toBe('center');
+      expect(item.defaults.borderStyle).toBeDefined();
+      expect(item.defaults.fill).toBeDefined();
+      expect(item.defaults.stroke).toBeDefined();
+      expect(item.defaults.label).toBeTruthy();
+      expect(item.defaults.text).toBe(item.defaults.label);
     });
   });
 
@@ -186,12 +265,268 @@ describe('Toolbox items', () => {
 });
 
 describe('Toolbox item count', () => {
-  it('has 42 total items across all categories', () => {
+  it('has 55 total items across all categories', () => {
     const categories = toolboxCategories();
     let total = 0;
     for (const category of categories) {
       total += toolboxItemsByCategory(category).length;
     }
-    expect(total).toBe(42);
+    expect(total).toBe(55);
+  });
+});
+
+describe('Toolbox nuovi elementi: bordo 0 di default', () => {
+  const theme = defaultTheme();
+
+  it('crea forme, bottoni, immagini, gruppi, container e blocchi con strokeWidth 0', () => {
+    const exceptions = new Set(['shape-line', 'email-divider', 'cta-outline']);
+    for (const item of TOOLBOX_ITEMS) {
+      if (exceptions.has(item.id) || item.block || item.box) {
+        continue;
+      }
+      const element = createElementFromToolboxItem(
+        item,
+        `el-${item.id}`,
+        0,
+        0,
+        theme,
+      );
+      expect(element.strokeWidth, item.id).toBe(0);
+    }
+  });
+
+  it('i box hanno bordo 1 solo per con bordo/tratteggiato, 0 per gli altri, e figlio con parentId corretto', () => {
+    for (const item of toolboxItemsByCategory('Box')) {
+      const [root, child] = createBoxElementsFromToolboxItem(
+        item,
+        `el-${item.id}`,
+        10,
+        20,
+        theme,
+      );
+      expect(root, item.id).toBeDefined();
+      expect(root?.type).toBe('CONTAINER');
+      expect(root?.parentId).toBeUndefined();
+      expect(root?.x).toBe(10);
+      expect(root?.y).toBe(20);
+      expect(root?.width).toBe(item.width);
+      expect(root?.height).toBe(item.height);
+      expect(root?.shapeType).toBe(item.shapeType);
+      const expectedBorder =
+        item.id === 'box-bordered' || item.id === 'box-dashed' ? 1 : 0;
+      expect(root?.strokeWidth, item.id).toBe(expectedBorder);
+      expect(root?.fill, item.id).toBeDefined();
+      expect(root?.stroke, item.id).toBeDefined();
+      expect(root?.borderStyle, item.id).toBeDefined();
+      expect(root?.cornerRadius, item.id).toBeGreaterThanOrEqual(0);
+      if (item.id === 'box-dashed') {
+        expect(root?.borderStyle).toBe('dashed');
+      }
+      if (item.id === 'box-bordered') {
+        expect(root?.borderStyle).toBe('solid');
+      }
+      expect(child, item.id).toBeDefined();
+      expect(child?.id).toBe(`el-${item.id}-text`);
+      expect(child?.type).toBe('TEXT');
+      expect(child?.parentId).toBe(root?.id);
+      expect(child?.strokeWidth, item.id).toBe(0);
+      // Il figlio testuale è già posizionato dentro il box con padding.
+      expect(child!.x).toBeGreaterThan(10);
+      expect(child!.y).toBeGreaterThan(20);
+      expect(child!.x + child!.width).toBeLessThanOrEqual(
+        (root?.x ?? 0) + (root?.width ?? 0),
+      );
+      expect(child!.y + child!.height).toBeLessThanOrEqual(
+        (root?.y ?? 0) + (root?.height ?? 0),
+      );
+      expect(child?.fill).toBe('transparent');
+    }
+  });
+
+  it('blocchi e box restano multi-elemento: createElementFromToolboxItem ritorna la radice', () => {
+    const boxItem = TOOLBOX_ITEMS.find(item => item.id === 'box-card')!;
+    const root = createElementFromToolboxItem(boxItem, 'root-box', 0, 0, theme);
+    expect(root.id).toBe('root-box');
+    expect(root.type).toBe('CONTAINER');
+    expect(root.shapeType).toBe('box-card');
+
+    const blockItem = TOOLBOX_ITEMS.find(item => item.id === 'block-header')!;
+    const elements = createBlockElementsFromToolboxItem(
+      blockItem,
+      'root-block',
+      0,
+      0,
+      theme,
+    );
+    expect(elements.length).toBeGreaterThan(1);
+  });
+
+  it('mantiene visibili le linee (stroke 2), i divider (stroke 1) e la CTA contorno (stroke 2)', () => {
+    const line = TOOLBOX_ITEMS.find(item => item.id === 'shape-line');
+    const divider = TOOLBOX_ITEMS.find(item => item.id === 'email-divider');
+    const outline = TOOLBOX_ITEMS.find(item => item.id === 'cta-outline');
+    expect(line?.defaults.strokeWidth).toBe(2);
+    expect(divider?.defaults.strokeWidth).toBe(1);
+    expect(outline?.defaults.strokeWidth).toBe(2);
+    expect(line?.defaults.strokeWidth).toBeGreaterThan(0);
+    expect(divider?.defaults.strokeWidth).toBeGreaterThan(0);
+    expect(outline?.defaults.strokeWidth).toBeGreaterThan(0);
+  });
+
+  it('createElementFromToolboxItem preserva i default completi dei bottoni CTA', () => {
+    const expected: Record<
+      string,
+      {
+        width: number;
+        height: number;
+        fill: string;
+        stroke: string;
+        strokeWidth: number;
+        cornerRadius: number;
+        color: string;
+        fontSize: number;
+        text: string;
+      }
+    > = {
+      'cta-rounded': {
+        width: 220,
+        height: 56,
+        fill: '#2563eb',
+        stroke: '#2563eb',
+        strokeWidth: 0,
+        cornerRadius: 10,
+        color: '#ffffff',
+        fontSize: 16,
+        text: 'Scopri di più',
+      },
+      'cta-sharp': {
+        width: 220,
+        height: 56,
+        fill: '#1e293b',
+        stroke: '#1e293b',
+        strokeWidth: 0,
+        cornerRadius: 0,
+        color: '#ffffff',
+        fontSize: 16,
+        text: 'Scopri di più',
+      },
+      'cta-pill': {
+        width: 220,
+        height: 56,
+        fill: '#0f766e',
+        stroke: '#0f766e',
+        strokeWidth: 0,
+        cornerRadius: 28,
+        color: '#ffffff',
+        fontSize: 16,
+        text: 'Scopri di più',
+      },
+      'cta-outline': {
+        width: 220,
+        height: 56,
+        fill: 'transparent',
+        stroke: '#2563eb',
+        strokeWidth: 2,
+        cornerRadius: 10,
+        color: '#2563eb',
+        fontSize: 16,
+        text: 'Scopri di più',
+      },
+      'cta-arrow': {
+        width: 240,
+        height: 56,
+        fill: '#2563eb',
+        stroke: '#2563eb',
+        strokeWidth: 0,
+        cornerRadius: 28,
+        color: '#ffffff',
+        fontSize: 16,
+        text: 'Scopri di più →',
+      },
+      'cta-compact': {
+        width: 156,
+        height: 44,
+        fill: '#be123c',
+        stroke: '#be123c',
+        strokeWidth: 0,
+        cornerRadius: 6,
+        color: '#ffffff',
+        fontSize: 14,
+        text: 'Iscriviti ora',
+      },
+    };
+    for (const item of toolboxItemsByCategory('Bottoni CTA')) {
+      const element = createElementFromToolboxItem(
+        item,
+        `el-${item.id}`,
+        12,
+        34,
+        theme,
+      );
+      const spec = expected[item.id]!;
+      expect(element, item.id).toMatchObject({
+        id: `el-${item.id}`,
+        type: 'BUTTON',
+        x: 12,
+        y: 34,
+        width: spec.width,
+        height: spec.height,
+        fill: spec.fill,
+        stroke: spec.stroke,
+        strokeWidth: spec.strokeWidth,
+        cornerRadius: spec.cornerRadius,
+        color: spec.color,
+        fontSize: spec.fontSize,
+        fontWeight: 'bold',
+        borderStyle: 'solid',
+        textAlign: 'center',
+        label: spec.text,
+        text: spec.text,
+        href: '',
+      });
+    }
+  });
+
+  it('email-cta resta coerente con href vuoto di default', () => {
+    const emailCta = TOOLBOX_ITEMS.find(item => item.id === 'email-cta')!;
+    const element = createElementFromToolboxItem(
+      emailCta,
+      'el-email-cta',
+      0,
+      0,
+      theme,
+    );
+    expect(element.type).toBe('BUTTON');
+    expect(element.href).toBe('');
+    expect(element.label).toBe("Chiama all'azione");
+  });
+
+  it('gli elementi testo non mostrano bordo', () => {
+    for (const item of toolboxItemsByCategory('Testo')) {
+      const element = createElementFromToolboxItem(
+        item,
+        `el-${item.id}`,
+        0,
+        0,
+        theme,
+      );
+      expect(element.strokeWidth, item.id).toBe(0);
+      expect(element.borderStyle, item.id).toBe('none');
+    }
+  });
+
+  it('le factory dirette creano elementi con bordo 0 (tranne il divider)', () => {
+    const created = [
+      createTextElement('t', 0, 0, theme),
+      createShapeElement('s', 0, 0, theme),
+      createButtonElement('b', 0, 0, theme),
+      createImageElement('i', 0, 0, theme),
+      createGroupElement('g', 0, 0, theme),
+      createContainerElement('c', 0, 0, theme),
+    ];
+    for (const element of created) {
+      expect(element.strokeWidth, element.type).toBe(0);
+    }
+    expect(createDividerElement('d', 0, 0, theme).strokeWidth).toBe(1);
   });
 });

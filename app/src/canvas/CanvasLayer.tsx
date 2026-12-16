@@ -13,9 +13,11 @@ import { collectDescendantIds, getVisibleElements } from '../utils/elementTree';
 import {
   getColumnLines,
   getRowLines,
-  snapElementX,
-  snapElementY,
+  getSnapGuideTargets,
+  snapElementToGuides,
   snapResizeBox,
+  snapResizeBoxToGuides,
+  type SnapGuideTarget,
   type SnapResizeFixedEdges,
 } from '../utils/snapping';
 import { useDesignTokens } from '../design/useDesignTokens';
@@ -107,6 +109,8 @@ export interface TransformSnapOptions {
   pageHeight: number;
   preserveAspectRatio: boolean;
   fixedEdges?: SnapResizeFixedEdges;
+  /** Guide di allineamento dagli altri elementi visibili. */
+  targets?: readonly SnapGuideTarget[];
 }
 
 /** Applica lo snap di resize al patch finale di un elemento. */
@@ -123,22 +127,35 @@ export function applyResizeSnapToPatch(
   ) {
     return patch;
   }
-  const box = snapResizeBox({
-    x: patch.x,
-    y: patch.y,
-    width: patch.width,
-    height: patch.height,
-    pageWidth: options.pageWidth,
-    pageHeight: options.pageHeight,
-    preserveAspectRatio: options.preserveAspectRatio,
-    fixedEdges: options.fixedEdges,
-  });
+  const snapped =
+    typeof options.targets !== 'undefined'
+      ? snapResizeBoxToGuides({
+          x: patch.x,
+          y: patch.y,
+          width: patch.width,
+          height: patch.height,
+          pageWidth: options.pageWidth,
+          pageHeight: options.pageHeight,
+          preserveAspectRatio: options.preserveAspectRatio,
+          fixedEdges: options.fixedEdges,
+          targets: options.targets,
+        })
+      : snapResizeBox({
+          x: patch.x,
+          y: patch.y,
+          width: patch.width,
+          height: patch.height,
+          pageWidth: options.pageWidth,
+          pageHeight: options.pageHeight,
+          preserveAspectRatio: options.preserveAspectRatio,
+          fixedEdges: options.fixedEdges,
+        });
   return {
     ...patch,
-    x: box.x,
-    y: box.y,
-    width: box.width,
-    height: box.height,
+    x: snapped.x,
+    y: snapped.y,
+    width: snapped.width,
+    height: snapped.height,
   };
 }
 
@@ -286,9 +303,20 @@ function effectiveHeight(element: CanvasElement): number {
 
 interface DragGuideState {
   id: string | null;
-  guideX: number | null;
-  guideY: number | null;
+  guideXs: number[];
+  guideYs: number[];
 }
+
+interface ResizeGuideState {
+  guideXs: number[];
+  guideYs: number[];
+}
+
+function sameGuideLines(a: readonly number[], b: readonly number[]): boolean {
+  return a.length === b.length && a.every((value, index) => value === b[index]);
+}
+
+const NO_GUIDES: number[] = [];
 
 export function CanvasLayer() {
   const {
@@ -331,13 +359,13 @@ export function CanvasLayer() {
   const [nodesVersion, setNodesVersion] = useState(0);
   const [dragGuide, setDragGuide] = useState<DragGuideState>({
     id: null,
-    guideX: null,
-    guideY: null,
+    guideXs: NO_GUIDES,
+    guideYs: NO_GUIDES,
   });
-  const [resizeGuide, setResizeGuide] = useState<{
-    guideX: number | null;
-    guideY: number | null;
-  }>({ guideX: null, guideY: null });
+  const [resizeGuide, setResizeGuide] = useState<ResizeGuideState>({
+    guideXs: NO_GUIDES,
+    guideYs: NO_GUIDES,
+  });
   const [transforming, setTransforming] = useState(false);
 
   const registerNode = useCallback((id: string, node: KonvaNode) => {
@@ -405,54 +433,55 @@ export function CanvasLayer() {
   const handleElementDragStart = useCallback(
     (id: string) => {
       if (!snapEnabled) {
-        setDragGuide({ id, guideX: null, guideY: null });
+        setDragGuide({ id, guideXs: NO_GUIDES, guideYs: NO_GUIDES });
         return;
       }
       const element = elements.find(el => el.id === id);
       if (!element) {
-        setDragGuide({ id, guideX: null, guideY: null });
+        setDragGuide({ id, guideXs: NO_GUIDES, guideYs: NO_GUIDES });
         return;
       }
-      const xResult = snapElementX({
+      const targets = getSnapGuideTargets(visibleElements, id);
+      const result = snapElementToGuides({
         x: element.x,
-        width: effectiveWidth(element),
-        pageWidth,
-      });
-      const yResult = snapElementY({
         y: element.y,
+        width: effectiveWidth(element),
         height: effectiveHeight(element),
+        pageWidth,
         pageHeight,
+        targets,
       });
       setDragGuide({
         id,
-        guideX: xResult.guideX,
-        guideY: yResult.guideY,
+        guideXs: result.guideXs,
+        guideYs: result.guideYs,
       });
     },
-    [snapEnabled, elements, pageWidth, pageHeight],
+    [snapEnabled, elements, visibleElements, pageWidth, pageHeight],
   );
 
   const handleElementDragMove = useCallback(
     (id: string, x: number, y: number): number | null => {
       if (!snapEnabled) {
-        setDragGuide({ id, guideX: null, guideY: null });
+        setDragGuide({ id, guideXs: NO_GUIDES, guideYs: NO_GUIDES });
         return null;
       }
       const element = elements.find(el => el.id === id);
       if (!element) {
-        setDragGuide({ id, guideX: null, guideY: null });
+        setDragGuide({ id, guideXs: NO_GUIDES, guideYs: NO_GUIDES });
         return null;
       }
-      // X e Y sono indipendenti: ognuno aggancia al proprio bordo più vicino.
-      const xResult = snapElementX({
+      // X e Y sono indipendenti: ognuno aggancia bordi/centro alle guide
+      // degli altri elementi o della pagina, con fallback griglia.
+      const targets = getSnapGuideTargets(visibleElements, id);
+      const result = snapElementToGuides({
         x,
-        width: effectiveWidth(element),
-        pageWidth,
-      });
-      const yResult = snapElementY({
         y,
+        width: effectiveWidth(element),
         height: effectiveHeight(element),
+        pageWidth,
         pageHeight,
+        targets,
       });
       // ElementRenderer applica live solo la X (contratto esistente che
       // ritorna un numero); la Y agganciata va quindi scritta qui sul nodo.
@@ -462,23 +491,32 @@ export function CanvasLayer() {
         // la top-left agganciata prima di applicarla.
         node.y(
           CENTER_BASED_SHAPE_TYPES.has(element.shapeType ?? '')
-            ? yResult.y + element.height / 2
-            : yResult.y,
+            ? result.y + element.height / 2
+            : result.y,
         );
       }
-      setDragGuide({
-        id,
-        guideX: xResult.guideX,
-        guideY: yResult.guideY,
+      setDragGuide(previous => {
+        if (
+          previous.id === id &&
+          sameGuideLines(previous.guideXs, result.guideXs) &&
+          sameGuideLines(previous.guideYs, result.guideYs)
+        ) {
+          return previous;
+        }
+        return {
+          id,
+          guideXs: result.guideXs,
+          guideYs: result.guideYs,
+        };
       });
-      return xResult.x;
+      return result.x;
     },
-    [snapEnabled, elements, pageWidth, pageHeight],
+    [snapEnabled, elements, visibleElements, pageWidth, pageHeight],
   );
 
   const handleElementDragEnd = useCallback(
     (id: string, x: number, y: number) => {
-      setDragGuide({ id: null, guideX: null, guideY: null });
+      setDragGuide({ id: null, guideXs: NO_GUIDES, guideYs: NO_GUIDES });
       if (!snapEnabled) {
         moveElement(id, x, y);
         return;
@@ -489,19 +527,26 @@ export function CanvasLayer() {
         return;
       }
       // Salva entrambe le coordinate agganciate/clampate.
-      const xResult = snapElementX({
+      const targets = getSnapGuideTargets(visibleElements, id);
+      const result = snapElementToGuides({
         x,
-        width: effectiveWidth(element),
-        pageWidth,
-      });
-      const yResult = snapElementY({
         y,
+        width: effectiveWidth(element),
         height: effectiveHeight(element),
+        pageWidth,
         pageHeight,
+        targets,
       });
-      moveElement(id, xResult.x, yResult.y);
+      moveElement(id, result.x, result.y);
     },
-    [snapEnabled, elements, pageWidth, pageHeight, moveElement],
+    [
+      snapEnabled,
+      elements,
+      visibleElements,
+      pageWidth,
+      pageHeight,
+      moveElement,
+    ],
   );
 
   const handleElementDoubleClick = useCallback(
@@ -520,6 +565,12 @@ export function CanvasLayer() {
 
   const handleTransformStart = useCallback(() => {
     setTransforming(true);
+    setResizeGuide(previous => {
+      if (previous.guideXs.length === 0 && previous.guideYs.length === 0) {
+        return previous;
+      }
+      return { guideXs: NO_GUIDES, guideYs: NO_GUIDES };
+    });
   }, []);
 
   /* eslint-disable complexity */
@@ -530,6 +581,17 @@ export function CanvasLayer() {
     const updatesById = new Map<string, Partial<CanvasElement>>();
     const currentPageWidth = useProjectStore.getState().page.width;
     const currentPageHeight = useProjectStore.getState().page.height;
+    const movingIds = new Set<string>(selectedIds);
+    nodes.forEach(node => {
+      const id = nodeToId.current.get(node);
+      if (id) {
+        movingIds.add(id);
+      }
+    });
+    const snapTargets = getSnapGuideTargets(
+      visibleElements,
+      Array.from(movingIds),
+    );
 
     nodes.forEach(node => {
       const id = nodeToId.current.get(node);
@@ -569,6 +631,7 @@ export function CanvasLayer() {
             preserveAspectRatio:
               keepRatio && fixed.widthChanged && fixed.heightChanged,
             fixedEdges: fixed,
+            targets: snapTargets,
           });
         }
       }
@@ -632,8 +695,15 @@ export function CanvasLayer() {
     // Un solo comando di undo per l'intera trasformazione multi-selezione.
     updateElements(updates);
     setTransforming(false);
-    setResizeGuide({ guideX: null, guideY: null });
-  }, [elements, updateElements, snapEnabled, keepRatio]);
+    setResizeGuide({ guideXs: NO_GUIDES, guideYs: NO_GUIDES });
+  }, [
+    elements,
+    selectedIds,
+    visibleElements,
+    updateElements,
+    snapEnabled,
+    keepRatio,
+  ]);
   /* eslint-enable complexity */
 
   /* eslint-disable complexity */
@@ -669,7 +739,18 @@ export function CanvasLayer() {
         height: newBox.height / scaleY,
       };
       const fixed = detectFixedEdges(oldLogical, newLogical);
-      const snapped = snapResizeBox({
+      const movingIds = new Set<string>(selectedIds);
+      for (const node of transformerRef.current?.nodes() ?? []) {
+        const id = nodeToId.current.get(node);
+        if (id) {
+          movingIds.add(id);
+        }
+      }
+      const targets = getSnapGuideTargets(
+        visibleElements,
+        Array.from(movingIds),
+      );
+      const snapped = snapResizeBoxToGuides({
         x: newLogical.x,
         y: newLogical.y,
         width: newLogical.width,
@@ -679,15 +760,16 @@ export function CanvasLayer() {
         preserveAspectRatio:
           keepRatio && fixed.widthChanged && fixed.heightChanged,
         fixedEdges: fixed,
+        targets,
       });
       setResizeGuide(previous => {
         if (
-          previous.guideX === snapped.guideX &&
-          previous.guideY === snapped.guideY
+          sameGuideLines(previous.guideXs, snapped.guideXs) &&
+          sameGuideLines(previous.guideYs, snapped.guideYs)
         ) {
           return previous;
         }
-        return { guideX: snapped.guideX, guideY: snapped.guideY };
+        return { guideXs: snapped.guideXs, guideYs: snapped.guideYs };
       });
       return {
         ...newBox,
@@ -697,7 +779,15 @@ export function CanvasLayer() {
         height: snapped.height * scaleY,
       };
     },
-    [snapEnabled, stage, pageWidth, pageHeight, keepRatio],
+    [
+      snapEnabled,
+      stage,
+      pageWidth,
+      pageHeight,
+      keepRatio,
+      selectedIds,
+      visibleElements,
+    ],
   );
   /* eslint-enable complexity */
 
@@ -868,34 +958,36 @@ export function CanvasLayer() {
   }
 
   function renderSnapGuides() {
-    const guideX =
-      dragGuide.id !== null ? dragGuide.guideX : resizeGuide.guideX;
-    const guideY =
-      dragGuide.id !== null ? dragGuide.guideY : resizeGuide.guideY;
-    if (guideX === null && guideY === null) {
+    const activeGuides = dragGuide.id !== null ? dragGuide : resizeGuide;
+    const { guideXs, guideYs } = activeGuides;
+    if (guideXs.length === 0 && guideYs.length === 0) {
       return null;
     }
     const width = pageWidth > 0 ? pageWidth : stage ? stage.width() : 0;
     return (
       <>
-        {guideX !== null && (
+        {guideXs.map((guideX, index) => (
           <Line
+            key={`snap-guide-vertical-${index}-${guideX}`}
             name="snap-guide-vertical"
             points={[guideX, 0, guideX, gridHeight]}
             stroke={selectionColor}
             strokeWidth={2}
+            dash={[6, 4]}
             listening={false}
           />
-        )}
-        {guideY !== null && (
+        ))}
+        {guideYs.map((guideY, index) => (
           <Line
+            key={`snap-guide-horizontal-${index}-${guideY}`}
             name="snap-guide-horizontal"
             points={[0, guideY, width, guideY]}
             stroke={selectionColor}
             strokeWidth={2}
+            dash={[6, 4]}
             listening={false}
           />
-        )}
+        ))}
       </>
     );
   }

@@ -250,6 +250,136 @@ describe('asset-storage', () => {
     // Il progetto originale non è mutato
     expect(project.data.assets).toHaveLength(0);
   });
+
+  /* updateAssetBlob sostituisce blob/hash mantenendo id, nome e dedup */
+  it('updateAssetBlob aggiorna blob e hash persistendo nel DB', async () => {
+    const db = makeFakeDb();
+    const repo = new AssetRepository(db);
+    await repo.init();
+
+    const original = await repo.upsertAsset(
+      makeFile('contenuto-originale', 'foto.png'),
+    );
+    const compressedBlob = new Blob(['contenuto-compresso'], {
+      type: 'image/jpeg',
+    });
+
+    const updated = await repo.updateAssetBlob(original.id, compressedBlob);
+
+    expect(updated).not.toBeNull();
+    expect(updated?.id).toBe(original.id);
+    expect(updated?.name).toBe('foto.png');
+    expect(updated?.type).toBe('image');
+    expect(updated?.blob).toBe(compressedBlob);
+    expect(updated?.hash).not.toBe(original.hash);
+
+    // Persistito nel DB: un nuovo repository idratato legge il blob aggiornato.
+    const reloaded = new AssetRepository(db);
+    await reloaded.init();
+    const persisted = reloaded
+      .listAssets()
+      .find(item => item.id === original.id);
+    expect(persisted?.blob).toBe(compressedBlob);
+    expect(persisted?.hash).toBe(updated?.hash);
+
+    // Dedup coerente: stesso contenuto compresso ricaricato ritrova l'asset.
+    const duplicate = Object.assign(
+      new Blob(['contenuto-compresso'], { type: 'image/jpeg' }),
+      { name: 'copia.jpg' },
+    ) as File;
+    const deduped = await repo.upsertAsset(duplicate);
+    expect(deduped.id).toBe(original.id);
+  });
+
+  it('updateAssetBlob ritorna null se l’asset non esiste', async () => {
+    const db = makeFakeDb();
+    const repo = new AssetRepository(db);
+    await repo.init();
+
+    const result = await repo.updateAssetBlob(
+      'asset-inesistente',
+      new Blob(['x'], { type: 'image/jpeg' }),
+    );
+    expect(result).toBeNull();
+  });
+
+  it('updateAssetBlob valida blob vuoto, MIME e limite 20 MB', async () => {
+    const db = makeFakeDb();
+    const repo = new AssetRepository(db);
+    await repo.init();
+    const original = await repo.upsertAsset(
+      makeFile('contenuto-valido', 'foto.png'),
+    );
+
+    await expect(
+      repo.updateAssetBlob(original.id, new Blob([], { type: 'image/jpeg' })),
+    ).rejects.toThrow('empty');
+    await expect(
+      repo.updateAssetBlob(
+        original.id,
+        new Blob(['x'], { type: 'image/svg+xml' }),
+      ),
+    ).rejects.toThrow('Unsupported compressed asset MIME type');
+    await expect(
+      repo.updateAssetBlob(
+        original.id,
+        new Blob([new Uint8Array(20 * 1024 * 1024 + 1)], {
+          type: 'image/jpeg',
+        }),
+      ),
+    ).rejects.toThrow('20 MB');
+
+    const unchanged = repo.listAssets().find(item => item.id === original.id);
+    expect(unchanged?.blob).toBe(original.blob);
+    expect(unchanged?.hash).toBe(original.hash);
+  });
+
+  it('updateAssetBlob accetta image/webp dal flusso compressione', async () => {
+    const db = makeFakeDb();
+    const repo = new AssetRepository(db);
+    await repo.init();
+    const original = await repo.upsertAsset(
+      makeFile('contenuto-webp', 'foto.png'),
+    );
+    const webpBlob = new Blob(['nuovo-webp'], { type: 'image/webp' });
+
+    const updated = await repo.updateAssetBlob(original.id, webpBlob);
+
+    expect(updated?.blob).toBe(webpBlob);
+    expect(updated?.hash).not.toBe(original.hash);
+  });
+
+  it('updateAssetBlob rifiuta hash già associato a un altro asset senza corrompere l’indice', async () => {
+    const db = makeFakeDb();
+    const repo = new AssetRepository(db);
+    await repo.init();
+    const first = await repo.upsertAsset(makeFile('contenuto-a', 'a.png'));
+    const second = await repo.upsertAsset(makeFile('contenuto-b', 'b.png'));
+    const duplicateOfSecond = new Blob(['contenuto-b'], {
+      type: 'image/jpeg',
+    });
+
+    await expect(
+      repo.updateAssetBlob(first.id, duplicateOfSecond),
+    ).rejects.toThrow('same compressed content');
+
+    const firstAfter = repo.listAssets().find(item => item.id === first.id);
+    const secondAfter = repo.listAssets().find(item => item.id === second.id);
+    expect(firstAfter?.blob).toBe(first.blob);
+    expect(firstAfter?.hash).toBe(first.hash);
+    expect(secondAfter?.blob).toBe(second.blob);
+    expect(secondAfter?.hash).toBe(second.hash);
+
+    // Dedup invariata: i due contenuti restano mappati ai rispettivi asset.
+    const dedupSecond = await repo.upsertAsset(
+      makeFile('contenuto-b', 'copia-b.png'),
+    );
+    const dedupFirst = await repo.upsertAsset(
+      makeFile('contenuto-a', 'copia-a.png'),
+    );
+    expect(dedupSecond.id).toBe(second.id);
+    expect(dedupFirst.id).toBe(first.id);
+  });
 });
 
 describe('AssetUploader component', () => {
@@ -324,5 +454,38 @@ describe('AssetUploader component', () => {
     expect(style).not.toContain('#ff0000');
     expect(style).not.toContain('#0000ff');
     expect(style).not.toContain('rgb(');
+  });
+
+  it('carica il file originale in jsdom senza compressione automatica', async () => {
+    vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:preview-original');
+    vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {
+      /* no-op nei test */
+    });
+
+    let resolveReady: (() => void) | null = null;
+    const ready = new Promise<void>(resolve => {
+      resolveReady = resolve;
+    });
+    const onAssetReady = vi.fn((_asset: Asset, _objectUrl: string) => {
+      resolveReady?.();
+    });
+    renderUploader({ onAssetReady });
+
+    const input = container.querySelector(
+      'input[type="file"]',
+    ) as HTMLInputElement;
+    const file = makeFile('fallback-content', 'fallback.png');
+    Object.defineProperty(input, 'files', {
+      value: [file],
+      configurable: true,
+    });
+    await act(async () => {
+      input.dispatchEvent(new Event('change', { bubbles: true }));
+      await ready;
+    });
+
+    expect(onAssetReady).toHaveBeenCalled();
+    expect(onAssetReady.mock.calls[0]?.[0]?.blob).toBe(file);
+    expect(onAssetReady.mock.calls[0]?.[1]).toBe('blob:preview-original');
   });
 });

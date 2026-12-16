@@ -1,8 +1,11 @@
 import {
   OUTLOOK_BLOCK_PRESETS,
+  OUTLOOK_BOX_PRESETS,
   type OutlookBlockChildPreset,
   type OutlookBlockKind,
   type OutlookBlockPreset,
+  type OutlookBoxKind,
+  type OutlookBoxPreset,
 } from '../presets/presets';
 import { getRequiredDesignToken } from '../utils/designTokens';
 import type { CanvasElement, ElementType } from './types';
@@ -77,7 +80,7 @@ function baseElement(
     preserveAspectRatio: true,
     fill: theme.fill,
     stroke: theme.stroke,
-    strokeWidth: 1,
+    strokeWidth: 0,
     borderStyle: 'solid',
     opacity: 1,
     text: '',
@@ -163,7 +166,7 @@ export function createImageElement(
     ...baseElement(id, 'IMAGE', x, y, 160, 120, theme),
     fill: theme.background,
     stroke: theme.stroke,
-    strokeWidth: 1,
+    strokeWidth: 0,
     imageSrc: null,
   };
 }
@@ -178,7 +181,7 @@ export function createGroupElement(
     ...baseElement(id, 'GROUP', x, y, 200, 150, theme),
     fill: 'transparent',
     stroke: theme.stroke,
-    strokeWidth: 1,
+    strokeWidth: 0,
     borderStyle: 'dashed',
   };
 }
@@ -193,7 +196,7 @@ export function createContainerElement(
     ...baseElement(id, 'CONTAINER', x, y, 200, 150, theme),
     fill: theme.background,
     stroke: theme.stroke,
-    strokeWidth: 1,
+    strokeWidth: 0,
     borderStyle: 'solid',
     cornerRadius: 8,
   };
@@ -205,6 +208,8 @@ export function createContainerElement(
 
 export type ToolboxCategory =
   | 'Blocchi'
+  | 'Box'
+  | 'Bottoni CTA'
   | 'Testo'
   | 'Forme'
   | 'Poligoni'
@@ -228,6 +233,8 @@ export interface ToolboxItem {
   defaults: Partial<CanvasElement>;
   /** Presente solo per i modelli multi-elemento della categoria Blocchi. */
   block?: OutlookBlockKind;
+  /** Presente solo per i box multi-elemento della categoria Box. */
+  box?: OutlookBoxKind;
 }
 
 function blockToolboxItem(preset: OutlookBlockPreset): ToolboxItem {
@@ -244,9 +251,167 @@ function blockToolboxItem(preset: OutlookBlockPreset): ToolboxItem {
   };
 }
 
+function boxToolboxItem(preset: OutlookBoxPreset): ToolboxItem {
+  return {
+    id: preset.toolboxItemId,
+    category: 'Box',
+    label: preset.name,
+    type: 'CONTAINER',
+    shapeType:
+      typeof preset.rootDefaults.shapeType === 'string'
+        ? preset.rootDefaults.shapeType
+        : `box-${preset.kind}`,
+    width: preset.width,
+    height: preset.height,
+    defaults: { ...preset.rootDefaults },
+    box: preset.kind,
+  };
+}
+
 export const TOOLBOX_ITEMS: ToolboxItem[] = [
   /* ---------- Blocchi ---------- */
   ...OUTLOOK_BLOCK_PRESETS.map(blockToolboxItem),
+  /* ---------- Box ---------- */
+  ...OUTLOOK_BOX_PRESETS.map(boxToolboxItem),
+  /* ---------- Bottoni CTA ---------- */
+  {
+    id: 'cta-rounded',
+    category: 'Bottoni CTA',
+    label: 'CTA arrotondato',
+    type: 'BUTTON',
+    shapeType: 'cta-rounded',
+    width: 220,
+    height: 56,
+    defaults: {
+      href: '',
+      label: 'Scopri di più',
+      text: 'Scopri di più',
+      fontWeight: 'bold',
+      fontSize: 16,
+      fill: '#2563eb',
+      stroke: '#2563eb',
+      strokeWidth: 0,
+      borderStyle: 'solid',
+      color: '#ffffff',
+      cornerRadius: 10,
+      textAlign: 'center',
+    },
+  },
+  {
+    id: 'cta-sharp',
+    category: 'Bottoni CTA',
+    label: 'CTA rettangolare',
+    type: 'BUTTON',
+    shapeType: 'cta-sharp',
+    width: 220,
+    height: 56,
+    defaults: {
+      href: '',
+      label: 'Scopri di più',
+      text: 'Scopri di più',
+      fontWeight: 'bold',
+      fontSize: 16,
+      fill: '#1e293b',
+      stroke: '#1e293b',
+      strokeWidth: 0,
+      borderStyle: 'solid',
+      color: '#ffffff',
+      cornerRadius: 0,
+      textAlign: 'center',
+    },
+  },
+  {
+    id: 'cta-pill',
+    category: 'Bottoni CTA',
+    label: 'CTA pillola',
+    type: 'BUTTON',
+    shapeType: 'cta-pill',
+    width: 220,
+    height: 56,
+    defaults: {
+      href: '',
+      label: 'Scopri di più',
+      text: 'Scopri di più',
+      fontWeight: 'bold',
+      fontSize: 16,
+      fill: '#0f766e',
+      stroke: '#0f766e',
+      strokeWidth: 0,
+      borderStyle: 'solid',
+      color: '#ffffff',
+      cornerRadius: 28,
+      textAlign: 'center',
+    },
+  },
+  {
+    id: 'cta-outline',
+    category: 'Bottoni CTA',
+    label: 'CTA contorno',
+    type: 'BUTTON',
+    shapeType: 'cta-outline',
+    width: 220,
+    height: 56,
+    defaults: {
+      href: '',
+      label: 'Scopri di più',
+      text: 'Scopri di più',
+      fontWeight: 'bold',
+      fontSize: 16,
+      fill: 'transparent',
+      stroke: '#2563eb',
+      strokeWidth: 2,
+      borderStyle: 'solid',
+      color: '#2563eb',
+      cornerRadius: 10,
+      textAlign: 'center',
+    },
+  },
+  {
+    id: 'cta-arrow',
+    category: 'Bottoni CTA',
+    label: 'CTA con freccia',
+    type: 'BUTTON',
+    shapeType: 'cta-arrow',
+    width: 240,
+    height: 56,
+    defaults: {
+      href: '',
+      label: 'Scopri di più →',
+      text: 'Scopri di più →',
+      fontWeight: 'bold',
+      fontSize: 16,
+      fill: '#2563eb',
+      stroke: '#2563eb',
+      strokeWidth: 0,
+      borderStyle: 'solid',
+      color: '#ffffff',
+      cornerRadius: 28,
+      textAlign: 'center',
+    },
+  },
+  {
+    id: 'cta-compact',
+    category: 'Bottoni CTA',
+    label: 'CTA compatto',
+    type: 'BUTTON',
+    shapeType: 'cta-compact',
+    width: 156,
+    height: 44,
+    defaults: {
+      href: '',
+      label: 'Iscriviti ora',
+      text: 'Iscriviti ora',
+      fontWeight: 'bold',
+      fontSize: 14,
+      fill: '#be123c',
+      stroke: '#be123c',
+      strokeWidth: 0,
+      borderStyle: 'solid',
+      color: '#ffffff',
+      cornerRadius: 6,
+      textAlign: 'center',
+    },
+  },
   /* ---------- Testo ---------- */
   {
     id: 'text-title',
@@ -609,6 +774,7 @@ export const TOOLBOX_ITEMS: ToolboxItem[] = [
     width: 220,
     height: 56,
     defaults: {
+      href: '',
       color: '#ffffff',
       cornerRadius: 8,
       label: "Chiama all'azione",
@@ -648,7 +814,7 @@ export const TOOLBOX_ITEMS: ToolboxItem[] = [
     defaults: {
       fill: 'transparent',
       stroke: '#94a3b8',
-      strokeWidth: 1,
+      strokeWidth: 0,
       borderStyle: 'dashed',
     },
   },
@@ -663,7 +829,7 @@ export const TOOLBOX_ITEMS: ToolboxItem[] = [
     defaults: {
       fill: '#f8fafc',
       stroke: '#cbd5e1',
-      strokeWidth: 1,
+      strokeWidth: 0,
       borderStyle: 'solid',
       cornerRadius: 8,
     },
@@ -680,7 +846,13 @@ function toolboxDefaults(
     color: theme.color,
   };
   if (item.type === 'TEXT') {
-    return { ...baseDefaults, fill: 'transparent', ...item.defaults };
+    return {
+      ...baseDefaults,
+      fill: 'transparent',
+      strokeWidth: 0,
+      borderStyle: 'none',
+      ...item.defaults,
+    };
   }
   if (item.id === 'email-cta') {
     return {
@@ -775,22 +947,16 @@ function buildBlockChildElements(
  * figli annidati con id stabili derivati da `rootId`. Il compiler li esporta
  * come tabelle annidate ripiegabili in Outlook (nessun flex/grid/position).
  */
-export function createBlockElementsFromToolboxItem(
-  item: ToolboxItem,
+function createCompositeElements(
+  preset: Pick<
+    OutlookBlockPreset,
+    'width' | 'height' | 'rootDefaults' | 'children'
+  >,
   rootId: string,
   x: number,
   y: number,
   theme: ElementTheme,
 ): CanvasElement[] {
-  if (!item.block) {
-    return [];
-  }
-  const preset = OUTLOOK_BLOCK_PRESETS.find(
-    candidate => candidate.kind === item.block,
-  );
-  if (!preset) {
-    return [];
-  }
   const base = createContainerElement(rootId, x, y, theme);
   const root = withBlockDefaults(base, preset.rootDefaults, {
     id: rootId,
@@ -811,6 +977,44 @@ export function createBlockElementsFromToolboxItem(
   ];
 }
 
+export function createBlockElementsFromToolboxItem(
+  item: ToolboxItem,
+  rootId: string,
+  x: number,
+  y: number,
+  theme: ElementTheme,
+): CanvasElement[] {
+  if (!item.block) {
+    return [];
+  }
+  const preset = OUTLOOK_BLOCK_PRESETS.find(
+    candidate => candidate.kind === item.block,
+  );
+  if (!preset) {
+    return [];
+  }
+  return createCompositeElements(preset, rootId, x, y, theme);
+}
+
+export function createBoxElementsFromToolboxItem(
+  item: ToolboxItem,
+  rootId: string,
+  x: number,
+  y: number,
+  theme: ElementTheme,
+): CanvasElement[] {
+  if (!item.box) {
+    return [];
+  }
+  const preset = OUTLOOK_BOX_PRESETS.find(
+    candidate => candidate.kind === item.box,
+  );
+  if (!preset) {
+    return [];
+  }
+  return createCompositeElements(preset, rootId, x, y, theme);
+}
+
 export function createElementFromToolboxItem(
   item: ToolboxItem,
   id: string,
@@ -820,6 +1024,12 @@ export function createElementFromToolboxItem(
 ): CanvasElement {
   if (item.block) {
     const [root] = createBlockElementsFromToolboxItem(item, id, x, y, theme);
+    if (root) {
+      return root;
+    }
+  }
+  if (item.box) {
+    const [root] = createBoxElementsFromToolboxItem(item, id, x, y, theme);
     if (root) {
       return root;
     }
@@ -835,6 +1045,8 @@ export function createElementFromToolboxItem(
 export function toolboxCategories(): ToolboxCategory[] {
   return [
     'Blocchi',
+    'Box',
+    'Bottoni CTA',
     'Testo',
     'Forme',
     'Poligoni',

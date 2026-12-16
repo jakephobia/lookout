@@ -14,73 +14,71 @@ import {
   getElementAncestors,
   getElementDepth,
 } from '../utils/elementTree';
-import {
-  MAX_NESTING_LEVEL,
-  type CanvasElement,
-  type ElementType,
-} from '../store/types';
+import { type CanvasElement, type ElementType } from '../store/types';
 import {
   Button,
   Icon,
   IconButton,
   Input,
-  Select,
   Swatch,
   type IconName,
-  type SelectOption,
 } from '../components/ui';
 
-const LAYER_CHECK_ICON_SIZE = 16;
-const LAYER_CONTROL_ICON_SIZE = 16;
-const LAYER_PARENT_ICON_SIZE = 12;
+const LAYER_CHECK_ICON_SIZE = 13;
+const LAYER_CONTROL_ICON_SIZE = 14;
+const LAYER_REORDER_ICON_SIZE = 13;
 const LAYER_LABEL_MAX_LENGTH = 22;
+const LAYER_ROW_HEIGHT = 30;
 
 const LAYER_ROW_STYLE: CSSProperties = {
   display: 'flex',
-  flexDirection: 'column',
-  alignItems: 'stretch',
-  gap: 'var(--space-1)',
-  padding: 'var(--space-1)',
+  flexDirection: 'row',
+  alignItems: 'center',
+  flexWrap: 'nowrap',
+  gap: '2px',
+  height: `${LAYER_ROW_HEIGHT}px`,
+  minHeight: `${LAYER_ROW_HEIGHT}px`,
+  maxHeight: `${LAYER_ROW_HEIGHT}px`,
+  padding: '0 var(--space-1)',
   minWidth: 0,
   maxWidth: '100%',
   width: '100%',
   boxSizing: 'border-box',
-};
-
-const LAYER_INFO_STYLE: CSSProperties = {
-  display: 'flex',
-  alignItems: 'center',
-  gap: 'var(--space-1)',
-  width: '100%',
-  minWidth: 0,
-  boxSizing: 'border-box',
-};
-
-const LAYER_ACTIONS_STYLE: CSSProperties = {
-  display: 'flex',
-  alignItems: 'center',
-  justifyContent: 'flex-start',
-  flexWrap: 'wrap',
-  gap: 'var(--space-1)',
-  width: '100%',
-  minWidth: 0,
-  boxSizing: 'border-box',
+  overflow: 'hidden',
+  whiteSpace: 'nowrap',
 };
 
 const LAYER_CONTROL_STYLE: CSSProperties = {
-  width: 'var(--layer-control-size)',
-  height: 'var(--layer-control-size)',
-  minWidth: 'var(--layer-control-size)',
-  minHeight: 'var(--layer-control-size)',
+  width: '22px',
+  height: '22px',
+  minWidth: '22px',
+  minHeight: '22px',
+  flexShrink: 0,
+};
+
+const LAYER_REORDER_CONTROL_STYLE: CSSProperties = {
+  width: '18px',
+  height: '18px',
+  minWidth: '18px',
+  minHeight: '18px',
   flexShrink: 0,
 };
 
 const LAYER_REORDER_STYLE: CSSProperties = {
   display: 'flex',
   alignItems: 'center',
-  gap: '2px',
+  gap: '1px',
   flexShrink: 0,
   flexWrap: 'nowrap',
+};
+
+const LAYERS_SCROLL_STYLE: CSSProperties = {
+  flex: '1 1 auto',
+  minHeight: 0,
+  maxHeight: 'min(45vh, 380px)',
+  overflowY: 'auto',
+  overflowX: 'hidden',
+  paddingRight: '2px',
 };
 
 const LAYER_TYPE_LABELS: Record<ElementType, string> = {
@@ -191,8 +189,8 @@ function LayerPreview({ element }: { element: CanvasElement }) {
         data-layer-preview="image"
         className="ui-layer-preview"
         style={{
-          width: 'var(--space-6)',
-          height: 'var(--space-6)',
+          width: 'var(--space-4)',
+          height: 'var(--space-4)',
           flexShrink: 0,
           objectFit: 'cover',
           backgroundColor: 'var(--color-neutral-0)',
@@ -205,7 +203,7 @@ function LayerPreview({ element }: { element: CanvasElement }) {
   return (
     <Swatch
       color={previewColorOf(element)}
-      size="md"
+      size="sm"
       className="ui-layer-preview"
     />
   );
@@ -369,62 +367,6 @@ function resolveDropPosition(event: DragEvent<HTMLDivElement>): DropPosition {
   return event.clientY < midpoint ? 'before' : 'after';
 }
 
-interface ParentSelectProps {
-  element: CanvasElement;
-  onParentChange: (id: string, parentId: string) => void;
-  eligibleParents: CanvasElement[];
-  locked: boolean;
-}
-
-function ParentSelect({
-  element,
-  onParentChange,
-  eligibleParents,
-  locked,
-}: ParentSelectProps) {
-  if (!(eligibleParents.length > 0 || Boolean(element.parentId))) {
-    return null;
-  }
-  const options: SelectOption[] = [
-    {
-      value: '',
-      label: element.parentId
-        ? 'Sgancia (elemento di radice)'
-        : '(nessuno — elemento di radice)',
-    },
-    ...eligibleParents.map(candidate => ({
-      value: candidate.id,
-      label: elementLabel(candidate),
-    })),
-  ];
-  return (
-    <span
-      style={{
-        display: 'inline-flex',
-        flex: '1 1 96px',
-        minWidth: 0,
-        maxWidth: '100%',
-      }}
-    >
-      <Select
-        block
-        options={options}
-        selectSize="sm"
-        value={element.parentId ?? ''}
-        onChange={event => {
-          onParentChange(element.id, event.target.value);
-        }}
-        disabled={locked}
-        aria-label={
-          element.parentId
-            ? `Sgancia o cambia contenitore di ${elementLabel(element)}`
-            : `Collega ${elementLabel(element)} a un contenitore`
-        }
-      />
-    </span>
-  );
-}
-
 interface LayerRowProps {
   element: CanvasElement;
   selectedIds: string[];
@@ -436,9 +378,6 @@ interface LayerRowProps {
   toggleVisibility: (id: string) => void;
   deleteElement: (id: string) => void;
   selectElement: (id: string) => void;
-  onParentChange: (id: string, parentId: string) => void;
-  eligibleParents: CanvasElement[];
-  parentLabel?: string | null;
   upDisabled: boolean;
   downDisabled: boolean;
   topDisabled: boolean;
@@ -473,9 +412,6 @@ function LayerRow({
   toggleVisibility,
   deleteElement,
   selectElement,
-  onParentChange,
-  eligibleParents,
-  parentLabel,
   upDisabled,
   downDisabled,
   topDisabled,
@@ -536,6 +472,7 @@ function LayerRow({
         onDragLeave={event => onDragLeave(event, element)}
         onDrop={event => onDrop(event, element)}
         onDragEnd={onDragEnd}
+        className="ui-layer-row"
         style={{
           ...LAYER_ROW_STYLE,
           borderRadius: 'var(--radius-sm)',
@@ -545,156 +482,122 @@ function LayerRow({
           cursor: locked ? 'default' : 'grab',
         }}
       >
-        <div style={LAYER_INFO_STYLE}>
-          <Button
-            variant="ghost"
-            className="ui-layer-select"
-            data-selected={isSelected}
-            aria-label={`Seleziona ${elementLabel(element)}`}
-            aria-pressed={isSelected}
-            style={LAYER_CONTROL_STYLE}
-            onClick={() => selectElement(element.id)}
-          >
-            {isSelected ? (
-              <Icon name="check" size={LAYER_CHECK_ICON_SIZE} />
-            ) : null}
-          </Button>
-          <span
-            style={{
-              display: 'inline-flex',
-              flexShrink: 0,
-              opacity: textOpacity,
-            }}
-          >
-            <LayerPreview element={element} />
-          </span>
-          <span
-            data-layer-label
-            style={{
-              flex: '1 1 0',
-              minWidth: 0,
-              overflow: 'hidden',
-              textOverflow: 'ellipsis',
-              whiteSpace: 'nowrap',
-              fontSize: 'var(--text-xs)',
-              color: textColor,
-              opacity: textOpacity,
-            }}
-          >
-            {elementLabel(element)}
-          </span>
-          <span
-            aria-hidden="true"
-            title={`Ordine ${zIndex}`}
-            style={{
-              flexShrink: 0,
-              fontSize: 'var(--text-xs)',
-              fontVariantNumeric: 'tabular-nums',
-              color: 'var(--color-primary-700)',
-            }}
-          >
-            #{zIndex}
-          </span>
-        </div>
-        {element.parentId && parentLabel ? (
-          <div
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              gap: 'var(--space-1)',
-              minWidth: 0,
-              maxWidth: '100%',
-              fontSize: 'var(--text-xs)',
-              color: 'var(--color-primary-500)',
-              opacity: 0.7,
-              whiteSpace: 'nowrap',
-            }}
-          >
-            <Icon name="corner-down-right" size={LAYER_PARENT_ICON_SIZE} />
-            <span
-              style={{
-                minWidth: 0,
-                overflow: 'hidden',
-                textOverflow: 'ellipsis',
-              }}
-            >
-              {parentLabel}
-            </span>
-          </div>
-        ) : null}
-        <div style={LAYER_ACTIONS_STYLE}>
+        <Button
+          variant="ghost"
+          className="ui-layer-select"
+          data-selected={isSelected}
+          aria-label={`Seleziona ${elementLabel(element)}`}
+          aria-pressed={isSelected}
+          style={LAYER_CONTROL_STYLE}
+          onClick={() => selectElement(element.id)}
+        >
+          {isSelected ? (
+            <Icon name="check" size={LAYER_CHECK_ICON_SIZE} />
+          ) : null}
+        </Button>
+        <span
+          style={{
+            display: 'inline-flex',
+            flexShrink: 0,
+            opacity: textOpacity,
+          }}
+        >
+          <LayerPreview element={element} />
+        </span>
+        <span
+          data-layer-label
+          title={elementLabel(element)}
+          style={{
+            flex: '1 1 0',
+            minWidth: 0,
+            overflow: 'hidden',
+            textOverflow: 'ellipsis',
+            whiteSpace: 'nowrap',
+            fontSize: 'var(--text-xs)',
+            lineHeight: 1.2,
+            color: textColor,
+            opacity: textOpacity,
+          }}
+        >
+          {elementLabel(element)}
+        </span>
+        <span
+          aria-hidden="true"
+          title={`Ordine ${zIndex}`}
+          style={{
+            flexShrink: 0,
+            fontSize: 'var(--text-xs)',
+            fontVariantNumeric: 'tabular-nums',
+            color: 'var(--color-primary-700)',
+          }}
+        >
+          #{zIndex}
+        </span>
+        <IconButton
+          label={visibilityLabel}
+          icon={visibilityIcon}
+          iconSize={LAYER_CONTROL_ICON_SIZE}
+          tone={visibilityTone}
+          disabled={locked}
+          style={LAYER_CONTROL_STYLE}
+          onClick={() => toggleVisibility(element.id)}
+        />
+        <IconButton
+          label={lockLabel}
+          icon={lockIcon}
+          iconSize={LAYER_CONTROL_ICON_SIZE}
+          pressed={locked}
+          tone={locked ? 'danger' : 'default'}
+          style={LAYER_CONTROL_STYLE}
+          onClick={() => toggleLock(element.id)}
+        />
+        <div
+          role="group"
+          aria-label={`Riordina ${elementLabel(element)}`}
+          style={LAYER_REORDER_STYLE}
+        >
           <IconButton
-            label={visibilityLabel}
-            icon={visibilityIcon}
-            iconSize={LAYER_CONTROL_ICON_SIZE}
-            tone={visibilityTone}
-            disabled={locked}
-            style={LAYER_CONTROL_STYLE}
-            onClick={() => toggleVisibility(element.id)}
+            label="Porta in fondo"
+            icon="move-bottom"
+            iconSize={LAYER_REORDER_ICON_SIZE}
+            disabled={bottomDisabled}
+            style={LAYER_REORDER_CONTROL_STYLE}
+            onClick={() => moveToBottom(element.id)}
           />
           <IconButton
-            label={lockLabel}
-            icon={lockIcon}
-            iconSize={LAYER_CONTROL_ICON_SIZE}
-            pressed={locked}
-            tone={locked ? 'danger' : 'default'}
-            style={LAYER_CONTROL_STYLE}
-            onClick={() => toggleLock(element.id)}
+            label="Sposta giù"
+            icon="move-down"
+            iconSize={LAYER_REORDER_ICON_SIZE}
+            disabled={downDisabled}
+            style={LAYER_REORDER_CONTROL_STYLE}
+            onClick={() => moveElementDown(element.id)}
           />
-          <ParentSelect
-            element={element}
-            onParentChange={onParentChange}
-            eligibleParents={eligibleParents}
-            locked={locked}
-          />
-          <div
-            role="group"
-            aria-label={`Riordina ${elementLabel(element)}`}
-            style={LAYER_REORDER_STYLE}
-          >
-            <IconButton
-              label="Porta in fondo"
-              icon="move-bottom"
-              iconSize={LAYER_CONTROL_ICON_SIZE}
-              disabled={bottomDisabled}
-              style={LAYER_CONTROL_STYLE}
-              onClick={() => moveToBottom(element.id)}
-            />
-            <IconButton
-              label="Sposta giù"
-              icon="move-down"
-              iconSize={LAYER_CONTROL_ICON_SIZE}
-              disabled={downDisabled}
-              style={LAYER_CONTROL_STYLE}
-              onClick={() => moveElementDown(element.id)}
-            />
-            <IconButton
-              label="Sposta su"
-              icon="move-up"
-              iconSize={LAYER_CONTROL_ICON_SIZE}
-              disabled={upDisabled}
-              style={LAYER_CONTROL_STYLE}
-              onClick={() => moveElementUp(element.id)}
-            />
-            <IconButton
-              label="Porta in cima"
-              icon="move-top"
-              iconSize={LAYER_CONTROL_ICON_SIZE}
-              disabled={topDisabled}
-              style={LAYER_CONTROL_STYLE}
-              onClick={() => moveToTop(element.id)}
-            />
-          </div>
           <IconButton
-            label="Elimina livello"
-            icon="x-circle"
-            iconSize={LAYER_CONTROL_ICON_SIZE}
-            tone="danger"
-            disabled={deleteDisabled}
-            style={LAYER_CONTROL_STYLE}
-            onClick={() => deleteElement(element.id)}
+            label="Sposta su"
+            icon="move-up"
+            iconSize={LAYER_REORDER_ICON_SIZE}
+            disabled={upDisabled}
+            style={LAYER_REORDER_CONTROL_STYLE}
+            onClick={() => moveElementUp(element.id)}
+          />
+          <IconButton
+            label="Porta in cima"
+            icon="move-top"
+            iconSize={LAYER_REORDER_ICON_SIZE}
+            disabled={topDisabled}
+            style={LAYER_REORDER_CONTROL_STYLE}
+            onClick={() => moveToTop(element.id)}
           />
         </div>
+        <IconButton
+          label="Elimina livello"
+          icon="x-circle"
+          iconSize={LAYER_CONTROL_ICON_SIZE}
+          tone="danger"
+          disabled={deleteDisabled}
+          style={LAYER_CONTROL_STYLE}
+          onClick={() => deleteElement(element.id)}
+        />
       </div>
       {dropPosition === 'after' ? <DropIndicator position="after" /> : null}
     </>
@@ -710,7 +613,6 @@ export function LayersPanel() {
     moveToTop,
     moveToBottom,
     updateElement,
-    removeChildFromContainer,
     deleteElement,
     reorderElements,
     selectElement,
@@ -744,17 +646,6 @@ export function LayersPanel() {
     [elements, updateElement],
   );
 
-  const onParentChange = useCallback(
-    (id: string, parentId: string) => {
-      if (parentId === '') {
-        removeChildFromContainer(id);
-      } else {
-        updateElement(id, { parentId });
-      }
-    },
-    [removeChildFromContainer, updateElement],
-  );
-
   const map = useMemo(() => buildElementMap(elements), [elements]);
 
   const childrenByParent = useMemo(() => {
@@ -779,20 +670,6 @@ export function LayersPanel() {
       return element ? getElementDepth(element, map) : 0;
     },
     [map],
-  );
-
-  const maxDepthOfSubtree = useCallback(
-    (id: string): number => {
-      let max = depthOf(id);
-      for (const descendantId of collectDescendantIds(elements, id)) {
-        const descendant = map.get(descendantId);
-        if (descendant) {
-          max = Math.max(max, getElementDepth(descendant, map));
-        }
-      }
-      return max;
-    },
-    [elements, map, depthOf],
   );
 
   const rootIds = useMemo(
@@ -824,33 +701,6 @@ export function LayersPanel() {
     }
     return matched;
   }, [elements, filterQuery, map]);
-
-  const eligibleParents = useCallback(
-    (element: CanvasElement): CanvasElement[] => {
-      const descendants = collectDescendantIds(elements, element.id);
-      const subtreeExtra = maxDepthOfSubtree(element.id) - depthOf(element.id);
-      return elements.filter(
-        candidate =>
-          candidate.type === 'CONTAINER' &&
-          candidate.id !== element.id &&
-          !descendants.has(candidate.id) &&
-          !candidate.locked &&
-          depthOf(candidate.id) + 1 + subtreeExtra <= MAX_NESTING_LEVEL,
-      );
-    },
-    [elements, depthOf, maxDepthOfSubtree],
-  );
-
-  const parentOf = useCallback(
-    (id: string) => {
-      const element = map.get(id);
-      if (!element?.parentId) {
-        return;
-      }
-      return map.get(element.parentId);
-    },
-    [map],
-  );
 
   function commitDropTarget(nextDropTarget: DropTarget | null): void {
     const current = dropTargetRef.current;
@@ -968,7 +818,6 @@ export function LayersPanel() {
       const child = map.get(id);
       return child ? [child] : [];
     });
-    const parent = parentOf(element.id);
     const availability = getReorderAvailability(elements, element);
     const dropPosition =
       dropTarget?.id === element.id ? dropTarget.position : null;
@@ -995,9 +844,6 @@ export function LayersPanel() {
           toggleVisibility={toggleVisibility}
           deleteElement={deleteElement}
           selectElement={selectElement}
-          onParentChange={onParentChange}
-          eligibleParents={eligibleParents(element)}
-          parentLabel={parent ? elementLabel(parent) : null}
           upDisabled={availability.upDisabled}
           downDisabled={availability.downDisabled}
           topDisabled={availability.topDisabled}
@@ -1080,6 +926,8 @@ export function LayersPanel() {
         display: 'flex',
         flexDirection: 'column',
         gap: 'var(--space-2)',
+        minHeight: 0,
+        overflow: 'hidden',
       }}
     >
       <h2
@@ -1136,7 +984,13 @@ export function LayersPanel() {
           </div>
         </div>
       ) : null}
-      {renderLayersContent()}
+      <div
+        data-layers-scroll
+        className="ui-layers-scroll lookout-scrollbar-thin"
+        style={LAYERS_SCROLL_STYLE}
+      >
+        {renderLayersContent()}
+      </div>
     </section>
   );
 }
