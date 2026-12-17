@@ -17,15 +17,16 @@ import {
 } from '../store/elementFactory';
 
 describe('Toolbox categories', () => {
-  it('returns all 14 categories with Bottoni CTA right after Box', () => {
+  it('returns all 15 categories with Barra della lingua right after Bottoni CTA', () => {
     const categories = toolboxCategories();
-    expect(categories).toHaveLength(14);
+    expect(categories).toHaveLength(15);
     expect(categories).toContain('Blocchi');
     expect(categories).toContain('Box');
     expect(categories).toContain('Bottoni CTA');
-    expect(categories.indexOf('Bottoni CTA')).toBe(
-      categories.indexOf('Box') + 1,
+    expect(categories.indexOf('Barra della lingua')).toBe(
+      categories.indexOf('Bottoni CTA') + 1,
     );
+    expect(categories).toContain('Barra della lingua');
     expect(categories).toContain('Testo');
     expect(categories).toContain('Forme');
     expect(categories).toContain('Poligoni');
@@ -122,6 +123,39 @@ describe('Toolbox items', () => {
       expect(item.defaults.stroke).toBeDefined();
       expect(item.defaults.label).toBeTruthy();
       expect(item.defaults.text).toBe(item.defaults.label);
+    });
+  });
+
+  it('returns the 5 language bar presets in Barra della lingua category', () => {
+    const items = toolboxItemsByCategory('Barra della lingua');
+    expect(items).toHaveLength(5);
+    expect(items.map(item => item.id)).toEqual([
+      'language-bar-flags-pipes',
+      'language-bar-pills',
+      'language-bar-underline',
+      'language-bar-dark',
+      'language-bar-soft-buttons',
+    ]);
+    expect(items.map(item => item.label)).toEqual([
+      'Bandierine | IT | EN | CN',
+      'Pillole lingua',
+      'Lingue sottolineate',
+      'Barra scura',
+      'Bottoni morbidi',
+    ]);
+    items.forEach(item => {
+      expect(item.category).toBe('Barra della lingua');
+      expect(item.type).toBe('SHAPE');
+      expect(item.shapeType).toBe('language-bar');
+      expect(item.languageBar).toBe(true);
+      expect(item.defaults.languageBar).toMatchObject({
+        style: item.style,
+        languages: ['it', 'en', 'zh'],
+        activeLanguage: 'it',
+        labelMode: item.id === 'language-bar-flags-pipes' ? 'short' : 'full',
+        activeColor: '#2563eb',
+        activeTextColor: '#ffffff',
+      });
     });
   });
 
@@ -265,13 +299,13 @@ describe('Toolbox items', () => {
 });
 
 describe('Toolbox item count', () => {
-  it('has 55 total items across all categories', () => {
+  it('has 60 total items across all categories', () => {
     const categories = toolboxCategories();
     let total = 0;
     for (const category of categories) {
       total += toolboxItemsByCategory(category).length;
     }
-    expect(total).toBe(55);
+    expect(total).toBe(60);
   });
 });
 
@@ -279,7 +313,13 @@ describe('Toolbox nuovi elementi: bordo 0 di default', () => {
   const theme = defaultTheme();
 
   it('crea forme, bottoni, immagini, gruppi, container e blocchi con strokeWidth 0', () => {
-    const exceptions = new Set(['shape-line', 'email-divider', 'cta-outline']);
+    const exceptions = new Set([
+      'shape-line',
+      'email-divider',
+      'cta-outline',
+      'language-bar-pills',
+      'language-bar-soft-buttons',
+    ]);
     for (const item of TOOLBOX_ITEMS) {
       if (exceptions.has(item.id) || item.block || item.box) {
         continue;

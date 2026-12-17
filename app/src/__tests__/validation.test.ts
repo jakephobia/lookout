@@ -326,6 +326,18 @@ describe('VALIDATION_CODES - input â†’ code + message + fixHint', () => {
     expect(elementIssue!.type).toBe('WARNING');
   });
 
+  it('whitelist: bgcolor è consentito sulle tabelle (barra della lingua)', () => {
+    const issues = validateHtmlString(
+      '<table role="presentation" cellspacing="0" cellpadding="0" border="0" width="300" class="lk-lang-table" bgcolor="#2563eb"><tr><td align="center" valign="middle">IT</td></tr></table>',
+    );
+    expect(
+      issues.some(
+        issue => issue.code === VALIDATION_CODES.ATTRIBUTE_NOT_ALLOWED,
+      ),
+    ).toBe(false);
+    expect(issues).toHaveLength(0);
+  });
+
   it('whitelist: lang e namespace html/xmlns sono consentiti', () => {
     const issues = validateHtmlString(
       '<html lang="it" xmlns:v="urn:schemas-microsoft-com:vml" xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:w="urn:schemas-microsoft-com:office:word"></html>',

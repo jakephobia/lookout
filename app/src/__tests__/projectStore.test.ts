@@ -1,6 +1,12 @@
 import { describe, expect, it, beforeEach } from 'vitest';
 import { useProjectStore } from '../store/useProjectStore';
-import type { CanvasElement, ElementType } from '../store/types';
+import { MAX_ELEMENTS } from '../utils/limits';
+import type {
+  CanvasElement,
+  ElementType,
+  LanguageBarConfig,
+  PageSettings,
+} from '../store/types';
 
 function makeElement(
   id: string,
@@ -764,5 +770,178 @@ describe('useProjectStore', () => {
     ]);
     store.getState().undo();
     expect(store.getState().elements.map(el => el.zIndex)).toEqual([0, 1, 2]);
+  });
+
+  it('compactVerticalGaps sposta gli elementi sotto i gap e registra undo/redo', () => {
+    const store = useProjectStore;
+    store.getState().addElement(makeElement('a', { y: 0, height: 100 }));
+    store.getState().addElement(makeElement('b', { y: 245, height: 100 }));
+
+    const result = store.getState().compactVerticalGaps();
+    expect(result.gapsFixed).toBe(1);
+    expect(result.shiftedPx).toBe(129);
+
+    const state = store.getState();
+    expect(state.elements.find(e => e.id === 'a')!.y).toBe(0);
+    expect(state.elements.find(e => e.id === 'b')!.y).toBe(116);
+    expect(state.dirty).toBe(true);
+
+    // Undo ripristina
+    store.getState().undo();
+    expect(store.getState().elements.find(e => e.id === 'b')!.y).toBe(245);
+
+    // Redo ricompatt
+    store.getState().redo();
+    expect(store.getState().elements.find(e => e.id === 'b')!.y).toBe(116);
+  });
+
+  it('compactVerticalGaps è no-op quando non ci sono gap', () => {
+    const store = useProjectStore;
+    store.getState().addElement(makeElement('a', { y: 0, height: 100 }));
+    store.getState().addElement(makeElement('b', { y: 110, height: 100 }));
+
+    const historyBefore = store.getState().history.undoStack.length;
+    const result = store.getState().compactVerticalGaps();
+
+    expect(result.gapsFixed).toBe(0);
+    expect(result.shiftedPx).toBe(0);
+    expect(store.getState().history.undoStack).toHaveLength(historyBefore);
+  });
+
+  it('compactVerticalGaps salta gap con elemento locked sotto', () => {
+    const store = useProjectStore;
+    store.getState().addElement(makeElement('a', { y: 0, height: 100 }));
+    store
+      .getState()
+      .addElement(makeElement('locked', { y: 245, height: 100, locked: true }));
+
+    const result = store.getState().compactVerticalGaps();
+    expect(result.gapsFixed).toBe(0);
+    expect(store.getState().elements.find(e => e.id === 'locked')!.y).toBe(245);
+  });
+
+  it('loadProject limita gli elementi a MAX_ELEMENTS', () => {
+    const store = useProjectStore;
+    const elements: CanvasElement[] = [];
+    for (let i = 0; i <= MAX_ELEMENTS + 10; i += 1) {
+      elements.push(makeElement(`el-${i}`));
+    }
+    const project = {
+      id: 'p-1',
+      name: 'Test',
+      version: 1,
+      data: {
+        elements,
+        page: {
+          width: 600,
+          height: 900,
+          backgroundColor: '#ffffff',
+          gridSize: 10,
+          safeOutlook: false,
+        } as PageSettings,
+        assets: [],
+        presets: [],
+      },
+      createdAt: '2026-01-01T00:00:00.000Z',
+      updatedAt: '2026-01-01T00:00:00.000Z',
+    };
+
+    store.getState().loadProject(project);
+    expect(store.getState().elements).toHaveLength(MAX_ELEMENTS);
+  });
+
+  it('loadProject scarta pagine lingua oltre LANGUAGE_CODES', () => {
+    const store = useProjectStore;
+    const project = {
+      id: 'p-1',
+      name: 'Test',
+      version: 1,
+      data: {
+        elements: [],
+        page: {
+          width: 600,
+          height: 900,
+          backgroundColor: '#ffffff',
+          gridSize: 10,
+          safeOutlook: false,
+        } as PageSettings,
+        assets: [],
+        presets: [],
+        languagePages: {
+          it: {
+            elements: [],
+            page: {
+              width: 600,
+              height: 900,
+              backgroundColor: '#ffffff',
+              gridSize: 10,
+              safeOutlook: false,
+            } as PageSettings,
+          },
+          xx: {
+            elements: [],
+            page: {
+              width: 600,
+              height: 900,
+              backgroundColor: '#ffffff',
+              gridSize: 10,
+              safeOutlook: false,
+            } as PageSettings,
+          } as any,
+        },
+      },
+      createdAt: '2026-01-01T00:00:00.000Z',
+      updatedAt: '2026-01-01T00:00:00.000Z',
+    };
+
+    store.getState().loadProject(project);
+    expect(store.getState().languagePages).not.toHaveProperty('xx');
+    expect(Object.keys(store.getState().languagePages)).toContain('it');
+  });
+
+  it('duplicateElement deep-clona languageBar (no shared reference)', () => {
+    const store = useProjectStore;
+    const languageBar = {
+      style: 'flags-pipes' as const,
+      languages: ['it', 'en'],
+      activeLanguage: 'it' as const,
+      showFlags: true,
+      labelMode: 'short' as const,
+      activeColor: '#2563eb',
+      activeTextColor: '#ffffff',
+    } as LanguageBarConfig;
+    store.getState().addElement(makeElement('a', { languageBar }));
+
+    store.getState().duplicateElement('a');
+
+    const original = store.getState().elements.find(e => e.id === 'a')!;
+    const copy = store.getState().elements.find(e => e.id !== 'a')!;
+    expect(copy.languageBar).not.toBe(original.languageBar);
+    expect(copy.languageBar).toEqual(original.languageBar);
+  });
+
+  it('copy/paste deep-clona languageBar (no shared reference con clipboard)', () => {
+    const store = useProjectStore;
+    const languageBar = {
+      style: 'pills' as const,
+      languages: ['it'],
+      activeLanguage: 'it' as const,
+      showFlags: false,
+      labelMode: 'full' as const,
+      activeColor: '#2563eb',
+      activeTextColor: '#ffffff',
+    } as LanguageBarConfig;
+    store.getState().addElement(makeElement('a', { languageBar }));
+    store.getState().selectElement('a');
+    store.getState().copyElements();
+
+    const clipboard = store.getState().clipboard!;
+    expect(clipboard.elements[0]!.languageBar).not.toBe(languageBar);
+    expect(clipboard.elements[0]!.languageBar).toEqual(languageBar);
+
+    store.getState().pasteElements();
+    const pasted = store.getState().elements.find(e => e.id !== 'a');
+    expect(pasted?.languageBar).not.toBe(clipboard.elements[0]!.languageBar);
+    expect(pasted?.languageBar).toEqual(languageBar);
   });
 });

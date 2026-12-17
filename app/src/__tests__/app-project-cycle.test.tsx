@@ -539,6 +539,111 @@ describe('ciclo progetto (new/open/rename/delete/import)', () => {
     expect(dialog?.textContent).toContain('Progetto senza titolo');
   });
 
+  it('importare un progetto con campi lingua corrotti li normalizza prima di salvare', async () => {
+    const corrupt = {
+      ...makeProject('imported-corrupt', 'Importato corrotto'),
+      version: 2,
+      data: {
+        elements: [makeElement('corrupt-el')],
+        page: pageSettings,
+        assets: [],
+        presets: [],
+        activeLanguage: 'xx',
+        languagePages: {
+          en: { elements: [makeElement('en-el')], page: pageSettings },
+          zh: { elements: 'non-array', page: pageSettings },
+          evil: { elements: [], page: pageSettings },
+        },
+      },
+    };
+    const file = new File([JSON.stringify(corrupt)], 'corrupt.json', {
+      type: 'application/json',
+    });
+    mocks.listProjects.mockResolvedValue([]);
+
+    await mountApp();
+    openProjectManager(mountedContainer);
+    await importFile(mountedContainer, file);
+
+    await vi.waitFor(() =>
+      expect(mocks.saveProject).toHaveBeenCalledWith(
+        expect.objectContaining({
+          id: 'imported-corrupt',
+          data: expect.objectContaining({
+            activeLanguage: 'it',
+            languagePages: expect.objectContaining({
+              en: expect.objectContaining({}),
+            }),
+          }),
+        }),
+      ),
+    );
+    const saved = mocks.saveProject.mock.calls[0]![0] as Project;
+    expect(saved.data.languagePages?.en?.elements[0]?.id).toBe('en-el');
+    expect(Object.keys(saved.data.languagePages ?? {})).toEqual(['en']);
+    expect(useProjectStore.getState().activeLanguage).toBe('it');
+    expect(Object.keys(useProjectStore.getState().languagePages)).toEqual([
+      'en',
+    ]);
+  });
+
+  it('saveProject non azzera dirty se lo stato cambia durante l await', async () => {
+    const projA = makeProject('proj-a', 'Progetto A');
+    useProjectStore.setState({
+      elements: [makeElement('proj-a-el')],
+      page: pageSettings,
+      currentProject: projA,
+      dirty: true,
+    });
+    let resolveSave: (() => void) | null = null;
+    mocks.saveProject.mockImplementationOnce(
+      () =>
+        new Promise<void>(resolve => {
+          resolveSave = resolve;
+        }),
+    );
+
+    const savePromise = useProjectStore.getState().saveProject();
+    useProjectStore.getState().updateElement('proj-a-el', { x: 123 });
+    resolveSave!();
+    await savePromise;
+
+    expect(useProjectStore.getState().dirty).toBe(true);
+    expect(useProjectStore.getState().currentProject?.id).toBe('proj-a');
+  });
+
+  it('startAutosave intercetta gli errori della promise di saveProject', async () => {
+    vi.useFakeTimers();
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {
+      // silenzia il warning atteso
+    });
+    try {
+      const projA = makeProject('proj-a', 'Progetto A');
+      useProjectStore.setState({
+        elements: [makeElement('proj-a-el')],
+        page: pageSettings,
+        currentProject: projA,
+        dirty: true,
+      });
+      mocks.saveProject.mockRejectedValueOnce(new Error('autosave fail'));
+      useProjectStore.getState().startAutosave();
+      await act(async () => {
+        vi.advanceTimersByTime(30_000);
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+      expect(mocks.saveProject).toHaveBeenCalled();
+      expect(warnSpy).toHaveBeenCalledWith(
+        'Autosave failed',
+        expect.any(Error),
+      );
+    } finally {
+      useProjectStore.getState().stopAutosave();
+      vi.useRealTimers();
+      warnSpy.mockRestore();
+    }
+  });
+
   it('salvare dopo una modifica pulisce dirty', async () => {
     const projA = makeProject('proj-a', 'Progetto A');
     mocks.listProjects.mockResolvedValue([projA]);

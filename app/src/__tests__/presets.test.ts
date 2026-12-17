@@ -10,7 +10,9 @@ import {
   OUTLOOK_BLOCK_PRESETS,
   OUTLOOK_BOX_PRESETS,
 } from '../presets/presets';
+import { LANGUAGE_BAR_PRESETS } from '../presets/languageBarPresets';
 import type { CanvasElement } from '../store/types';
+import { normalizeLanguageBarConfig } from '../utils/languageBar';
 
 function makeElement(overrides: Partial<CanvasElement> = {}): CanvasElement {
   return {
@@ -357,5 +359,109 @@ describe('applyPresetToElement', () => {
       color: '#000000',
     });
     expect(applyPresetToElement(element, textPreset)).toBe(element);
+  });
+});
+
+describe('LANGUAGE_BAR_PRESETS', () => {
+  it('definisce 5 preset categoria Barra della lingua', () => {
+    expect(LANGUAGE_BAR_PRESETS).toHaveLength(5);
+    expect(LANGUAGE_BAR_PRESETS.map(p => p.id)).toEqual([
+      'language-bar-flags-pipes',
+      'language-bar-pills',
+      'language-bar-underline',
+      'language-bar-dark',
+      'language-bar-soft-buttons',
+    ]);
+    for (const preset of LANGUAGE_BAR_PRESETS) {
+      expect(preset.category).toBe('Barra della lingua');
+      expect(preset.type).toBe('SHAPE');
+      expect(preset.shapeType).toBe('language-bar');
+      expect(preset.width).toBeGreaterThan(0);
+      expect(preset.height).toBeGreaterThan(0);
+      expect(preset.defaults.languageBar).toBeDefined();
+      const config = normalizeLanguageBarConfig(preset.languageBar);
+      expect(config.languages.length).toBeGreaterThan(0);
+      expect(config.languages).toEqual([...new Set(config.languages)]);
+      expect(config.activeColor).toBe('#2563eb');
+      expect(config.activeTextColor).toBe('#ffffff');
+    }
+  });
+
+  it('preset flags-pipes ha i valori del contratto', () => {
+    const preset = LANGUAGE_BAR_PRESETS.find(
+      p => p.id === 'language-bar-flags-pipes',
+    )!;
+    expect(preset.label).toBe('Bandierine | IT | EN | CN');
+    expect(preset.width).toBe(250);
+    expect(preset.height).toBe(36);
+    expect(preset.defaults.fill).toBe('transparent');
+    expect(preset.defaults.strokeWidth).toBe(0);
+    expect(preset.defaults.borderStyle).toBe('none');
+    expect(preset.defaults.cornerRadius).toBe(0);
+    expect(preset.defaults.color).toBe('#0f172a');
+    expect(preset.defaults.fontFamily).toBe('Arial');
+    expect(preset.defaults.fontSize).toBe(15);
+    expect(preset.defaults.fontWeight).toBe('bold');
+    expect(preset.languageBar).toMatchObject({
+      style: 'flags-pipes',
+      languages: ['it', 'en', 'zh'],
+      activeLanguage: 'it',
+      showFlags: true,
+      labelMode: 'short',
+    });
+  });
+
+  it('preset pills ha bordo e arrotondamento', () => {
+    const preset = LANGUAGE_BAR_PRESETS.find(
+      p => p.id === 'language-bar-pills',
+    )!;
+    expect(preset.label).toBe('Pillole lingua');
+    expect(preset.defaults.fill).toBe('#f1f5f9');
+    expect(preset.defaults.stroke).toBe('#cbd5e1');
+    expect(preset.defaults.strokeWidth).toBe(1);
+    expect(preset.defaults.cornerRadius).toBe(24);
+    expect(preset.languageBar.labelMode).toBe('full');
+    expect(preset.languageBar.showFlags).toBe(true);
+  });
+
+  it('preset underline ha sfondo trasparente e etichette estese', () => {
+    const preset = LANGUAGE_BAR_PRESETS.find(
+      p => p.id === 'language-bar-underline',
+    )!;
+    expect(preset.defaults.fill).toBe('transparent');
+    expect(preset.defaults.strokeWidth).toBe(0);
+    expect(preset.defaults.color).toBe('#475569');
+    expect(preset.languageBar.showFlags).toBe(false);
+    expect(preset.languageBar.labelMode).toBe('full');
+  });
+
+  it('preset dark ha sfondo scuro e angoli arrotondati', () => {
+    const preset = LANGUAGE_BAR_PRESETS.find(
+      p => p.id === 'language-bar-dark',
+    )!;
+    expect(preset.label).toBe('Barra scura');
+    expect(preset.defaults.fill).toBe('#0f172a');
+    expect(preset.defaults.cornerRadius).toBe(12);
+    expect(preset.defaults.color).toBe('#e2e8f0');
+  });
+
+  it('preset soft-buttons ha bordo e angoli 10', () => {
+    const preset = LANGUAGE_BAR_PRESETS.find(
+      p => p.id === 'language-bar-soft-buttons',
+    )!;
+    expect(preset.label).toBe('Bottoni morbidi');
+    expect(preset.defaults.strokeWidth).toBe(1);
+    expect(preset.defaults.cornerRadius).toBe(10);
+    expect(preset.languageBar.showFlags).toBe(true);
+    expect(preset.languageBar.labelMode).toBe('full');
+  });
+
+  it('getLanguageBarPreset restituisce undefined per id sconosciuto', () => {
+    expect(
+      LANGUAGE_BAR_PRESETS.find(p => p.id === 'inesistente'),
+    ).toBeUndefined();
+    expect(
+      LANGUAGE_BAR_PRESETS.find(p => p.id === 'language-bar-pills'),
+    ).toBeDefined();
   });
 });

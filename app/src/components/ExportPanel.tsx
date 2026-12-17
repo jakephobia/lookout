@@ -16,7 +16,10 @@
  */
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { useProjectStore } from '../store/useProjectStore';
+import {
+  useProjectStore,
+  getLanguageBarProjectInfo,
+} from '../store/useProjectStore';
 import { buildLayoutTree } from '../compiler/layoutTreeBuilder';
 import { buildEmailLayoutTree } from '../compiler/emailLayoutTreeBuilder';
 import { buildHtml } from '../compiler/htmlBuilder';
@@ -31,12 +34,16 @@ import type { GlobalStatus, ValidationIssue } from '../compiler/types';
 import { ProjectRepository } from '../storage/projectRepository';
 import { buildRoundedBackgroundsWithContent } from '../utils/roundedBackground';
 import type { Project } from '../storage/types';
-import type { CanvasElement, PageSettings } from '../store/types';
+import type { CanvasElement, LanguageCode, PageSettings } from '../store/types';
 import {
   buildExportPack,
   type ExportPackFile,
   type ExportPackFileKind,
 } from '../utils/exportPack';
+import {
+  compileMultilingualExport,
+  type LanguagePageEntry,
+} from '../utils/multilingualExport';
 import {
   evaluateGmailBudget,
   isPreflightExportBlocked,
@@ -50,6 +57,8 @@ const EMPTY_ISSUES: ValidationIssue[] = [];
 const EMPTY_PREFLIGHT_ISSUES: readonly PreflightIssue[] = [];
 const PACK_ERROR_MESSAGE =
   'Impossibile preparare il pacchetto export. Riprova.';
+const NO_COMPILABLE_PAGES_MESSAGE =
+  'Nessuna pagina lingua compilabile: controlla i contenuti delle lingue visibili.';
 
 interface CompiledOutput {
   html: string;
@@ -59,6 +68,8 @@ interface CompiledOutput {
   budget: GmailBudgetReport;
   elementsRef: CanvasElement[];
   pageRef: PageSettings;
+  warnings: string[];
+  safeOutlook: boolean;
 }
 
 function buildProject(elements: CanvasElement[], page: PageSettings): Project {
@@ -110,6 +121,8 @@ function compileProject(
     budget,
     elementsRef: elements,
     pageRef: page,
+    warnings: [],
+    safeOutlook: page.safeOutlook,
   };
 }
 
@@ -276,14 +289,12 @@ function deriveExportState(
   // errori bloccanti (validator Outlook o pre-flight), l'export è fermo
   // finché il progetto non cambia. Gli avvisi restano informativi.
   const validatorBlocked = Boolean(
-    output &&
-    !isStale &&
-    isExportBlocked(output.issues, output.pageRef.safeOutlook),
+    output && !isStale && isExportBlocked(output.issues, output.safeOutlook),
   );
   const preflightBlocked = Boolean(
     output &&
     !isStale &&
-    isPreflightExportBlocked(output.preflight, output.pageRef.safeOutlook),
+    isPreflightExportBlocked(output.preflight, output.safeOutlook),
   );
   return {
     isStale,
@@ -319,7 +330,7 @@ function buildPreviewModalData(
     status: output.status,
     issues: output.issues,
     preflightIssues: output.preflight,
-    safeOutlook: output.pageRef.safeOutlook,
+    safeOutlook: output.safeOutlook,
     gmailBudget: output.budget,
   };
 }
@@ -327,6 +338,8 @@ function buildPreviewModalData(
 export function ExportPanel({ exportSignal }: ExportPanelProps) {
   const elements = useProjectStore(state => state.elements);
   const page = useProjectStore(state => state.page);
+  const languagePages = useProjectStore(state => state.languagePages);
+  const activeLanguage = useProjectStore(state => state.activeLanguage);
   const projectName = useProjectStore(
     state => state.currentProject?.name ?? 'Progetto LOOKOUT',
   );
@@ -352,16 +365,105 @@ export function ExportPanel({ exportSignal }: ExportPanelProps) {
   const previewData = buildPreviewModalData(output, page);
 
   const handleExport = useCallback(() => {
-    if (elements.length === 0 || busy || exportBlocked) {
+    const languageBarInfo = getLanguageBarProjectInfo({
+      elements,
+      languagePages,
+    });
+    if (
+      (!languageBarInfo.hasLanguageBar && elements.length === 0) ||
+      busy ||
+      exportBlocked
+    ) {
       return;
     }
     setBusy(true);
     setExportError(null);
     // Un frame per permettere alla UI di mostrare lo stato busy.
     exportTimer.current = window.setTimeout(() => {
-      resolveAssetBytes(elements)
-        .then(assetBytesById => {
-          setOutput(compileProject(elements, page, assetBytesById));
+      const compileMultilingual = async (): Promise<CompiledOutput> => {
+        const visibleLanguages = languageBarInfo.languages;
+        const missingLanguages: LanguageCode[] = [];
+        const pages: LanguagePageEntry[] = [];
+        for (const lang of visibleLanguages) {
+          if (lang === activeLanguage) {
+            pages.push({ language: lang, elements, page });
+            continue;
+          }
+          const saved = languagePages[lang];
+          if (!saved) {
+            missingLanguages.push(lang);
+            continue;
+          }
+          pages.push({
+            language: lang,
+            elements: saved.elements,
+            page: saved.page,
+          });
+        }
+        const allElements = pages.flatMap(entry => entry.elements);
+        const allPageSettings = pages.map(entry => entry.page);
+        const [assetBytesById, images] = await Promise.all([
+          resolveAssetBytes(allElements),
+          resolveProjectPackImages(allElements),
+        ]);
+        const combined = compileMultilingualExport(pages, {
+          images,
+          missingLanguages,
+          languageBarConfig: languageBarInfo.config,
+        });
+        if (!combined.html) {
+          throw new Error(NO_COMPILABLE_PAGES_MESSAGE);
+        }
+        const pageIssues = combined.pages.flatMap(compiled =>
+          compiled.issues.map(issue => ({
+            ...issue,
+            message: `[${compiled.language}] ${issue.message}`,
+          })),
+        );
+        const combinedIssues = validateHtmlString(combined.html).map(issue => ({
+          ...issue,
+          message: `[combinato] ${issue.message}`,
+        }));
+        const partialIssues: ValidationIssue[] = visibleLanguages
+          .filter(lang => !combined.includedLanguages.includes(lang))
+          .map(lang => ({
+            elementId: 'project',
+            type: 'WARNING',
+            code: 'MULTILINGUAL_PARTIAL',
+            message: `Lingua ${lang}: pagina mancante o vuota, la sezione non è inclusa nell’export.`,
+            fixHint:
+              'Aggiungi i contenuti per questa lingua oppure nascondila dalla barra della lingua.',
+          }));
+        const issues = [...pageIssues, ...combinedIssues, ...partialIssues];
+        return {
+          html: combined.html,
+          status: getGlobalStatus(issues),
+          issues,
+          preflight: runPreflight({
+            elements: allElements,
+            page,
+            html: combined.html,
+            assetBytesById,
+          }),
+          budget: evaluateGmailBudget({
+            elements: allElements,
+            html: combined.html,
+            assetBytesById,
+          }),
+          elementsRef: elements,
+          pageRef: page,
+          warnings: combined.warnings,
+          safeOutlook: allPageSettings.every(entry => entry.safeOutlook),
+        };
+      };
+      const task = languageBarInfo.hasLanguageBar
+        ? compileMultilingual()
+        : resolveAssetBytes(elements).then(assetBytesById =>
+            compileProject(elements, page, assetBytesById),
+          );
+      task
+        .then(nextOutput => {
+          setOutput(nextOutput);
           setPackError(null);
           setPackWarnings([]);
           setModalOpen(true);
@@ -370,13 +472,18 @@ export function ExportPanel({ exportSignal }: ExportPanelProps) {
           console.error('Export failed:', error);
           setOutput(null);
           setModalOpen(false);
-          setExportError('Impossibile compilare l’HTML Outlook. Riprova.');
+          setExportError(
+            error instanceof Error &&
+              error.message === NO_COMPILABLE_PAGES_MESSAGE
+              ? NO_COMPILABLE_PAGES_MESSAGE
+              : 'Impossibile compilare l’HTML Outlook. Riprova.',
+          );
         })
         .finally(() => {
           setBusy(false);
         });
     }, 0);
-  }, [elements, page, busy, exportBlocked]);
+  }, [elements, page, languagePages, activeLanguage, busy, exportBlocked]);
 
   const handleExportRef = useRef(handleExport);
 
@@ -429,11 +536,19 @@ export function ExportPanel({ exportSignal }: ExportPanelProps) {
       setPackWarnings([]);
       try {
         const images = await resolveProjectPackImages(elements);
+        const languageBarInfo = getLanguageBarProjectInfo({
+          elements,
+          languagePages,
+        });
         const pack = buildExportPack({
           elements,
           page,
           images,
           projectName,
+          warnings: output.warnings,
+          ...(languageBarInfo.hasLanguageBar && output
+            ? { html: output.html }
+            : {}),
         });
         const file = pack.files.find(entry => entry.kind === kind);
         if (!file) {
@@ -448,7 +563,16 @@ export function ExportPanel({ exportSignal }: ExportPanelProps) {
         setPackBusy(false);
       }
     },
-    [output, isStale, exportBlocked, packBusy, elements, page, projectName],
+    [
+      output,
+      isStale,
+      exportBlocked,
+      packBusy,
+      elements,
+      page,
+      languagePages,
+      projectName,
+    ],
   );
 
   const handleClose = useCallback(() => {

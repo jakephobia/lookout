@@ -36,6 +36,7 @@ const ALLOWED_ATTRIBUTES = new Set([
   'cellpadding',
   'cellspacing',
   'border',
+  'bgcolor',
   // Classi stabili lk-* per il responsive Outlook Mobile (chunk 3).
   'class',
   'style',
@@ -48,6 +49,8 @@ const ALLOWED_ATTRIBUTES = new Set([
   'viewport',
   'content',
   'name',
+  // Ancora delle sezioni multilingua (`<a id="lang-xx">`).
+  'id',
   'http-equiv',
   // Namespace HTML/VML dichiarati sull'elemento <html>
   'xmlns:v',

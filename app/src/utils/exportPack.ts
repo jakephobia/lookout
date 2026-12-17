@@ -58,6 +58,15 @@ export interface BuildExportPackInput {
    * l'id dell'elemento, l'assetId o la sorgente dell'immagine.
    */
   images?: Readonly<Record<string, string>>;
+  /**
+   * HTML già compilato (es. export multilingua combinato). Se presente
+   * viene usato direttamente al posto di ricompilare `elements`/`page`.
+   * Le immagini data URI già presenti nell'HTML vengono convertite in CID
+   * da `buildEmlDocument`.
+   */
+  html?: string;
+  /** Avvisi già raccolti a monte (es. export multilingua combinato). */
+  warnings?: readonly string[];
   projectName?: string;
   subject?: string;
   generatedAt?: Date | string;
@@ -78,18 +87,18 @@ export interface BuildReadmeOptions {
   warnings?: readonly string[];
 }
 
-interface ImageReplacement {
+export interface ImageReplacement {
   placeholder: string;
   dataUri: string;
 }
 
-interface PreparedPackElements {
+export interface PreparedPackElements {
   elements: CanvasElement[];
   replacements: ImageReplacement[];
   warnings: string[];
 }
 
-interface ReplacementResult {
+export interface ReplacementResult {
   html: string;
   count: number;
 }
@@ -158,6 +167,18 @@ const SVG_SCRIPT_PATTERN = /<\s*script\b|javascript\s*:|on[a-z]+\s*=/i;
 const UNSAFE_DATA_URI_CHARS = /[\u0000-\u001F\u007F"'<>\\]/;
 const PRINTABLE_HEADER_PATTERN = /^[\x20-\x7E]*$/;
 const LINE_BREAKS_PATTERN = /[\r\n]+/g;
+// Limiti di sicurezza del pacchetto export (documentati e testati):
+// - HTML già compilato: oltre la soglia viene ignorato e si ricompila dagli
+//   elementi disponibili, evitando scansioni/allocazioni su input enormi;
+// - singola data URI immagine: oltre la soglia non viene validata né
+//   convertita in CID;
+// - immagini inline distinte nell'EML: oltre il tetto le successive restano
+//   invariate con un warning.
+export const MAX_PREBUILT_HTML_LENGTH = 10_000_000;
+export const MAX_IMAGE_DATA_URI_LENGTH = 5_000_000;
+export const MAX_INLINE_IMAGE_PARTS = 500;
+const PARTIAL_LANGUAGE_WARNING_PATTERN =
+  /pagina mancante|pagina vuota|senza <body> valido|non è inclusa nell’export/i;
 const SCRIPT_BLOCK_PATTERN = /<script\b[^>]*>[\s\S]*?<\/script\s*>/gi;
 const SCRIPT_OPEN_PATTERN = /<script\b[^>]*>/gi;
 const DATA_URI_SEPARATOR = ',';
@@ -266,6 +287,9 @@ export function normalizeImageDataUri(value: unknown): string | null {
     return null;
   }
   const trimmed = value.trim();
+  if (trimmed.length > MAX_IMAGE_DATA_URI_LENGTH) {
+    return null;
+  }
   if (!DATA_IMAGE_PATTERN.test(trimmed)) {
     return null;
   }
@@ -429,6 +453,7 @@ interface InlineImagePart {
 interface ExtractedInlineImages {
   html: string;
   parts: InlineImagePart[];
+  warnings: string[];
 }
 
 function buildInlineImagePart(
@@ -452,19 +477,50 @@ function buildInlineImagePart(
  */
 function extractInlineImages(html: string): ExtractedInlineImages {
   const parts: InlineImagePart[] = [];
+  const warnings: string[] = [];
   const cidByUri = new Map<string, string>();
+  let warnedOversized = false;
+  let warnedInvalid = false;
+  let warnedTooMany = false;
   const replacedHtml = html.replace(HTML_IMAGE_DATA_URI_PATTERN, match => {
     const canonical = canonicalDataUri(match);
     const existingCid = cidByUri.get(canonical);
     if (existingCid) {
       return `cid:${existingCid}`;
     }
+    if (canonical.length > MAX_IMAGE_DATA_URI_LENGTH) {
+      if (!warnedOversized) {
+        warnedOversized = true;
+        warnings.push(
+          `Immagine incorporata troppo grande (oltre ${MAX_IMAGE_DATA_URI_LENGTH} caratteri): non convertita in CID.`,
+        );
+      }
+      return match;
+    }
+    if (!normalizeImageDataUri(canonical)) {
+      if (!warnedInvalid) {
+        warnedInvalid = true;
+        warnings.push(
+          'Immagine incorporata non valida: non convertita in CID.',
+        );
+      }
+      return match;
+    }
+    if (parts.length >= MAX_INLINE_IMAGE_PARTS) {
+      if (!warnedTooMany) {
+        warnedTooMany = true;
+        warnings.push(
+          `Troppe immagini incorporate distinte (oltre ${MAX_INLINE_IMAGE_PARTS}): le successive non sono convertite in CID.`,
+        );
+      }
+      return match;
+    }
     const part = buildInlineImagePart(canonical, parts.length + 1);
     parts.push(part);
     cidByUri.set(canonical, part.cid);
     return `cid:${part.cid}`;
   });
-  return { html: replacedHtml, parts };
+  return { html: replacedHtml, parts, warnings };
 }
 
 function boundaryConflicts(
@@ -521,6 +577,7 @@ function buildImageMimePart(boundary: string, part: InlineImagePart): string {
 interface BuiltEml {
   eml: string;
   attachedImageCount: number;
+  warnings: string[];
 }
 
 function buildEmlDocument(html: string, options: BuildEmlOptions): BuiltEml {
@@ -535,7 +592,16 @@ function buildEmlDocument(html: string, options: BuildEmlOptions): BuiltEml {
     `Date: ${formatRfc5322Date(generatedAt)}`,
     'MIME-Version: 1.0',
   ];
-  const extracted = extractInlineImages(html);
+  const extracted =
+    html.length > MAX_PREBUILT_HTML_LENGTH
+      ? {
+          html,
+          parts: [],
+          warnings: [
+            `HTML troppo grande (oltre ${MAX_PREBUILT_HTML_LENGTH} caratteri): immagini inline non estratte.`,
+          ],
+        }
+      : extractInlineImages(html);
   if (extracted.parts.length === 0) {
     const headers = [
       ...baseHeaders,
@@ -546,6 +612,7 @@ function buildEmlDocument(html: string, options: BuildEmlOptions): BuiltEml {
     return {
       eml: `${headers.join(CRLF)}${CRLF}${CRLF}${body}${CRLF}`,
       attachedImageCount: 0,
+      warnings: extracted.warnings,
     };
   }
   const boundary = createMultipartBoundary(html, extracted.parts);
@@ -561,6 +628,7 @@ function buildEmlDocument(html: string, options: BuildEmlOptions): BuiltEml {
   return {
     eml: `${headers.join(CRLF)}${CRLF}${CRLF}${body}`,
     attachedImageCount: extracted.parts.length,
+    warnings: extracted.warnings,
   };
 }
 
@@ -622,6 +690,16 @@ export function buildReadme(options: BuildReadmeOptions = {}): string {
     `Immagini incorporate nel file HTML: ${embeddedImageCount}.`,
     `Immagini incluse nel file .eml come allegati inline: ${attachedImageCount}.`,
   ];
+  const partialLanguageWarnings = warnings.filter(warning =>
+    PARTIAL_LANGUAGE_WARNING_PATTERN.test(warning),
+  );
+  if (partialLanguageWarnings.length > 0) {
+    lines.push(
+      '',
+      'Sezioni multilingue: PARZIALE.',
+      '- Una o più lingue visibili nella barra non sono incluse nell’email (dettagli negli avvisi qui sotto).',
+    );
+  }
   if (warnings.length > 0) {
     lines.push('', 'Avvisi durante la creazione del pacchetto:');
     for (const warning of warnings) {
@@ -696,7 +774,7 @@ function resolveEmbeddedImage(
   return normalizeImageDataUri(source);
 }
 
-function preparePackElements(
+export function preparePackElements(
   elements: CanvasElement[],
   images: Readonly<Record<string, string>>,
 ): PreparedPackElements {
@@ -746,7 +824,7 @@ function compilePackHtml(
   return applyVmlFallback(buildHtml(emailLayout, page));
 }
 
-function applyImageReplacements(
+export function applyImageReplacements(
   html: string,
   replacements: readonly ImageReplacement[],
 ): ReplacementResult {
@@ -788,21 +866,53 @@ function defaultSubject(projectName: string | undefined): string {
  */
 export function buildExportPack(input: BuildExportPackInput): ExportPack {
   const images = input.images ?? {};
-  const prepared = preparePackElements(input.elements, images);
-  const compiled = compilePackHtml(prepared.elements, input.page);
-  const replaced = applyImageReplacements(compiled, prepared.replacements);
-  const html = removeScriptsFromHtml(replaced.html);
+  let html = '';
+  let embeddedCount = 0;
+  const warnings: string[] = [...(input.warnings ?? [])];
+  const rawPrebuiltHtml =
+    typeof input.html === 'string' && input.html.length > 0 ? input.html : null;
+  let prebuiltHtml = rawPrebuiltHtml;
+  if (
+    rawPrebuiltHtml !== null &&
+    rawPrebuiltHtml.length > MAX_PREBUILT_HTML_LENGTH
+  ) {
+    warnings.push(
+      `HTML già compilato troppo grande (${rawPrebuiltHtml.length} caratteri, limite ${MAX_PREBUILT_HTML_LENGTH}): input ignorato.`,
+    );
+    prebuiltHtml = null;
+  }
+
+  if (prebuiltHtml !== null) {
+    // HTML già compilato (es. export multilingua combinato): si usa
+    // direttamente. Le immagini data URI già presenti nell'HTML vengono
+    // convertite in CID da buildEmlDocument (una sola estrazione).
+    html = removeScriptsFromHtml(prebuiltHtml);
+  } else {
+    const prepared = preparePackElements(input.elements, images);
+    const compiled = compilePackHtml(prepared.elements, input.page);
+    const replaced = applyImageReplacements(compiled, prepared.replacements);
+    html = removeScriptsFromHtml(replaced.html);
+    embeddedCount = replaced.count;
+    warnings.push(...prepared.warnings);
+  }
+
   const generatedAt = resolveGeneratedAt(input.generatedAt);
   const subject = input.subject?.trim() || defaultSubject(input.projectName);
-  const warnings = uniqueWarnings(prepared.warnings);
   const emlDocument = buildEmlDocument(html, { subject, generatedAt });
+  if (prebuiltHtml !== null) {
+    embeddedCount = emlDocument.attachedImageCount;
+  }
+  const deduplicatedWarnings = uniqueWarnings([
+    ...warnings,
+    ...emlDocument.warnings,
+  ]);
   const eml = emlDocument.eml;
   const readme = buildReadme({
     projectName: input.projectName,
     generatedAt,
-    embeddedImageCount: replaced.count,
+    embeddedImageCount: embeddedCount,
     attachedImageCount: emlDocument.attachedImageCount,
-    warnings,
+    warnings: deduplicatedWarnings,
   });
   const files: ExportPackFile[] = [
     {
@@ -829,8 +939,8 @@ export function buildExportPack(input: BuildExportPackInput): ExportPack {
     html,
     eml,
     readme,
-    embeddedImageCount: replaced.count,
+    embeddedImageCount: embeddedCount,
     attachedImageCount: emlDocument.attachedImageCount,
-    warnings,
+    warnings: deduplicatedWarnings,
   };
 }

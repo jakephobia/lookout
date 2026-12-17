@@ -1,6 +1,13 @@
-import type { CanvasElement, PageSettings, ViewSettings } from '../store/types';
+import type {
+  CanvasElement,
+  LanguageCode,
+  LanguagePageData,
+  PageSettings,
+  ViewSettings,
+} from '../store/types';
 
 export type { CanvasElement, PageSettings, ViewSettings } from '../store/types';
+export type { LanguageCode, LanguagePageData } from '../store/types';
 
 export interface AssetRef {
   id: string;
@@ -29,6 +36,16 @@ export interface ProjectData {
   page: PageSettings;
   assets: AssetRef[];
   presets: Preset[];
+  /**
+   * Lingua attiva al momento del salvataggio (default 'it' se assente).
+   * La pagina della lingua attiva è già rappresentata da `elements`/`page`.
+   */
+  activeLanguage?: LanguageCode;
+  /**
+   * Pagine per lingua salvate (chiave = codice lingua). Opzionale per
+   * retrocompatibilità con i progetti esistenti.
+   */
+  languagePages?: Partial<Record<LanguageCode, LanguagePageData>>;
 }
 
 export interface Project {

@@ -3,6 +3,16 @@ import { inlineCssString } from '../utils/elementCss';
 import { escapeHtml, escapeMultilineHtml } from '../utils/htmlEscape';
 import { renderRichTextHtml } from '../utils/richText';
 import { sanitizeHref } from '../utils/urlPolicy';
+import type { CanvasElement, LanguageBarConfig } from '../store/types';
+import {
+  buildLanguageBarTabImages,
+  getLanguageBarLabel,
+  getVisibleLanguageDefinitions,
+  languageBarUsesContainerBackground,
+  normalizeLanguageBarConfig,
+  resolveLanguageBarActiveTextColor,
+  type LanguageDefinition,
+} from '../utils/languageBar';
 import {
   FORBIDDEN_CSS,
   isColorCssProperty,
@@ -964,6 +974,312 @@ function renderDivider(
 }
 
 /**
+ * Barra della lingua (SHAPE + shapeType 'language-bar'): markup Outlook-safe
+ * con un link separato per ogni lingua visibile. Nessun VML, nessun SVG, nessun
+ * flex/grid. Quando il canvas è disponibile ogni tab è un'immagine PNG generata
+ * da `buildLanguageBarTabImages`; altrimenti si usa il fallback testo+bandierina.
+ */
+function renderLanguageBar(
+  node: LayoutNode,
+  cellWidth: number,
+  css: Record<string, string>,
+): string {
+  const config = normalizeLanguageBarConfig(node.languageBar);
+  const langs = getVisibleLanguageDefinitions(config);
+  if (langs.length === 0) {
+    return '';
+  }
+
+  const height = elementHeight(node);
+  const width = Math.max(1, roundedFinite(cellWidth, 1));
+  const { style: tableStyle, bgcolorAttr } = languageBarTableStyle(
+    css,
+    width,
+    height,
+  );
+  const useContainerBackground = languageBarUsesContainerBackground(config.style);
+
+  const fill = css['background-color'];
+  const stroke = css['border-color'];
+  const color = css.color ?? '#0f172a';
+  const fontSize = parseCssPx(css, 'font-size') || 14;
+  const fontWeight = css['font-weight'] ?? 'bold';
+  const fontFamily = css['font-family'] ?? 'Arial, Helvetica, sans-serif';
+  const gap = Math.max(2, Math.round(fontSize * 0.45));
+  const sepWidth = 2;
+
+  // Vista minima dell'elemento canvas per `buildLanguageBarTabImages`.
+  const canvasView: CanvasElement = languageBarCanvasView(
+    node,
+    css,
+    fill,
+    stroke,
+    fontSize,
+    fontWeight,
+    fontFamily,
+    color,
+  );
+
+  const tabImages = buildLanguageBarTabImages(canvasView);
+  const hasImages = tabImages.length > 0;
+  const imageByLang = new Map(tabImages.map(img => [img.lang, img]));
+
+  let html = `<table role="presentation" cellspacing="0" cellpadding="0" border="0" width="${width}" class="lk-lang-table"${bgcolorAttr}${styleAttribute(tableStyle)}>`;
+  html += '<tr>';
+
+  for (let i = 0; i < langs.length; i++) {
+    const def = langs[i]!;
+    const label = getLanguageBarLabel(def, config);
+    const active = def.code === config.activeLanguage;
+    const href = `#${def.anchorId}`;
+
+    const sepHtml =
+      i > 0
+        ? languageBarSeparator(
+            config.style,
+            sepWidth,
+            gap,
+            stroke || color || '#94a3b8',
+            fontSize,
+            height,
+          )
+        : '';
+    html += languageBarLangCell(
+      config,
+      def,
+      active,
+      href,
+      label,
+      sepHtml,
+      hasImages,
+      imageByLang,
+      color,
+      fontSize,
+      fontWeight,
+      fontFamily,
+      height,
+      useContainerBackground,
+    );
+  }
+
+  html += '</tr></table>';
+  return html;
+}
+
+/** Renderizza una lingua: eventuale separatore + cella tab (immagine o link fallback). */
+function languageBarLangCell(
+  config: LanguageBarConfig,
+  def: LanguageDefinition,
+  active: boolean,
+  href: string,
+  label: string,
+  sepHtml: string,
+  hasImages: boolean,
+  imageByLang: Map<
+    string,
+    { lang: string; dataUrl: string; width: number; height: number }
+  >,
+  color: string,
+  fontSize: number,
+  fontWeight: string,
+  fontFamily: string,
+  height: number,
+  useContainerBackground: boolean,
+): string {
+  let html = sepHtml;
+  if (hasImages) {
+    const img = imageByLang.get(def.code);
+    if (img) {
+      html += languageBarTabImageCell(img, href, label);
+    }
+  } else {
+    html += languageBarTabLinkCell(
+      def,
+      config,
+      active,
+      color,
+      fontSize,
+      fontWeight,
+      fontFamily,
+      height,
+      useContainerBackground,
+    );
+  }
+  return html;
+}
+
+/** Parsisce una dimensione CSS in px (es. "2px" → 2); assente o invalido → 0. */
+function parseCssPx(css: Record<string, string>, key: string): number {
+  const raw = css[key];
+  if (!raw) {
+    return 0;
+  }
+  const parsed = Number.parseFloat(String(raw).replace('px', ''));
+  return Number.isFinite(parsed) ? parsed : 0;
+}
+
+/** Stile box della tabella esterna (bgcolor attribute + inline background-color, bordo, raggio). */
+function languageBarTableStyle(
+  css: Record<string, string>,
+  width: number,
+  height: number,
+): { style: Record<string, string>; bgcolorAttr: string } {
+  const fill = css['background-color'];
+  const stroke = css['border-color'];
+  const strokeWidth = parseCssPx(css, 'border-width');
+  const borderStyle = css['border-style'];
+  const cornerRadius = parseCssPx(css, 'border-radius');
+
+  const style: Record<string, string> = {
+    width: `${width}px`,
+    height: `${height}px`,
+    'border-collapse': 'collapse',
+    'mso-table-lspace': '0pt',
+    'mso-table-rspace': '0pt',
+  };
+  const hasFill = fill && fill !== 'transparent';
+  if (hasFill) {
+    style['background-color'] = fill;
+  }
+  if (strokeWidth > 0 && borderStyle && borderStyle !== 'none' && stroke) {
+    style.border = `${strokeWidth}px ${borderStyle} ${stroke}`;
+  }
+  if (cornerRadius > 0) {
+    style['border-radius'] = `${cornerRadius}px`;
+  }
+  const bgcolorAttr = hasFill ? ` bgcolor="${escapeHtml(fill)}"` : '';
+  return { style, bgcolorAttr };
+}
+
+/** Vista minima dell'elemento canvas per `buildLanguageBarTabImages`. */
+function languageBarCanvasView(
+  node: LayoutNode,
+  css: Record<string, string>,
+  fill: string | undefined,
+  stroke: string | undefined,
+  fontSize: number,
+  fontWeight: string,
+  fontFamily: string,
+  color: string,
+): CanvasElement {
+  const strokeWidthRaw = css['border-width'];
+  const strokeWidth = strokeWidthRaw
+    ? Number.parseFloat(String(strokeWidthRaw).replace('px', ''))
+    : 0;
+  const borderStyle = css['border-style'];
+  const cornerRadiusRaw = css['border-radius'];
+  const cornerRadius = cornerRadiusRaw
+    ? Number.parseFloat(String(cornerRadiusRaw).replace('px', ''))
+    : 0;
+
+  return {
+    id: node.id,
+    type: 'SHAPE',
+    x: node.x,
+    y: node.y,
+    width: node.width,
+    height: node.height,
+    rotation: 0,
+    zIndex: node.zIndex,
+    scaleX: 1,
+    scaleY: 1,
+    opacity: 1,
+    locked: false,
+    visible: true,
+    text: '',
+    imageSrc: null,
+    cornerRadius,
+    label: '',
+    fill,
+    stroke,
+    ...(strokeWidth > 0 ? { strokeWidth } : {}),
+    ...(borderStyle
+      ? { borderStyle: borderStyle as CanvasElement['borderStyle'] }
+      : {}),
+    fontSize,
+    fontWeight,
+    fontFamily,
+    color,
+    languageBar: node.languageBar,
+  };
+}
+
+/** Cella separatore tra tab (`|` per flags-pipes, spacer altrimenti). */
+function languageBarSeparator(
+  style: string,
+  sepWidth: number,
+  gap: number,
+  sepColor: string,
+  fontSize: number,
+  height: number,
+): string {
+  if (style === 'flags-pipes') {
+    return `<td width="${sepWidth}" height="${height}" align="center" valign="middle"${languageBarInlineStyle({
+      color: sepColor,
+      'font-size': `${fontSize}px`,
+      'line-height': `${height}px`,
+      'mso-line-height-rule': 'exactly',
+    })}>${escapeHtml('|')}</td>`;
+  }
+  return `<td width="${gap}" height="0" style="height:0;font-size:0;line-height:0;mso-line-height-rule:exactly"></td>`;
+}
+
+/** Piccolo helper per stile inline già escapato. */
+function languageBarInlineStyle(css: Record<string, string>): string {
+  return styleAttribute(css);
+}
+
+/** Cella tab con immagine PNG (canvas disponibile). */
+function languageBarTabImageCell(
+  img: { lang: string; dataUrl: string; width: number; height: number },
+  href: string,
+  label: string,
+): string {
+  const imgTag = `<img src="${escapeHtml(
+    img.dataUrl,
+  )}" alt="${escapeHtml(label)}" width="${img.width}" height="${img.height}" border="0" class="lk-lang-tab-img" style="display:block;border:0" />`;
+  return `<td width="${img.width}" height="${img.height}" align="center" valign="middle"><a href="${escapeHtml(href)}" style="text-decoration:none;display:block">${imgTag}</a></td>`;
+}
+
+/** Cella tab con link testo + bandierina (fallback senza canvas). */
+function languageBarTabLinkCell(
+  def: LanguageDefinition,
+  config: LanguageBarConfig,
+  active: boolean,
+  color: string,
+  fontSize: number,
+  fontWeight: string,
+  fontFamily: string,
+  height: number,
+  useContainerBackground: boolean,
+): string {
+  const anchorStyle: Record<string, string> = {
+    'text-decoration': 'none',
+    display: 'inline-block',
+    'vertical-align': 'middle',
+    'line-height': `${height}px`,
+    'mso-line-height-rule': 'exactly',
+    color: active ? resolveLanguageBarActiveTextColor(config) : color,
+    'font-family': fontFamily,
+    'font-size': `${fontSize}px`,
+    'font-weight': fontWeight,
+  };
+  if (!useContainerBackground && active) {
+    anchorStyle['background-color'] = config.activeColor;
+  }
+  let inner = '';
+  if (config.showFlags) {
+    inner += `<img src="${escapeHtml(
+      def.flagDataUrl,
+    )}" alt="" width="18" height="12" border="0" style="border:0;vertical-align:middle" />`;
+  }
+  inner += escapeHtml(getLanguageBarLabel(def, config));
+  return `<td align="center" valign="middle"><a href="${escapeHtml(
+    `#${def.anchorId}`,
+  )}" style="${escapeHtml(inlineCssString(anchorStyle))}">${inner}</a></td>`;
+}
+
+/**
  * Renderizza un contenuto foglia (testo, immagine, shape, pulsante, divider).
  */
 // eslint-disable-next-line complexity
@@ -1017,6 +1333,10 @@ function renderLeafContent(
     }
 
     case 'SHAPE': {
+      // Barra della lingua: markup di link separati, nessun VML/SVG.
+      if (node.shapeType === 'language-bar' || Boolean(node.languageBar)) {
+        return renderLanguageBar(node, cellWidth, css);
+      }
       // La td è solo layout: la forma vive nel VML MSO per Outlook Desktop
       // e nel div HTML con stili box per gli altri client. Niente doppioni.
       const height = elementHeight(node);

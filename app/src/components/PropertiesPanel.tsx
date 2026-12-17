@@ -28,10 +28,24 @@ import {
   MAX_NESTING_LEVEL,
   NESTING_WARNING_LEVEL,
   type CanvasElement,
+  type LanguageBarConfig,
+  type LanguageCode,
   type NestingStatus,
 } from '../store/types';
 import { ELEMENT_CSS_MAP, type CssPropertyMapping } from '../utils/elementCss';
 import { parseColorToHex } from '../utils/color';
+import {
+  LANGUAGE_CODES,
+  LANGUAGE_DEFINITIONS,
+  getVisibleLanguageDefinitions,
+  isLanguageBarStyleId,
+  isLanguageCode,
+  normalizeLanguageBarConfig,
+} from '../utils/languageBar';
+import {
+  languageBarStyleDefaults,
+  languageBarStyleOptions,
+} from '../utils/languageBarStyle';
 import {
   getGlobalStatus,
   validateElement,
@@ -858,22 +872,331 @@ function FormatPainter({
   );
 }
 
+// Etichette visibili per le lingue supportate (nomi completi).
+const LANGUAGE_LABELS: Record<LanguageCode, string> = {
+  it: 'Italiano',
+  en: 'English',
+  zh: '中文',
+  fr: 'Français',
+  de: 'Deutsch',
+  es: 'Español',
+};
+
+const LABEL_MODE_OPTIONS: readonly SelectOption[] = [
+  { value: 'short', label: 'Brevi' },
+  { value: 'full', label: 'Nomi completi' },
+];
+
+function languageCheckboxTitle(
+  checked: boolean,
+  isLastLanguage: boolean,
+  isStoreActive: boolean,
+): string {
+  if (!checked) {
+    return '';
+  }
+  if (isLastLanguage) {
+    return "Non è possibile deselezionare l'unica lingua visibile";
+  }
+  if (isStoreActive) {
+    return 'Non è possibile deselezionare la lingua attiva';
+  }
+  return '';
+}
+
+/**
+ * Controlli dedicati alla "Barra della lingua": visibili solo quando
+ * l'elemento selezionato è uno SHAPE con `languageBar`. Le modifiche
+ * aggiornano lo store in modo immutabile (nuovo oggetto/array) per
+ * permettere undo/redo corretti.
+ */
+function LanguageBarControls({
+  element,
+  disabled,
+}: {
+  element: CanvasElement;
+  disabled: boolean;
+}) {
+  const updateElement = useProjectStore(state => state.updateElement);
+  const storeActiveLanguage = useProjectStore(state => state.activeLanguage);
+  const config = useMemo(
+    () => normalizeLanguageBarConfig(element.languageBar),
+    [element.languageBar],
+  );
+  const visibleDefs = useMemo(
+    () => getVisibleLanguageDefinitions(config),
+    [config],
+  );
+  const visibleCodes = useMemo(
+    () => new Set(visibleDefs.map(def => def.code)),
+    [visibleDefs],
+  );
+  const isLastLanguage = visibleCodes.size <= 1;
+  const styleOptions = useMemo(() => languageBarStyleOptions(), []);
+  const activeLanguageOptions = useMemo(
+    () =>
+      visibleDefs.map(def => ({
+        value: def.code,
+        label: `${def.shortCode} ${LANGUAGE_LABELS[def.code]}`,
+      })),
+    [visibleDefs],
+  );
+
+  const patchLanguageBar = useCallback(
+    (patch: Partial<LanguageBarConfig>) => {
+      if (!element || !element.languageBar) {
+        return;
+      }
+      updateElement(element.id, {
+        languageBar: { ...element.languageBar, ...patch } as LanguageBarConfig,
+      });
+    },
+    [element, updateElement],
+  );
+
+  const handleStyleChange = (value: string) => {
+    if (!element || !isLanguageBarStyleId(value)) {
+      return;
+    }
+    const defaults = languageBarStyleDefaults(value);
+    const languages = config.languages;
+    let activeLanguage = config.activeLanguage;
+    if (!languages.includes(activeLanguage)) {
+      activeLanguage = languages[0]!;
+    }
+    // Cambiando stile si applicano i default coerenti dello stile
+    // (colori, riempimento, bordo, angoli, font), mantenendo le lingue.
+    updateElement(element.id, {
+      languageBar: {
+        style: value,
+        languages,
+        activeLanguage,
+        showFlags: defaults.showFlags,
+        labelMode: defaults.labelMode,
+        activeColor: defaults.activeColor,
+        activeTextColor: defaults.activeTextColor,
+      } as LanguageBarConfig,
+      fill: defaults.fill,
+      stroke: defaults.stroke,
+      strokeWidth: defaults.strokeWidth,
+      borderStyle: defaults.borderStyle,
+      cornerRadius: defaults.cornerRadius,
+      color: defaults.color,
+      fontSize: defaults.fontSize,
+      fontWeight: defaults.fontWeight,
+      fontFamily: defaults.fontFamily,
+    } as Partial<CanvasElement>);
+  };
+
+  const handleLanguageToggle = (code: LanguageCode) => {
+    if (!element || !element.languageBar) {
+      return;
+    }
+    const current = config.languages;
+    if (current.includes(code) && code === storeActiveLanguage) {
+      return;
+    }
+    const next = current.includes(code)
+      ? current.filter(candidate => candidate !== code)
+      : [...current, code].sort(
+          (first, second) =>
+            LANGUAGE_CODES.indexOf(first) - LANGUAGE_CODES.indexOf(second),
+        );
+    if (next.length === 0) {
+      return;
+    }
+    let activeLanguage = config.activeLanguage;
+    if (!next.includes(activeLanguage)) {
+      activeLanguage = next[0]!;
+    }
+    updateElement(element.id, {
+      languageBar: {
+        ...config,
+        languages: next,
+        activeLanguage,
+      } as LanguageBarConfig,
+    });
+  };
+
+  const handleShowFlagsChange = (checked: boolean): void => {
+    patchLanguageBar({ showFlags: checked });
+  };
+
+  const handleLabelModeChange = (value: string): void => {
+    if (!element) {
+      return;
+    }
+    patchLanguageBar({ labelMode: value as LanguageBarConfig['labelMode'] });
+  };
+
+  const handleActiveLanguageChange = (value: string): void => {
+    if (!element || !isLanguageCode(value)) {
+      return;
+    }
+    patchLanguageBar({ activeLanguage: value });
+  };
+
+  const handleActiveColorChange = (hex: string): void => {
+    patchLanguageBar({ activeColor: hex });
+  };
+
+  const handleActiveTextColorChange = (hex: string): void => {
+    patchLanguageBar({ activeTextColor: hex });
+  };
+
+  return (
+    <InspectorSection
+      title="Barra della lingua"
+      id="inspector-language-bar"
+      testId="inspector-language-bar"
+    >
+      <SelectPropertyRow
+        inputId="language-bar-style"
+        label="Stile"
+        value={config.style}
+        options={styleOptions}
+        disabled={disabled}
+        onChange={handleStyleChange}
+      />
+
+      <div style={ROW_STYLE}>
+        <span className="ui-field-label">Lingue nella barra</span>
+        <div
+          role="group"
+          aria-label="Lingue nella barra"
+          style={{
+            display: 'flex',
+            flexWrap: 'wrap',
+            gap: 'var(--space-2)',
+            marginTop: 'var(--space-1)',
+          }}
+        >
+          {LANGUAGE_DEFINITIONS.map(def => {
+            const checked = visibleCodes.has(def.code);
+            const isStoreActive = checked && def.code === storeActiveLanguage;
+            const disabledBox =
+              disabled || (isLastLanguage && checked) || isStoreActive;
+            const disabledTitle = languageCheckboxTitle(
+              checked,
+              isLastLanguage,
+              isStoreActive,
+            );
+            return (
+              <label
+                key={def.code}
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: 'var(--space-1)',
+                  cursor: disabledBox ? 'not-allowed' : 'default',
+                }}
+              >
+                <input
+                  id={`language-bar-lang-${def.code}`}
+                  type="checkbox"
+                  checked={checked}
+                  onChange={() => handleLanguageToggle(def.code)}
+                  disabled={disabledBox}
+                  aria-label={`${LANGUAGE_LABELS[def.code]} (${def.shortCode})`}
+                  {...(disabledTitle ? { title: disabledTitle } : {})}
+                  className="ui-checkbox"
+                />
+                {def.flagDataUrl && (
+                  <img
+                    src={def.flagDataUrl}
+                    alt=""
+                    aria-hidden="true"
+                    width={16}
+                    height={11}
+                    style={{
+                      width: '16px',
+                      height: 'auto',
+                      display: 'block',
+                      border: '0.5px solid var(--color-primary-200)',
+                    }}
+                  />
+                )}
+                <span>
+                  {def.shortCode} {def.label}
+                </span>
+              </label>
+            );
+          })}
+        </div>
+        {isLastLanguage && (
+          <p style={NOTE_STYLE}>
+            Almeno una lingua deve rimanere visibile nella barra.
+          </p>
+        )}
+      </div>
+
+      <div style={ROW_STYLE}>
+        <label htmlFor="language-bar-show-flags" className="ui-field-label">
+          Mostra bandierine
+        </label>
+        <input
+          id="language-bar-show-flags"
+          type="checkbox"
+          checked={config.showFlags}
+          onChange={event => handleShowFlagsChange(event.target.checked)}
+          disabled={disabled}
+          className="ui-checkbox"
+          aria-label="Mostra bandierine"
+        />
+      </div>
+
+      <SelectPropertyRow
+        inputId="language-bar-label-mode"
+        label="Etichette"
+        value={config.labelMode}
+        options={LABEL_MODE_OPTIONS}
+        disabled={disabled}
+        onChange={handleLabelModeChange}
+      />
+
+      <SelectPropertyRow
+        inputId="language-bar-active-language"
+        label="Lingua attiva"
+        value={config.activeLanguage}
+        options={activeLanguageOptions}
+        disabled={disabled || visibleCodes.size === 0}
+        onChange={handleActiveLanguageChange}
+      />
+
+      <ColorPropertyRow
+        inputId="language-bar-active-color"
+        label="Colore lingua attiva"
+        value={config.activeColor}
+        disabled={disabled}
+        onChange={handleActiveColorChange}
+      />
+      <ColorPropertyRow
+        inputId="language-bar-active-text-color"
+        label="Colore testo attivo"
+        value={config.activeTextColor}
+        disabled={disabled}
+        onChange={handleActiveTextColorChange}
+      />
+    </InspectorSection>
+  );
+}
+
 // La complessità deriva dai rami delle 4 schede e dai controlli di contenuto;
 // il componente resta una vista dichiarativa sullo store.
 // eslint-disable-next-line complexity
 export function PropertiesPanel({ element }: PropertiesPanelProps) {
-  const {
-    updateElement,
-    promoteToContainer,
-    addChildToContainer,
-    getElementDepth,
-    selectElement,
-    copyStyle,
-    pasteStyle,
-    copiedStyle,
-    selectedIds,
-    elements,
-  } = useProjectStore();
+  const updateElement = useProjectStore(state => state.updateElement);
+  const promoteToContainer = useProjectStore(state => state.promoteToContainer);
+  const addChildToContainer = useProjectStore(
+    state => state.addChildToContainer,
+  );
+  const getElementDepth = useProjectStore(state => state.getElementDepth);
+  const selectElement = useProjectStore(state => state.selectElement);
+  const copyStyle = useProjectStore(state => state.copyStyle);
+  const pasteStyle = useProjectStore(state => state.pasteStyle);
+  const copiedStyle = useProjectStore(state => state.copiedStyle);
+  const selectedIds = useProjectStore(state => state.selectedIds);
+  const elements = useProjectStore(state => state.elements);
   const [activeTab, setActiveTab] = useState<TabId>('design');
   const [nestingFeedback, setNestingFeedback] = useState<{
     status: NestingStatus;
@@ -943,6 +1266,23 @@ export function PropertiesPanel({ element }: PropertiesPanelProps) {
     });
   }, [element, promoteToContainer, depth]);
 
+  const groupedMappings = useMemo(() => {
+    const positionMappings = applicableMappings
+      .filter(mapping => POSITION_PROPS.has(String(mapping.elementProperty)))
+      .sort(
+        (first, second) =>
+          POSITION_ORDER.indexOf(String(first.elementProperty)) -
+          POSITION_ORDER.indexOf(String(second.elementProperty)),
+      );
+    const typographyMappings = applicableMappings.filter(mapping =>
+      TYPOGRAPHY_PROPS.has(String(mapping.elementProperty)),
+    );
+    const fillBorderMappings = applicableMappings.filter(mapping =>
+      FILL_BORDER_PROPS.has(String(mapping.elementProperty)),
+    );
+    return { positionMappings, typographyMappings, fillBorderMappings };
+  }, [applicableMappings]);
+
   const handleAddChild = useCallback(
     (kind: 'container' | 'text') => {
       if (!element) {
@@ -1010,19 +1350,8 @@ export function PropertiesPanel({ element }: PropertiesPanelProps) {
   }
 
   const disabled = element.locked;
-  const positionMappings = applicableMappings
-    .filter(mapping => POSITION_PROPS.has(String(mapping.elementProperty)))
-    .sort(
-      (first, second) =>
-        POSITION_ORDER.indexOf(String(first.elementProperty)) -
-        POSITION_ORDER.indexOf(String(second.elementProperty)),
-    );
-  const typographyMappings = applicableMappings.filter(mapping =>
-    TYPOGRAPHY_PROPS.has(String(mapping.elementProperty)),
-  );
-  const fillBorderMappings = applicableMappings.filter(mapping =>
-    FILL_BORDER_PROPS.has(String(mapping.elementProperty)),
-  );
+  const { positionMappings, typographyMappings, fillBorderMappings } =
+    groupedMappings;
 
   const renderMappingRow = (mapping: CssPropertyMapping) => {
     const prop = mapping.elementProperty;
@@ -1172,6 +1501,9 @@ export function PropertiesPanel({ element }: PropertiesPanelProps) {
                   </>
                 )}
               </InspectorSection>
+            )}
+            {element.languageBar && (
+              <LanguageBarControls element={element} disabled={disabled} />
             )}
 
             {typographyMappings.length > 0 && (

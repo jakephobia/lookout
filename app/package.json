@@ -9,6 +9,7 @@
     "dev": "vite",
     "build": "npm run build:dist && node scripts/copy-root-build.mjs && node scripts/verify-deploy.mjs",
     "build:dist": "tsc && vite build",
+    "build:exe": "node scripts/build-portable-exe.mjs",
     "preview": "vite preview",
     "typecheck": "tsc --noEmit && tsc -p tsconfig.e2e.json --noEmit",
     "lint": "eslint . --report-unused-disable-directives --max-warnings 0",

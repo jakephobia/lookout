@@ -300,6 +300,75 @@ describe('App shell (Step 3)', () => {
     unmount();
   });
 
+  it('desktop: sezione Livelli (1/3) e Proprietà (2/3) con testid e classi', () => {
+    const { root, unmount } = mountApp(false);
+    act(() => {
+      root.render(<App />);
+    });
+
+    const split = document.querySelector('[data-testid="side-split"]');
+    expect(split).not.toBeNull();
+    expect(split?.className).toContain('lookout-side-split');
+
+    const layersSection = document.querySelector(
+      '[data-testid="side-layers-section"]',
+    );
+    expect(layersSection).not.toBeNull();
+    expect(layersSection?.className).toContain('lookout-side-section');
+    expect(layersSection?.className).toContain('lookout-side-section--layers');
+
+    const propertiesSection = document.querySelector(
+      '[data-testid="side-properties-section"]',
+    );
+    expect(propertiesSection).not.toBeNull();
+    expect(propertiesSection?.className).toContain('lookout-side-section');
+    expect(propertiesSection?.className).toContain(
+      'lookout-side-section--properties',
+    );
+
+    // Livelli sopra le proprietà, entrambe figlie dirette dello split
+    const splitChildren = Array.from(split!.children);
+    expect(splitChildren.indexOf(layersSection!)).toBeLessThan(
+      splitChildren.indexOf(propertiesSection!),
+    );
+    expect(splitChildren.indexOf(layersSection!)).toBe(0);
+    expect(splitChildren.indexOf(propertiesSection!)).toBe(1);
+
+    unmount();
+  });
+
+  it('stretto: drawer fisso mantiene le due sezioni (altezza disponibile sotto la topbar 52px)', () => {
+    const { root, unmount } = mountApp(true);
+    act(() => {
+      root.render(<App />);
+    });
+
+    const trigger = document.querySelector(
+      '[data-testid="shell-toggle-pages"]',
+    )!;
+    click(trigger);
+
+    const drawer = document.querySelector(
+      '[role="dialog"][aria-modal="true"]',
+    )!;
+    expect(drawer).not.toBeNull();
+    expect(drawer.className).toContain('lookout-drawer-right');
+    expect(
+      drawer.querySelector('[data-testid="side-layers-section"]'),
+    ).not.toBeNull();
+    expect(
+      drawer.querySelector('[data-testid="side-properties-section"]'),
+    ).not.toBeNull();
+    expect(drawer.querySelector('[data-testid="side-split"]')).not.toBeNull();
+
+    pressEscape();
+    expect(
+      document.querySelector('[role="dialog"][aria-modal="true"]'),
+    ).toBeNull();
+
+    unmount();
+  });
+
   it('desktop: rail mantiene i testid e apre la Toolbox al click', () => {
     const { root, unmount } = mountApp(false);
     act(() => {

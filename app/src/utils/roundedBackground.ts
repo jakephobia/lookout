@@ -713,6 +713,15 @@ function isPillShape(element: CanvasElement): boolean {
   return shapeType === 'badge' || shapeType.includes('pill');
 }
 
+/**
+ * La barra della lingua non deve generare un PNG di sfondo né un box
+ * composito: i link per-lingua andrebbero persi. L'htmlBuilder la renderizza
+ * come tabella di link e immagini separate.
+ */
+function isLanguageBarElement(element: CanvasElement): boolean {
+  return Boolean(element.languageBar) || element.shapeType === 'language-bar';
+}
+
 function boxAccent(
   element: CanvasElement,
   width: number,
@@ -851,6 +860,9 @@ function getCompositePlans(
   }
   const overlayContained = buildOverlayContainedMap(visible, list, elementMap);
   for (const element of visible) {
+    if (isLanguageBarElement(element)) {
+      continue;
+    }
     if (element.type === 'CONTAINER' || element.type === 'GROUP') {
       if (containsGradient(element)) {
         continue;
@@ -932,6 +944,9 @@ export function buildRoundedBackgroundsWithContent(
   const plans = getCompositePlans(elements);
   for (const element of elements) {
     if (!element.visible) {
+      continue;
+    }
+    if (isLanguageBarElement(element)) {
       continue;
     }
     const scale = averageScale(element);

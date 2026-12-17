@@ -7,8 +7,18 @@ import {
   type OutlookBoxKind,
   type OutlookBoxPreset,
 } from '../presets/presets';
+import { LANGUAGE_BAR_PRESETS } from '../presets/languageBarPresets';
+import {
+  createDefaultLanguageBarConfig,
+  normalizeLanguageBarConfig,
+} from '../utils/languageBar';
 import { getRequiredDesignToken } from '../utils/designTokens';
-import type { CanvasElement, ElementType } from './types';
+import type {
+  CanvasElement,
+  ElementType,
+  LanguageBarConfig,
+  LanguageBarStyleId,
+} from './types';
 
 function readToken(
   styles: CSSStyleDeclaration,
@@ -210,6 +220,7 @@ export type ToolboxCategory =
   | 'Blocchi'
   | 'Box'
   | 'Bottoni CTA'
+  | 'Barra della lingua'
   | 'Testo'
   | 'Forme'
   | 'Poligoni'
@@ -235,6 +246,11 @@ export interface ToolboxItem {
   block?: OutlookBlockKind;
   /** Presente solo per i box multi-elemento della categoria Box. */
   box?: OutlookBoxKind;
+  /** Quando vero, l'elemento è una barra della lingua (shapeType 'language-bar'):
+   * si inserisce con click (come blocchi/box), non con drag dalla toolbox. */
+  languageBar?: boolean;
+  /** Stile della barra della lingua, letto da `languageBar.style` del preset. */
+  style?: LanguageBarStyleId;
 }
 
 function blockToolboxItem(preset: OutlookBlockPreset): ToolboxItem {
@@ -266,6 +282,25 @@ function boxToolboxItem(preset: OutlookBoxPreset): ToolboxItem {
     defaults: { ...preset.rootDefaults },
     box: preset.kind,
   };
+}
+
+/**
+ * Toolbox items della categoria 'Barra della lingua', derivati dai preset.
+ * Ogni item espone `languageBar: true` e lo stile del preset.
+ */
+export function languageBarToolboxItems(): ToolboxItem[] {
+  return LANGUAGE_BAR_PRESETS.map((preset): ToolboxItem => ({
+    id: preset.id,
+    category: 'Barra della lingua',
+    label: preset.label,
+    type: preset.type,
+    shapeType: preset.shapeType,
+    width: preset.width,
+    height: preset.height,
+    languageBar: true,
+    style: preset.languageBar.style,
+    defaults: preset.defaults,
+  }));
 }
 
 export const TOOLBOX_ITEMS: ToolboxItem[] = [
@@ -412,6 +447,8 @@ export const TOOLBOX_ITEMS: ToolboxItem[] = [
       textAlign: 'center',
     },
   },
+  /* ---------- Barra della lingua ---------- */
+  ...languageBarToolboxItems(),
   /* ---------- Testo ---------- */
   {
     id: 'text-title',
@@ -1035,11 +1072,21 @@ export function createElementFromToolboxItem(
     }
   }
   const base = baseElement(id, item.type, x, y, item.width, item.height, theme);
-  return {
+  let element: CanvasElement = {
     ...base,
     ...toolboxDefaults(item, theme),
     shapeType: item.shapeType ?? base.shapeType,
   };
+  if (item.languageBar) {
+    const config = normalizeLanguageBarConfig(
+      item.defaults.languageBar ?? createDefaultLanguageBarConfig(),
+    );
+    element = {
+      ...element,
+      languageBar: JSON.parse(JSON.stringify(config)) as LanguageBarConfig,
+    };
+  }
+  return element;
 }
 
 export function toolboxCategories(): ToolboxCategory[] {
@@ -1047,6 +1094,7 @@ export function toolboxCategories(): ToolboxCategory[] {
     'Blocchi',
     'Box',
     'Bottoni CTA',
+    'Barra della lingua',
     'Testo',
     'Forme',
     'Poligoni',

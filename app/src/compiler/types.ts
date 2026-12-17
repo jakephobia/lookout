@@ -1,4 +1,4 @@
-import type { CanvasElement, TextRun } from '../store/types';
+import type { CanvasElement, LanguageBarConfig, TextRun } from '../store/types';
 
 /**
  * Metadati del blocco composito overlay: immagine di sfondo + elementi
@@ -64,6 +64,8 @@ export interface LayoutNode {
   href?: string;
   /** Etichetta legacy dell'elemento (usata come fallback per l'alt) */
   label?: string;
+  /** Configurazione della barra della lingua (shapeType 'language-bar'). */
+  languageBar?: LanguageBarConfig;
   /** PNG data URL con sfondo arrotondato generato in fase di export */
   roundedBackgroundSrc?: string;
   /**
@@ -100,11 +102,6 @@ export interface EmailLayoutNode {
   id: string;
   type: CanvasElement['type'];
 }
-
-/**
- * Sotto-tipologia per il rendering (text o shape, ecc.)
- */
-export type EmailNodeKind = 'TEXT' | 'IMAGE' | 'SHAPE' | 'BUTTON' | 'DIVIDER';
 
 /**
  * Issue di validazione di compatibilità Outlook

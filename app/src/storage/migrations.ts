@@ -7,6 +7,14 @@ import {
   Preset,
   AssetRef,
 } from './types';
+import {
+  MAX_PROJECT_ASSETS,
+  MAX_PROJECT_ELEMENTS,
+  MAX_PROJECT_ID_LENGTH,
+  MAX_PROJECT_LANGUAGE_PAGES,
+  MAX_PROJECT_NAME_LENGTH,
+  MAX_PROJECT_PRESETS,
+} from './limits';
 
 /** Versione corrente del formato progetto. */
 export const CURRENT_PROJECT_VERSION = 2;
@@ -22,20 +30,103 @@ function isObject(value: unknown): value is Record<string, unknown> {
 function hasIdShape(c: Record<string, unknown>): boolean {
   return (
     typeof c.id === 'string' &&
+    c.id.length > 0 &&
+    c.id.length <= MAX_PROJECT_ID_LENGTH &&
     typeof c.name === 'string' &&
+    c.name.length <= MAX_PROJECT_NAME_LENGTH &&
     typeof c.version === 'number'
   );
 }
 
-/** Verifica che l'oggetto abbia la struttura data corretta. */
-function hasDataShape(c: Record<string, unknown>): boolean {
+/** Verifica che un elemento abbia almeno id/type utilizzabili. */
+function hasElementShape(value: unknown): boolean {
   return (
-    isObject(c.data) &&
-    Array.isArray(c.data.elements) &&
-    isObject(c.data.page) &&
-    Array.isArray(c.data.assets) &&
-    Array.isArray(c.data.presets)
+    isObject(value) &&
+    typeof value.id === 'string' &&
+    value.id.length > 0 &&
+    value.id.length <= MAX_PROJECT_ID_LENGTH &&
+    typeof value.type === 'string' &&
+    value.type.length > 0
   );
+}
+
+/** Verifica che la pagina abbia dimensioni finite e positive. */
+function hasPageShape(value: unknown): boolean {
+  if (!isObject(value)) {
+    return false;
+  }
+  const { width, height } = value;
+  return (
+    typeof width === 'number' &&
+    Number.isFinite(width) &&
+    width > 0 &&
+    typeof height === 'number' &&
+    Number.isFinite(height) &&
+    height > 0
+  );
+}
+
+function hasLanguagePageShape(value: unknown): boolean {
+  if (
+    !isObject(value) ||
+    !Array.isArray(value.elements) ||
+    !hasPageShape(value.page)
+  ) {
+    return false;
+  }
+  return (
+    value.elements.length <= MAX_PROJECT_ELEMENTS &&
+    value.elements.every(hasElementShape)
+  );
+}
+
+function hasLanguagePagesShape(
+  languagePages: unknown,
+  activeElementCount: number,
+): boolean {
+  if (typeof languagePages === 'undefined') {
+    return true;
+  }
+  if (!isObject(languagePages)) {
+    return false;
+  }
+  const entries = Object.entries(languagePages);
+  if (entries.length > MAX_PROJECT_LANGUAGE_PAGES) {
+    return false;
+  }
+  let totalElements = activeElementCount;
+  for (const [, languagePage] of entries) {
+    if (!hasLanguagePageShape(languagePage)) {
+      return false;
+    }
+    totalElements += (languagePage as { elements: unknown[] }).elements.length;
+    if (totalElements > MAX_PROJECT_ELEMENTS) {
+      return false;
+    }
+  }
+  return true;
+}
+
+/** Verifica che l'oggetto abbia la struttura data corretta e entro i limiti. */
+function hasDataShape(c: Record<string, unknown>): boolean {
+  if (
+    !isObject(c.data) ||
+    !Array.isArray(c.data.elements) ||
+    !hasPageShape(c.data.page) ||
+    !Array.isArray(c.data.assets) ||
+    !Array.isArray(c.data.presets)
+  ) {
+    return false;
+  }
+  if (
+    c.data.elements.length > MAX_PROJECT_ELEMENTS ||
+    !c.data.elements.every(hasElementShape) ||
+    c.data.assets.length > MAX_PROJECT_ASSETS ||
+    c.data.presets.length > MAX_PROJECT_PRESETS
+  ) {
+    return false;
+  }
+  return hasLanguagePagesShape(c.data.languagePages, c.data.elements.length);
 }
 
 /**
@@ -340,6 +431,19 @@ function extractPresets(legacy: LegacyProjectRecord): unknown {
   return data?.presets ?? obj.presets;
 }
 
+/** Controlla i limiti dimensionali grezzi prima di migrare gli elementi. */
+function exceedsLegacyLimits(
+  rawElements: unknown[],
+  rawAssets: unknown,
+  rawPresets: unknown,
+): boolean {
+  return (
+    rawElements.length > MAX_PROJECT_ELEMENTS ||
+    (Array.isArray(rawAssets) && rawAssets.length > MAX_PROJECT_ASSETS) ||
+    (Array.isArray(rawPresets) && rawPresets.length > MAX_PROJECT_PRESETS)
+  );
+}
+
 /**
  * Migra un record progetto da qualsiasi versione legacy al formato v2 corrente.
  * @param record - Record grezzo da IndexedDB o localStorage
@@ -358,6 +462,12 @@ export function migrateProjectRecord(record: unknown): Project | null {
     console.warn(
       '[migrateProjectRecord] Record non oggetto, scartato:',
       record,
+    );
+    return null;
+  }
+  if (record.version === CURRENT_PROJECT_VERSION) {
+    console.warn(
+      '[migrateProjectRecord] Record v2 con forma interna non valida, scartato',
     );
     return null;
   }
@@ -382,7 +492,16 @@ export function migrateProjectRecord(record: unknown): Project | null {
   const createdAt = extractTimestamp(legacy, 'createdAt');
   const updatedAt = extractTimestamp(legacy, 'updatedAt');
   const dirty = extractDirty(legacy);
-  const migratedElements = extractElements(legacy).map(migrateElement);
+  const rawElements = extractElements(legacy);
+  const rawAssets = extractAssets(legacy);
+  const rawPresets = extractPresets(legacy);
+  if (exceedsLegacyLimits(rawElements, rawAssets, rawPresets)) {
+    console.warn(
+      '[migrateProjectRecord] Progetto oltre i limiti dimensionali, scartato',
+    );
+    return null;
+  }
+  const migratedElements = rawElements.map(migrateElement);
   if (migratedElements.some(element => element === null)) {
     console.warn(
       '[migrateProjectRecord] Elemento non recuperabile, progetto non migrato',
@@ -393,8 +512,8 @@ export function migrateProjectRecord(record: unknown): Project | null {
     (element): element is CanvasElement => element !== null,
   );
   const page = migratePage(extractPage(legacy));
-  const assets = migrateAssetRefs(extractAssets(legacy));
-  const presets = migratePresets(extractPresets(legacy));
+  const assets = migrateAssetRefs(rawAssets);
+  const presets = migratePresets(rawPresets);
   const projectData: ProjectData = { elements, page, assets, presets };
   return {
     id,

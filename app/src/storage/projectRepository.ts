@@ -1,5 +1,5 @@
 import { v4 as uuidv4 } from 'uuid';
-import { Project, AssetRef, ProjectVersion } from './types';
+import { Project, AssetRef, ProjectData, ProjectVersion } from './types';
 import {
   openDatabase,
   PROJECT_VERSIONS_STORE,
@@ -10,6 +10,16 @@ import { localStorageFallback } from './localStorageFallback';
 import { lockManager } from './lock';
 import { AssetRepository } from './assetRepository';
 import { tryMigrateProjectRecord } from './migrations';
+import {
+  MAX_PROJECT_ASSETS,
+  MAX_PROJECT_ELEMENTS,
+  MAX_PROJECT_ID_LENGTH,
+  MAX_PROJECT_LANGUAGE_PAGES,
+  MAX_PROJECT_NAME_LENGTH,
+  MAX_PROJECT_PAGE_DIMENSION,
+  MAX_PROJECT_PRESETS,
+  MAX_PROJECT_JSON_LENGTH,
+} from './limits';
 
 const INDEXEDDB_AVAILABLE = typeof indexedDB !== 'undefined';
 export const MAX_PROJECT_VERSIONS = 10;
@@ -19,37 +29,123 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === 'object';
 }
 
-function isProjectData(value: unknown): boolean {
-  if (!isRecord(value) || !Array.isArray(value.elements)) {
-    return false;
-  }
-  if (!Array.isArray(value.assets) || !Array.isArray(value.presets)) {
-    return false;
-  }
-  if (!isRecord(value.page)) {
-    return false;
-  }
-  const { page } = value;
+function isBoundedId(value: unknown): value is string {
   return (
-    typeof page.width === 'number' &&
-    Number.isFinite(page.width) &&
-    typeof page.height === 'number' &&
-    Number.isFinite(page.height)
+    typeof value === 'string' &&
+    value.length > 0 &&
+    value.length <= MAX_PROJECT_ID_LENGTH
+  );
+}
+
+function isElementRecord(value: unknown): boolean {
+  return (
+    isRecord(value) &&
+    isBoundedId(value.id) &&
+    typeof value.type === 'string' &&
+    value.type.length > 0
+  );
+}
+
+function isPageDimension(value: unknown): boolean {
+  return (
+    typeof value === 'number' &&
+    Number.isFinite(value) &&
+    value > 0 &&
+    value <= MAX_PROJECT_PAGE_DIMENSION
+  );
+}
+
+function isPageRecord(value: unknown): boolean {
+  return (
+    isRecord(value) &&
+    isPageDimension(value.width) &&
+    isPageDimension(value.height)
+  );
+}
+
+function isLanguagePageRecord(value: unknown): boolean {
+  return (
+    isRecord(value) &&
+    Array.isArray(value.elements) &&
+    value.elements.length <= MAX_PROJECT_ELEMENTS &&
+    value.elements.every(isElementRecord) &&
+    isPageRecord(value.page)
+  );
+}
+
+function isBoundedElementList(value: unknown): value is unknown[] {
+  return (
+    Array.isArray(value) &&
+    value.length <= MAX_PROJECT_ELEMENTS &&
+    value.every(isElementRecord)
+  );
+}
+
+function isBoundedAssetList(value: unknown): value is unknown[] {
+  return Array.isArray(value) && value.length <= MAX_PROJECT_ASSETS;
+}
+
+function isBoundedPresetList(value: unknown): value is unknown[] {
+  return Array.isArray(value) && value.length <= MAX_PROJECT_PRESETS;
+}
+
+function hasValidLanguagePages(
+  languagePages: unknown,
+  activeElementCount: number,
+): boolean {
+  if (typeof languagePages === 'undefined') {
+    return true;
+  }
+  if (!isRecord(languagePages)) {
+    return false;
+  }
+  const entries = Object.entries(languagePages);
+  if (entries.length > MAX_PROJECT_LANGUAGE_PAGES) {
+    return false;
+  }
+  let totalElements = activeElementCount;
+  for (const [, languagePage] of entries) {
+    if (!isLanguagePageRecord(languagePage)) {
+      return false;
+    }
+    totalElements += (languagePage as { elements: unknown[] }).elements.length;
+    if (totalElements > MAX_PROJECT_ELEMENTS) {
+      return false;
+    }
+  }
+  return true;
+}
+
+function isProjectData(value: unknown): value is ProjectData {
+  if (!isRecord(value)) {
+    return false;
+  }
+  if (
+    !isBoundedElementList(value.elements) ||
+    !isBoundedAssetList(value.assets) ||
+    !isBoundedPresetList(value.presets) ||
+    !isPageRecord(value.page)
+  ) {
+    return false;
+  }
+  return hasValidLanguagePages(value.languagePages, value.elements.length);
+}
+
+function hasProjectIdentity(value: Record<string, unknown>): boolean {
+  return (
+    isBoundedId(value.id) &&
+    typeof value.name === 'string' &&
+    value.name.length <= MAX_PROJECT_NAME_LENGTH &&
+    typeof value.version === 'number' &&
+    Number.isFinite(value.version) &&
+    typeof value.createdAt === 'string' &&
+    typeof value.updatedAt === 'string'
   );
 }
 
 export function isProject(value: unknown): value is Project {
-  if (!isRecord(value)) {
-    return false;
-  }
   return (
-    typeof value.id === 'string' &&
-    typeof value.name === 'string' &&
-    typeof value.version === 'number' &&
-    Number.isFinite(value.version) &&
-    typeof value.createdAt === 'string' &&
-    typeof value.updatedAt === 'string' &&
-    isProjectData(value.data)
+    isRecord(value) && hasProjectIdentity(value) && isProjectData(value.data)
   );
 }
 
@@ -126,7 +222,7 @@ function getLocalStorageSafe(): Storage | null {
 }
 
 function readVersionArray(raw: string | null): ProjectVersion[] {
-  if (!raw) {
+  if (!raw || raw.length > MAX_PROJECT_JSON_LENGTH) {
     return [];
   }
   try {

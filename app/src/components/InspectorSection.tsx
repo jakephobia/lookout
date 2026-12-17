@@ -20,6 +20,8 @@ export interface InspectorSectionProps {
   defaultOpen?: boolean;
   /** Id opzionale per test/ancore; altrimenti generato con useId. */
   id?: string;
+  /** data-testid opzionale esposto sull'elemento section. */
+  testId?: string;
 }
 
 const headerButtonStyle: CSSProperties = {
@@ -52,6 +54,7 @@ export function InspectorSection({
   children,
   defaultOpen = true,
   id,
+  testId,
 }: InspectorSectionProps) {
   const [open, setOpen] = useState(defaultOpen);
   const generatedId = useId();
@@ -60,7 +63,11 @@ export function InspectorSection({
   const bodyId = `${baseId}-body`;
 
   return (
-    <section className="lookout-inspector-section" aria-labelledby={titleId}>
+    <section
+      className="lookout-inspector-section"
+      aria-labelledby={titleId}
+      data-testid={testId}
+    >
       <h3 style={{ margin: 0 }}>
         <button
           type="button"

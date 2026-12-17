@@ -4,8 +4,12 @@ import {
   migrateProjectRecord,
   tryMigrateProjectRecord,
 } from '../storage/migrations';
-import { ProjectRepository } from '../storage/projectRepository';
+import { ProjectRepository, isProject } from '../storage/projectRepository';
 import { localStorageFallback } from '../storage/localStorageFallback';
+import {
+  MAX_PROJECT_ELEMENTS,
+  MAX_PROJECT_JSON_LENGTH,
+} from '../storage/limits';
 
 function makeV2Project(id = 'proj-v2'): Project {
   return {
@@ -291,6 +295,71 @@ describe('migrations', () => {
     };
 
     expect(migrateProjectRecord(partiallyCorrupt)).toBeNull();
+  });
+
+  it('scarta senza crash progetti con elementi oltre il limite', () => {
+    const legacy = makeLegacyV1Record('too-many');
+    const tooMany = {
+      ...legacy,
+      data: {
+        ...legacy.data,
+        elements: Array.from({ length: MAX_PROJECT_ELEMENTS + 1 }, () => ({
+          id: 'el',
+          type: 'TEXT',
+        })),
+      },
+    };
+    expect(tryMigrateProjectRecord(tooMany)).toBeNull();
+  });
+
+  it('isProject rifiuta campi malformati o pagine non valide', () => {
+    const valid = makeV2Project('valid');
+    expect(isProject(valid)).toBe(true);
+    expect(
+      isProject({
+        ...valid,
+        data: {
+          ...valid.data,
+          elements: [{ id: '', type: 'TEXT' }],
+        },
+      }),
+    ).toBe(false);
+    expect(
+      isProject({
+        ...valid,
+        data: {
+          ...valid.data,
+          page: { ...valid.data.page, width: Number.NaN },
+        },
+      }),
+    ).toBe(false);
+    const malformedLanguagePages = {
+      ...valid,
+      data: {
+        ...valid.data,
+        languagePages: {
+          en: { elements: 'non-array', page: valid.data.page },
+        },
+      },
+    };
+    expect(isProject(malformedLanguagePages)).toBe(false);
+    expect(tryMigrateProjectRecord(malformedLanguagePages)).toBeNull();
+  });
+
+  it('record localStorage oltre il limite viene ignorato senza crash', async () => {
+    const key = 'lookout-projects-v1-proj-huge';
+    localStorage.setItem(
+      key,
+      `{"id":"proj-huge","pad":"${'x'.repeat(MAX_PROJECT_JSON_LENGTH)}"}`,
+    );
+
+    expect(localStorageFallback.loadProject('proj-huge')).toBeNull();
+    expect(localStorageFallback.hasUnreadableProjects()).toBe(true);
+    const repo = new ProjectRepository();
+    await expect(repo.loadProject('proj-huge')).resolves.toBeNull();
+    expect(localStorage.getItem(key)?.length).toBeGreaterThan(
+      MAX_PROJECT_JSON_LENGTH,
+    );
   });
 
   it('saveProject ritenta su errore transient e riesce al terzo tentativo', async () => {

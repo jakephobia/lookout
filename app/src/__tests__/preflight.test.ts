@@ -486,3 +486,50 @@ describe('isPreflightExportBlocked — condizione di blocco', () => {
     expect(hasBlockingPreflightIssues([warning])).toBe(false);
   });
 });
+
+describe('runPreflight — vertical gap warning', () => {
+  it('segnala VERTICAL_GAP come warning (non errore) per spazi > soglia', () => {
+    const elements = [
+      makeElement({ id: 'a', x: 0, y: 0, width: 100, height: 100 }),
+      makeElement({ id: 'b', x: 0, y: 200, width: 100, height: 100 }),
+    ];
+    const issues = runPreflight({ elements, page: makePage() });
+    const gapIssue = issues.find(issue => issue.code === 'VERTICAL_GAP');
+    expect(gapIssue).toBeDefined();
+    expect(gapIssue!.severity).toBe('warning');
+    expect(gapIssue!.elementId).toBeNull();
+    expect(gapIssue!.target).toBe('page');
+    expect(gapIssue!.title).toContain('100 px');
+    expect(gapIssue!.title).toContain('Compatta spazi vuoti');
+  });
+
+  it('non segnala VERTICAL_GAP quando gli elementi sono affiancati stessa riga', () => {
+    const elements = [
+      makeElement({ id: 'a', x: 0, y: 0, width: 100, height: 100 }),
+      makeElement({ id: 'b', x: 120, y: 0, width: 100, height: 100 }),
+      makeElement({ id: 'c', x: 0, y: 130, width: 100, height: 100 }),
+    ];
+    const issues = runPreflight({ elements, page: makePage() });
+    expect(issues.some(issue => issue.code === 'VERTICAL_GAP')).toBe(false);
+  });
+
+  it('non segnala VERTICAL_GAP quando il gap è sotto soglia', () => {
+    const elements = [
+      makeElement({ id: 'a', x: 0, y: 0, width: 100, height: 100 }),
+      makeElement({ id: 'b', x: 0, y: 130, width: 100, height: 100 }),
+    ];
+    const issues = runPreflight({ elements, page: makePage() });
+    expect(issues.some(issue => issue.code === 'VERTICAL_GAP')).toBe(false);
+  });
+
+  it('VERTICAL_GAP non blocca l export (solo warning)', () => {
+    const elements = [
+      makeElement({ id: 'a', x: 0, y: 0, width: 100, height: 100 }),
+      makeElement({ id: 'b', x: 0, y: 200, width: 100, height: 100 }),
+    ];
+    const issues = runPreflight({ elements, page: makePage() });
+    expect(issues.some(issue => issue.code === 'VERTICAL_GAP')).toBe(true);
+    expect(isPreflightExportBlocked(issues, true)).toBe(false);
+    expect(hasBlockingPreflightIssues(issues)).toBe(false);
+  });
+});

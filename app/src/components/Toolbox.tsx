@@ -15,13 +15,25 @@ import { v4 as uuidv4 } from 'uuid';
 import {
   createBlockElementsFromToolboxItem,
   createBoxElementsFromToolboxItem,
+  createElementFromToolboxItem,
   defaultTheme,
   toolboxCategories,
   toolboxItemsByCategory,
   type ToolboxItem,
 } from '../store/elementFactory';
-import type { CanvasElement } from '../store/types';
+import type { CanvasElement, LanguageBarConfig } from '../store/types';
 import { OUTLOOK_BOX_PRESETS, type OutlookBoxPreset } from '../presets/presets';
+import {
+  LANGUAGE_BAR_PRESETS,
+  type LanguageBarPreset,
+} from '../presets/languageBarPresets';
+import {
+  getLanguageDefinition,
+  getLanguageBarLabel,
+  getVisibleLanguageDefinitions,
+  normalizeLanguageBarConfig,
+  resolveLanguageBarActiveTextColor,
+} from '../utils/languageBar';
 import { useProjectStore } from '../store/useProjectStore';
 import { DRAG_TYPE } from '../hooks/useElementDrag';
 import { Button, Icon, type IconName } from './ui';
@@ -391,10 +403,259 @@ interface ToolboxItemProps {
   activeId: string | null;
 }
 
+/* Anteprima barra della lingua: stage a dimensioni fisse centrato nella card.
+ * La barra interna viene resa con le proporzioni reali del preset e ridotta
+ * con transform: scale() per non eccedere mai i bordi della card. Le bandierine
+ * mantengono il rapporto paesaggio 3:2. */
+const LANGUAGE_BAR_STAGE_HEIGHT = 44;
+const LANGUAGE_BAR_STAGE_NOMINAL_WIDTH = 260;
+const LANGUAGE_BAR_FLAG_WIDTH = 18;
+const LANGUAGE_BAR_FLAG_HEIGHT = 12; // 3:2 paesaggio
+
+interface LanguageBarPreviewProps {
+  item: ToolboxItem;
+}
+
+function buildLanguageBarTabRadius(
+  defaults: Partial<CanvasElement>,
+  isPillLike: boolean,
+): string {
+  if (isPillLike) {
+    return 'var(--radius-pill)';
+  }
+  if (typeof defaults.cornerRadius === 'number' && defaults.cornerRadius > 0) {
+    return `${Math.min(defaults.cornerRadius, 6)}px`;
+  }
+  return '0px';
+}
+
+function buildLanguageBarBorder(
+  defaults: Partial<CanvasElement>,
+): string | null {
+  if (
+    typeof defaults.strokeWidth === 'number' &&
+    defaults.strokeWidth > 0 &&
+    defaults.borderStyle &&
+    defaults.borderStyle !== 'none'
+  ) {
+    return `${defaults.strokeWidth}px ${defaults.borderStyle} ${
+      defaults.stroke ?? 'transparent'
+    }`;
+  }
+  return null;
+}
+
+function buildLanguageBarBarStyle(
+  defaults: Partial<CanvasElement>,
+  tabRadius: string,
+): React.CSSProperties {
+  const border = buildLanguageBarBorder(defaults);
+  const barStyle: React.CSSProperties = {
+    display: 'inline-flex',
+    alignItems: 'center',
+    justifyContent: 'center',
+    width: '100%',
+    height: `${LANGUAGE_BAR_STAGE_HEIGHT}px`,
+    overflow: 'hidden',
+    boxSizing: 'border-box',
+    backgroundColor: defaults.fill ?? 'transparent',
+    borderRadius: tabRadius,
+  };
+  if (border) {
+    barStyle.border = border;
+  }
+  return barStyle;
+}
+
+function buildLanguageBarInnerStyle(
+  preset: LanguageBarPreset,
+  scale: number,
+): React.CSSProperties {
+  return {
+    display: 'inline-flex',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 'var(--space-2)',
+    width: `${preset.width}px`,
+    height: `${preset.height}px`,
+    transform: `scale(${scale})`,
+    transformOrigin: 'center center',
+    flexShrink: 0,
+  };
+}
+
+function resolveTabFontWeight(fontWeight: unknown): string {
+  return typeof fontWeight === 'string' || typeof fontWeight === 'number'
+    ? String(fontWeight)
+    : 'bold';
+}
+
+function resolveTabFontFamily(fontFamily: unknown): string {
+  return typeof fontFamily === 'string' && fontFamily
+    ? fontFamily
+    : 'Arial, Helvetica, sans-serif';
+}
+
+function buildLanguageBarTabStyle(
+  config: LanguageBarConfig,
+  defaults: Partial<CanvasElement>,
+  active: boolean,
+  isPillLike: boolean,
+  isUnderline: boolean,
+  fontSize: number,
+  tabRadius: string,
+): React.CSSProperties {
+  const tabColor = active
+    ? resolveLanguageBarActiveTextColor(config)
+    : (defaults.color ?? '#0f172a');
+  let tabBg = 'transparent';
+  if (isPillLike) {
+    if (active) {
+      tabBg = config.activeColor;
+    } else if (config.style === 'soft-buttons') {
+      tabBg = '#f1f5f9';
+    }
+  }
+  const tabStyle: React.CSSProperties = {
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 'var(--space-1)',
+    color: tabColor,
+    backgroundColor: tabBg,
+    borderRadius: tabRadius,
+    fontWeight: resolveTabFontWeight(defaults.fontWeight),
+    fontSize: `${fontSize}px`,
+    fontFamily: resolveTabFontFamily(defaults.fontFamily),
+    padding: `0 ${Math.max(4, Math.round(fontSize * 0.4))}px`,
+  };
+  if (isUnderline && active) {
+    tabStyle.borderBottom = `2px solid ${config.activeColor}`;
+    tabStyle.paddingBottom = '2px';
+  }
+  return tabStyle;
+}
+
+/**
+ * Anteprima visiva reale di una barra della lingua: legge i dati dai preset
+ * (lingue, stile, colori, etichette short/full) e li renderizza con le
+ * stesse regole di layout del componente finale (bandierine, separatori '|',
+ * pillole, sottolineatura, barra scura).
+ */
+function LanguageBarPreview({ item }: LanguageBarPreviewProps) {
+  const preset = LANGUAGE_BAR_PRESETS.find(p => p.id === item.id);
+  if (!preset) {
+    return null;
+  }
+  const config = normalizeLanguageBarConfig(preset.languageBar);
+  const defaults = preset.defaults;
+  const langs = getVisibleLanguageDefinitions(config);
+  const designFontSize = Math.max(
+    8,
+    typeof defaults.fontSize === 'number' ? defaults.fontSize : 14,
+  );
+  const scale = Math.min(
+    1,
+    LANGUAGE_BAR_STAGE_NOMINAL_WIDTH / Math.max(1, preset.width),
+    LANGUAGE_BAR_STAGE_HEIGHT / Math.max(1, preset.height),
+  );
+  const isPillLike =
+    config.style === 'pills' ||
+    config.style === 'dark' ||
+    config.style === 'soft-buttons';
+  const isUnderline = config.style === 'underline';
+  const isFlagsPipes = config.style === 'flags-pipes';
+  const tabRadius = buildLanguageBarTabRadius(defaults, isPillLike);
+
+  return (
+    <div
+      className="lookout-language-bar-preview"
+      data-testid={`language-bar-preview-${item.id}`}
+      data-language-bar-preview={item.id}
+      role="img"
+      title={`Anteprima: ${item.label}`}
+      aria-label={`Anteprima: ${item.label}`}
+      style={buildLanguageBarBarStyle(defaults, tabRadius)}
+    >
+      <div
+        className="lookout-language-bar-preview__inner"
+        style={buildLanguageBarInnerStyle(preset, scale)}
+      >
+        {langs.map((def, index) => {
+          const active = def.code === config.activeLanguage;
+          const definition = getLanguageDefinition(def.code);
+          const label = getLanguageBarLabel(def, config);
+          const tabStyle = buildLanguageBarTabStyle(
+            config,
+            defaults,
+            active,
+            isPillLike,
+            isUnderline,
+            designFontSize,
+            tabRadius,
+          );
+          return (
+            <div
+              key={def.code}
+              className="lookout-language-bar-preview__tab"
+              data-language-tab={def.code}
+              data-language-active={active ? 'true' : 'false'}
+              style={tabStyle}
+            >
+              {config.showFlags && definition && (
+                <img
+                  src={definition.flagDataUrl}
+                  alt=""
+                  aria-hidden="true"
+                  data-flag={def.code}
+                  width={LANGUAGE_BAR_FLAG_WIDTH}
+                  height={LANGUAGE_BAR_FLAG_HEIGHT}
+                  style={{
+                    width: `${LANGUAGE_BAR_FLAG_WIDTH}px`,
+                    height: `${LANGUAGE_BAR_FLAG_HEIGHT}px`,
+                    display: 'block',
+                    flexShrink: 0,
+                    border: '0.5px solid var(--color-primary-200)',
+                  }}
+                />
+              )}
+              <span
+                className="lookout-language-bar-preview__label"
+                data-language-label={def.code}
+                data-language-active={active ? 'true' : 'false'}
+                style={{
+                  color: tabStyle.color,
+                  fontWeight: tabStyle.fontWeight,
+                  fontSize: tabStyle.fontSize,
+                  fontFamily: tabStyle.fontFamily,
+                }}
+              >
+                {label}
+              </span>
+              {index < langs.length - 1 && isFlagsPipes && (
+                <span
+                  role="separator"
+                  aria-label="Separatore lingua"
+                  data-language-separator="true"
+                  className="lookout-language-bar-preview__separator"
+                  style={{ lineHeight: 1 }}
+                >
+                  |
+                </span>
+              )}
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
 function ToolboxItemCard({ item, onAdd, activeId }: ToolboxItemProps) {
   const isActive = activeId === item.id;
-  // Blocchi e box sono composti da più elementi annidati (box + testo):
-  // si inseriscono solo con un click (D16), non con il drag del singolo elemento.
+  // Blocchi e box sono inseriti con un click (D16): non sono trascinabili
+  // singolarmente dal toolbox. La barra della lingua si puo' sia trascinare
+  // nel punto desiderato della mail sia aggiungere con un click.
   const isDraggable = !item.block && !item.box;
 
   const handleDragStart = (event: React.DragEvent<HTMLDivElement>) => {
@@ -420,7 +681,11 @@ function ToolboxItemCard({ item, onAdd, activeId }: ToolboxItemProps) {
   return (
     <div
       key={item.id}
-      className="lookout-library-card"
+      className={
+        item.languageBar
+          ? 'lookout-library-card lookout-library-card--language-bar'
+          : 'lookout-library-card'
+      }
       data-active={isActive}
       draggable={isDraggable}
       onDragStart={handleDragStart}
@@ -434,6 +699,8 @@ function ToolboxItemCard({ item, onAdd, activeId }: ToolboxItemProps) {
         <BoxPreview item={item} />
       ) : item.type === 'BUTTON' ? (
         <ButtonPreview item={item} />
+      ) : item.languageBar ? (
+        <LanguageBarPreview item={item} />
       ) : (
         <div className="lookout-library-icon">
           <Icon name={getItemIconName(item.shapeType, item.type)} />
@@ -617,30 +884,45 @@ export function Toolbox({ onAdd, onOpenAssetLibrary }: ToolboxProps) {
   const handleAdd = useCallback(
     (item: ToolboxItem) => {
       setActiveId(item.id);
-      if (item.block || item.box) {
+      if (item.block || item.box || item.languageBar) {
         const store = useProjectStore.getState();
-        const placement = nextBlockPosition(
-          store.elements,
-          store.page.width,
-          item.width,
-        );
+        const pageWidth =
+          Number.isFinite(store.page.width) && store.page.width > 0
+            ? store.page.width
+            : DEFAULT_PAGE_WIDTH;
+        const placement = item.languageBar
+          ? {
+              x: Math.max(0, Math.round((pageWidth - item.width) / 2)),
+              y: BLOCK_MARGIN,
+            }
+          : nextBlockPosition(store.elements, pageWidth, item.width);
         const rootId = `el-${uuidv4()}`;
         const theme = defaultTheme();
-        const elements = item.box
-          ? createBoxElementsFromToolboxItem(
-              item,
-              rootId,
-              placement.x,
-              placement.y,
-              theme,
-            )
-          : createBlockElementsFromToolboxItem(
-              item,
-              rootId,
-              placement.x,
-              placement.y,
-              theme,
-            );
+        const elements = item.languageBar
+          ? [
+              createElementFromToolboxItem(
+                item,
+                rootId,
+                placement.x,
+                placement.y,
+                theme,
+              ),
+            ]
+          : item.box
+            ? createBoxElementsFromToolboxItem(
+                item,
+                rootId,
+                placement.x,
+                placement.y,
+                theme,
+              )
+            : createBlockElementsFromToolboxItem(
+                item,
+                rootId,
+                placement.x,
+                placement.y,
+                theme,
+              );
         for (const element of elements) {
           store.addElement(element);
         }

@@ -557,7 +557,9 @@ describe('LayersPanel — livelli avanzati', () => {
     expect(scroll).not.toBeNull();
     expect(scroll?.style.overflowY).toBe('auto');
     expect(Number.parseFloat(scroll?.style.minHeight ?? 'NaN')).toBe(0);
-    expect(scroll?.style.maxHeight).not.toBe('');
+    // maxHeight rimosso: la lista riempie l'altezza della sezione genitore
+    expect(scroll?.style.maxHeight).toBe('');
+    expect(scroll?.style.flex).toContain('1');
     expect(scroll?.querySelector('[role="tree"]')).not.toBeNull();
     // La ricerca resta fissa sopra il contenitore scrollabile
     expect(scroll?.querySelector('input')).toBeNull();
@@ -566,6 +568,15 @@ describe('LayersPanel — livelli avanzati', () => {
     );
     expect(search).not.toBeNull();
     expect(scroll?.contains(search!)).toBe(false);
+
+    // La sezione Livelli stessa riempie l'altezza (flex: 1, min-height 0)
+    const section = container.querySelector<HTMLElement>(
+      'section[aria-label="Pannello Livelli"]',
+    );
+    expect(section).not.toBeNull();
+    expect(section?.style.flex).toContain('1');
+    expect(Number.parseFloat(section?.style.minHeight ?? 'NaN')).toBe(0);
+    expect(section?.style.overflow).toBe('hidden');
     unmount();
   });
 

@@ -514,7 +514,6 @@ aside[aria-label^='Pannello Propriet'] .ui-segmented--sm button {
   gap: var(--space-1);
   flex: 1 1 auto;
   min-height: 0;
-  max-height: min(45vh, 380px);
   overflow-x: hidden;
   overflow-y: auto;
   scrollbar-width: thin;

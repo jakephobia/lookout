@@ -3,6 +3,7 @@ import {
   type DragEvent,
   type ReactElement,
   useCallback,
+  useEffect,
   useMemo,
   useRef,
   useState,
@@ -14,6 +15,7 @@ import {
   getElementAncestors,
   getElementDepth,
 } from '../utils/elementTree';
+import { analyzeVerticalGaps } from '../utils/verticalCompaction';
 import { type CanvasElement, type ElementType } from '../store/types';
 import {
   Button,
@@ -75,7 +77,6 @@ const LAYER_REORDER_STYLE: CSSProperties = {
 const LAYERS_SCROLL_STYLE: CSSProperties = {
   flex: '1 1 auto',
   minHeight: 0,
-  maxHeight: 'min(45vh, 380px)',
   overflowY: 'auto',
   overflowX: 'hidden',
   paddingRight: '2px',
@@ -616,13 +617,58 @@ export function LayersPanel() {
     deleteElement,
     reorderElements,
     selectElement,
+    compactVerticalGaps,
   } = useProjectStore();
 
   const [filterQuery, setFilterQuery] = useState('');
   const [draggedId, setDraggedId] = useState<string | null>(null);
   const [dropTarget, setDropTarget] = useState<DropTarget | null>(null);
+  const [compactionFeedback, setCompactionFeedback] = useState<{
+    message: string;
+    type: 'info' | 'success';
+  } | null>(null);
   const draggedIdRef = useRef<string | null>(null);
   const dropTargetRef = useRef<DropTarget | null>(null);
+  const compactionTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(
+    () => () => {
+      if (compactionTimerRef.current !== null) {
+        clearTimeout(compactionTimerRef.current);
+      }
+    },
+    [],
+  );
+
+  const hasGaps = useMemo(
+    () =>
+      analyzeVerticalGaps(elements, {
+        width: 600,
+        height: 900,
+        backgroundColor: '#ffffff',
+        gridSize: 10,
+        safeOutlook: false,
+      }).length > 0,
+    [elements],
+  );
+
+  const handleCompactVerticalGaps = useCallback(() => {
+    const result = compactVerticalGaps();
+    setCompactionFeedback({
+      message:
+        result.gapsFixed > 0
+          ? `Compattati ${result.gapsFixed} spazio/i vuoto/i (spostati ${result.shiftedPx} px).`
+          : 'Nessuno spazio vuoto rilevato.',
+      type: result.gapsFixed > 0 ? 'success' : 'info',
+    });
+    if (compactionTimerRef.current !== null) {
+      clearTimeout(compactionTimerRef.current);
+    }
+    compactionTimerRef.current = setTimeout(() => {
+      compactionTimerRef.current = null;
+      setCompactionFeedback(null);
+    }, 4000);
+  }, [compactVerticalGaps]);
 
   const toggleLock = useCallback(
     (id: string) => {
@@ -928,6 +974,7 @@ export function LayersPanel() {
         gap: 'var(--space-2)',
         minHeight: 0,
         overflow: 'hidden',
+        flex: 1,
       }}
     >
       <h2
@@ -984,6 +1031,59 @@ export function LayersPanel() {
           </div>
         </div>
       ) : null}
+      {elements.length > 0 && (
+        <div
+          style={{
+            display: 'flex',
+            flexDirection: 'column',
+            gap: 'var(--space-1)',
+          }}
+        >
+          <Button
+            variant="secondary"
+            size="sm"
+            onClick={handleCompactVerticalGaps}
+            disabled={!hasGaps}
+            aria-label="Compatta spazi vuoti"
+            title={
+              hasGaps
+                ? 'Compatta spazi vuoti tra i blocchi di elementi'
+                : 'Nessuno spazio vuoto rilevato'
+            }
+          >
+            <Icon name="refresh" size={14} />
+            <span>Compatta spazi vuoti</span>
+          </Button>
+          {compactionFeedback && (
+            <p
+              role="status"
+              aria-live="polite"
+              style={{
+                margin: 0,
+                padding: 'var(--space-1) var(--space-2)',
+                fontSize: 'var(--text-xs)',
+                lineHeight: 1.4,
+                color:
+                  compactionFeedback.type === 'success'
+                    ? 'var(--safe-green-text)'
+                    : 'var(--safe-yellow-text)',
+                backgroundColor:
+                  compactionFeedback.type === 'success'
+                    ? 'var(--safe-green-bg)'
+                    : 'var(--safe-yellow-bg)',
+                border: `1px solid ${
+                  compactionFeedback.type === 'success'
+                    ? 'var(--safe-green)'
+                    : 'var(--safe-yellow)'
+                }`,
+                borderRadius: 'var(--radius-md)',
+              }}
+            >
+              {compactionFeedback.message}
+            </p>
+          )}
+        </div>
+      )}
       <div
         data-layers-scroll
         className="ui-layers-scroll lookout-scrollbar-thin"

@@ -7,6 +7,7 @@ import React, {
 } from 'react';
 import { v4 as uuidv4 } from 'uuid';
 import { ProjectRepository, isProject } from './storage/projectRepository';
+import { MAX_PROJECT_JSON_LENGTH } from './storage/limits';
 import { tryMigrateProjectRecord } from './storage/migrations';
 import {
   ensureDraftOnboardingKey,
@@ -19,7 +20,11 @@ import type {
   ProjectVersion,
 } from './storage/types';
 import { getRequiredDesignToken } from './utils/designTokens';
-import { useProjectStore } from './store/useProjectStore';
+import {
+  normalizeActiveLanguage,
+  normalizeLanguagePages,
+  useProjectStore,
+} from './store/useProjectStore';
 import type { CanvasElement, PageSettings } from './store/types';
 import {
   TOOLBOX_ITEMS,
@@ -52,6 +57,7 @@ import {
 } from './components/ProjectManagerModal';
 import { Button, Icon, IconButton } from './components/ui';
 import { ZoomGridPill } from './components/ZoomGridPill';
+import { LanguageTabsBar } from './components/LanguageTabsBar';
 import { useElementDrag } from './hooks/useElementDrag';
 import { DesignTokensProvider } from './design/useDesignTokens';
 
@@ -236,6 +242,34 @@ function formatVersionDate(savedAt: string): string {
 }
 
 /** Copia profonda dei dati progetto per non condividere riferimenti tra versioni. */
+/**
+ * Normalizza i campi lingua di un progetto v2 importato prima della
+ * migrazione, così valori corrotti vengono recuperati invece di scartare
+ * l'intero file.
+ */
+function normalizeImportedProjectV2Record(parsed: unknown): unknown {
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    return parsed;
+  }
+  const record = parsed as Record<string, unknown>;
+  if (record.version !== 2) {
+    return parsed;
+  }
+  const data = record.data;
+  if (!data || typeof data !== 'object' || Array.isArray(data)) {
+    return parsed;
+  }
+  const dataRecord = data as Record<string, unknown>;
+  return {
+    ...record,
+    data: {
+      ...dataRecord,
+      activeLanguage: normalizeActiveLanguage(dataRecord.activeLanguage),
+      languagePages: normalizeLanguagePages(dataRecord.languagePages),
+    },
+  };
+}
+
 function cloneProjectData(data: ProjectData): ProjectData {
   try {
     return JSON.parse(JSON.stringify(data)) as ProjectData;
@@ -484,6 +518,26 @@ function DrawerPanel({
     </aside>
   );
 
+  // Pannello Pagine (Livelli + Proprietà): due sezioni che condividono
+  // l'altezza del drawer (Livelli 1/3, Proprietà 2/3), sia in modalità
+  // side (desktop) che in modalità stretta/narrow (position fixed).
+  const pagesPanelContent = (
+    <div className="lookout-side-split" data-testid="side-split">
+      <section
+        className="lookout-side-section lookout-side-section--layers"
+        data-testid="side-layers-section"
+      >
+        <LayersPanel />
+      </section>
+      <section
+        className="lookout-side-section lookout-side-section--properties"
+        data-testid="side-properties-section"
+      >
+        {inspectorContent}
+      </section>
+    </div>
+  );
+
   if (side) {
     // Modalità pannello laterale fisso (desktop): nessun role dialog,
     // focus trap disattivo, chiusura tramite toggle.
@@ -509,10 +563,7 @@ function DrawerPanel({
             onOpenAssetLibrary={onOpenAssetLibrary}
           />
         ) : (
-          <>
-            <LayersPanel />
-            {inspectorContent}
-          </>
+          pagesPanelContent
         )}
       </div>
     );
@@ -547,10 +598,7 @@ function DrawerPanel({
           onOpenAssetLibrary={onOpenAssetLibrary}
         />
       ) : (
-        <>
-          <LayersPanel />
-          {inspectorContent}
-        </>
+        pagesPanelContent
       )}
     </div>
   );
@@ -895,6 +943,7 @@ const App: React.FC = () => {
     setCurrentProject,
     loadProject,
     startAutosave,
+    stopAutosave,
     saveProject,
     getSelectedElement,
   } = useProjectStore();
@@ -980,6 +1029,13 @@ const App: React.FC = () => {
       cancelled = true;
     };
   }, [repo, setProject, loadProject, startAutosave]);
+
+  useEffect(
+    () => () => {
+      stopAutosave();
+    },
+    [stopAutosave],
+  );
 
   const dirty = useProjectStore(state => state.dirty);
   const isSavingRef = useRef(false);
@@ -1423,6 +1479,12 @@ const App: React.FC = () => {
     async (file: File): Promise<boolean> => {
       setImportError(null);
       setProjectError(null);
+      if (file.size > MAX_PROJECT_JSON_LENGTH) {
+        setImportError(
+          'File troppo grande: il limite per un progetto LOOKOUT è 4 MB.',
+        );
+        return false;
+      }
       let text = '';
       try {
         text = await new Promise<string>((resolve, reject) => {
@@ -1437,6 +1499,12 @@ const App: React.FC = () => {
         setImportError('Impossibile leggere il file selezionato.');
         return false;
       }
+      if (text.length > MAX_PROJECT_JSON_LENGTH) {
+        setImportError(
+          'File troppo grande: il limite per un progetto LOOKOUT è 4 MB.',
+        );
+        return false;
+      }
       let parsed: unknown = null;
       try {
         parsed = JSON.parse(text);
@@ -1444,7 +1512,10 @@ const App: React.FC = () => {
         setImportError('File JSON non valido.');
         return false;
       }
-      const migratedProject = tryMigrateProjectRecord(parsed);
+      // I campi lingua corrotti di un progetto v2 vanno normalizzati prima
+      // della migrazione, così l'import li recupera invece di scartarli.
+      const candidate = normalizeImportedProjectV2Record(parsed);
+      const migratedProject = tryMigrateProjectRecord(candidate);
       if (!migratedProject || !isProject(migratedProject)) {
         setImportError('Il file non contiene un progetto LOOKOUT valido.');
         return false;
@@ -1452,6 +1523,15 @@ const App: React.FC = () => {
       const project: Project = {
         ...migratedProject,
         tag: (migratedProject.tag ?? '').trim(),
+        data: {
+          ...migratedProject.data,
+          activeLanguage: normalizeActiveLanguage(
+            migratedProject.data.activeLanguage,
+          ),
+          languagePages: normalizeLanguagePages(
+            migratedProject.data.languagePages,
+          ),
+        },
       };
       try {
         await repo.saveProject(project);
@@ -1785,6 +1865,9 @@ const App: React.FC = () => {
                   </div>
                 </>
               )}
+
+              {/* 2.6 — Tabs lingue (visibili solo con barra della lingua) */}
+              <LanguageTabsBar />
 
               <div className="lookout-canvas-stage-wrap">
                 {canvasPanel}

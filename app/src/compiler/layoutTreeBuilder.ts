@@ -232,6 +232,7 @@ export function buildLayoutTree(
       alt: element.alt || undefined,
       href: element.href || undefined,
       ...(element.label ? { label: element.label } : {}),
+      ...(element.languageBar ? { languageBar: element.languageBar } : {}),
       roundedBackgroundSrc,
       ...(roundedBackgroundComposite
         ? { roundedBackgroundComposite: true }

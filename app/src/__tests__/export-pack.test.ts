@@ -4,6 +4,8 @@ import {
   EXPORT_PACK_EML_FILENAME,
   EXPORT_PACK_HTML_FILENAME,
   EXPORT_PACK_README_FILENAME,
+  MAX_IMAGE_DATA_URI_LENGTH,
+  MAX_PREBUILT_HTML_LENGTH,
   buildExportPack,
   buildReadme,
   buildTestEml,
@@ -593,6 +595,44 @@ describe('buildExportPack — immagini incorporate e guardie', () => {
     );
   });
 
+  it('ramo html già compilato: conteggio immagini coerente con EML e warnings propagati', () => {
+    const html =
+      '<!DOCTYPE html><html><body>' +
+      `<img src="${PNG_DATA_URI}" alt="logo" width="10" height="10">` +
+      `<img src="${PNG_DATA_URI}" alt="logo 2" width="10" height="10">` +
+      '<p>Ciao</p></body></html>';
+    const warning =
+      'Lingua zh: pagina mancante, la sezione non è inclusa nell’export.';
+    const pack = buildExportPack({
+      elements: [],
+      page: PAGE,
+      html,
+      warnings: [warning],
+      generatedAt: GENERATED_AT,
+    });
+
+    expect(pack.embeddedImageCount).toBe(1);
+    expect(pack.attachedImageCount).toBe(1);
+    expect(pack.warnings).toContain(warning);
+    expect(pack.readme).toContain('Immagini incorporate nel file HTML: 1.');
+    expect(pack.readme).toContain(
+      'Immagini incluse nel file .eml come allegati inline: 1.',
+    );
+    expect(pack.readme).toContain('Sezioni multilingue: PARZIALE.');
+    expect(pack.readme).toContain('pagina mancante');
+
+    const multipart = parseMultipartEml(pack.eml);
+    expect(multipart.parts).toHaveLength(2);
+    const decodedHtml = decodePartBase64(
+      multipart.parts[0] as ParsedEmlPart,
+    ).toString('utf8');
+    expect(decodedHtml).toContain('cid:lookout-image-1@lookout');
+    expect(decodedHtml).not.toContain('data:image');
+    expect(multipart.parts[1]?.headers).toContain(
+      'Content-ID: <lookout-image-1@lookout>',
+    );
+  });
+
   it('CTA PNG generata via canvas finisce nel .eml come parte CID senza data URI', () => {
     installCanvasPngMock();
     const button = makeElement({
@@ -637,6 +677,90 @@ describe('buildExportPack — immagini incorporate e guardie', () => {
     );
     const imageBytes = decodePartBase64(imagePart);
     expect([...imageBytes.subarray(0, 8)]).toEqual(PNG_SIGNATURE_BYTES);
+  });
+
+  it('ramo html precompilato senza immagini resta single-part invariato', () => {
+    const html = '<!DOCTYPE html><html><body><p>Solo testo</p></body></html>';
+    const pack = buildExportPack({
+      elements: [],
+      page: PAGE,
+      html,
+      generatedAt: GENERATED_AT,
+    });
+
+    expect(pack.files.map(file => file.kind)).toEqual([
+      'html',
+      'eml',
+      'readme',
+    ]);
+    expect(pack.html).toBe(html);
+    expect(pack.attachedImageCount).toBe(0);
+    expect(pack.eml).not.toContain('multipart/related');
+    expect(pack.warnings).toEqual([]);
+  });
+
+  it('html precompilato oltre il limite viene ignorato con warning e fallback', () => {
+    const hugeHtml = `<html><body>${'x'.repeat(
+      MAX_PREBUILT_HTML_LENGTH + 1,
+    )}</body></html>`;
+    const pack = buildExportPack({
+      elements: [makeElement({ text: 'Fallback compilato' })],
+      page: PAGE,
+      html: hugeHtml,
+      generatedAt: GENERATED_AT,
+    });
+
+    expect(
+      pack.warnings.some(warning =>
+        warning.includes('HTML già compilato troppo grande'),
+      ),
+    ).toBe(true);
+    expect(pack.html.length).toBeLessThan(MAX_PREBUILT_HTML_LENGTH);
+    expect(pack.html).toContain('Fallback compilato');
+    expect(pack.files).toHaveLength(3);
+    expect(pack.eml).toContain('Content-Type: text/html');
+  });
+
+  it('data URI malformate o troppo grandi non fanno crashare e producono warning', () => {
+    const scriptSvg = Buffer.from(
+      '<svg xmlns="http://www.w3.org/2000/svg" onload="alert(1)"></svg>',
+    ).toString('base64');
+    const malformedHtml =
+      '<!DOCTYPE html><html><body>' +
+      `<img src="data:image/svg+xml;base64,${scriptSvg}">` +
+      '<img src="data:image/png;base64,@@@">' +
+      '<img src="https://example.com/a.png">' +
+      '</body></html>';
+    const malformedPack = buildExportPack({
+      elements: [],
+      page: PAGE,
+      html: malformedHtml,
+      generatedAt: GENERATED_AT,
+    });
+    expect(malformedPack.attachedImageCount).toBe(0);
+    expect(
+      malformedPack.warnings.some(warning =>
+        warning.includes('Immagine incorporata non valida'),
+      ),
+    ).toBe(true);
+    expect(malformedPack.eml).not.toContain('multipart/related');
+
+    const hugeUri = `data:image/png;base64,${'A'.repeat(
+      MAX_IMAGE_DATA_URI_LENGTH,
+    )}`;
+    const oversizedPack = buildExportPack({
+      elements: [],
+      page: PAGE,
+      html: `<html><body><img src="${hugeUri}"></body></html>`,
+      generatedAt: GENERATED_AT,
+    });
+    expect(oversizedPack.attachedImageCount).toBe(0);
+    expect(
+      oversizedPack.warnings.some(warning =>
+        warning.includes('Immagine incorporata troppo grande'),
+      ),
+    ).toBe(true);
+    expect(oversizedPack.files).toHaveLength(3);
   });
 });
 

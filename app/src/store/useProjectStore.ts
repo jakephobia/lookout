@@ -10,6 +10,7 @@ import {
   getElementDepth as getDepthFromMap,
   isEffectivelyVisible,
 } from '../utils/elementTree';
+import { compactVerticalGaps } from '../utils/verticalCompaction';
 import {
   MAX_ELEMENTS,
   clampPageHeight,
@@ -17,11 +18,20 @@ import {
   isPageGridSize,
 } from '../utils/limits';
 import {
+  getVisibleLanguageDefinitions,
+  isLanguageCode,
+  normalizeLanguageBarConfig,
+  LANGUAGE_CODES,
+} from '../utils/languageBar';
+import {
   MAX_NESTING_LEVEL,
   NESTING_WARNING_LEVEL,
   type CanvasElement,
   type Command,
   type ElementStyle,
+  type LanguageBarConfig,
+  type LanguageCode,
+  type LanguagePageData,
   type NestingStatus,
   type PageSettings,
   type ProjectStore,
@@ -175,11 +185,237 @@ function assignZIndex(elements: CanvasElement[]): CanvasElement[] {
   }));
 }
 
+/**
+ * Deep clone di elementi + pagina per una snapshot di pagina lingua.
+ * I clone sono indipendenti: modificare una pagina lingua non altera le altre.
+ */
+function clonePageSnapshot(
+  elements: CanvasElement[],
+  page: PageSettings,
+): LanguagePageData {
+  return {
+    elements: structuredClone(elements),
+    page: structuredClone(page),
+  };
+}
+
+function safeClone<T>(value: T): T {
+  try {
+    return structuredClone(value);
+  } catch {
+    return value;
+  }
+}
+
+/** Valida e normalizza la lingua attiva, con default 'it'. */
+export function normalizeActiveLanguage(value: unknown): LanguageCode {
+  return isLanguageCode(value) ? value : 'it';
+}
+
+// eslint-disable-next-line complexity
+function isValidPageSettings(value: unknown): value is PageSettings {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) {
+    return false;
+  }
+  const page = value as Record<string, unknown>;
+  return (
+    typeof page.width === 'number' &&
+    Number.isFinite(page.width) &&
+    page.width > 0 &&
+    typeof page.height === 'number' &&
+    Number.isFinite(page.height) &&
+    page.height > 0 &&
+    typeof page.backgroundColor === 'string' &&
+    typeof page.gridSize === 'number' &&
+    isPageGridSize(page.gridSize) &&
+    typeof page.safeOutlook === 'boolean'
+  );
+}
+
+function isValidLanguagePageData(value: unknown): value is LanguagePageData {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) {
+    return false;
+  }
+  const entry = value as { elements?: unknown; page?: unknown };
+  return Array.isArray(entry.elements) && isValidPageSettings(entry.page);
+}
+
+/**
+ * Normalizza le pagine lingua: accetta solo codici LanguageCode validi,
+ * scarta entry malformate e clona gli elementi per evitare alias.
+ */
+export function normalizeLanguagePages(
+  value: unknown,
+): Partial<Record<LanguageCode, LanguagePageData>> {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) {
+    return {};
+  }
+  const source = value as Record<string, unknown>;
+  const normalized: Partial<Record<LanguageCode, LanguagePageData>> = {};
+  for (const lang of LANGUAGE_CODES) {
+    if (!Object.prototype.hasOwnProperty.call(source, lang)) {
+      continue;
+    }
+    const entry = source[lang];
+    if (!isValidLanguagePageData(entry)) {
+      continue;
+    }
+    normalized[lang] = {
+      elements: safeClone(entry.elements),
+      page: safeClone(entry.page),
+    };
+  }
+  return normalized;
+}
+
+function hasLanguageBarElement(element: CanvasElement): boolean {
+  return element.shapeType === 'language-bar' || Boolean(element.languageBar);
+}
+
+/** Agiorna immutabilmente `languageBar.activeLanguage` su tutte le barre. */
+function syncLanguageBarActiveLanguage(
+  elements: CanvasElement[],
+  lang: LanguageCode,
+): CanvasElement[] {
+  return elements.map(element => {
+    if (!hasLanguageBarElement(element)) {
+      return element;
+    }
+    const config = normalizeLanguageBarConfig(element.languageBar);
+    if (element.languageBar && config.activeLanguage === lang) {
+      return element;
+    }
+    return {
+      ...element,
+      languageBar: { ...config, activeLanguage: lang },
+    };
+  });
+}
+
+function buildLanguageSnapshot(
+  elements: CanvasElement[],
+  page: PageSettings,
+  lang: LanguageCode,
+): LanguagePageData {
+  return {
+    elements: safeClone(syncLanguageBarActiveLanguage(elements, lang)),
+    page: safeClone(page),
+  };
+}
+
+function findLanguageBarElement(
+  elements: CanvasElement[],
+): CanvasElement | undefined {
+  return elements.find(hasLanguageBarElement);
+}
+
+/**
+ * Crea le pagine mancanti per le lingue visibili in `config`, copiando la
+ * pagina corrente dello stato. Non sovrascrive pagine già esistenti.
+ */
+function ensureMissingLanguagePages(
+  config: LanguageBarConfig | undefined,
+  set: StoreSet,
+  get: () => ProjectStore,
+): void {
+  const normalized = normalizeLanguageBarConfig(config);
+  const languages = normalized.languages;
+  const state = get();
+  const missing = languages.filter(lang => !state.languagePages[lang]);
+  if (missing.length === 0) {
+    return;
+  }
+  set(prevState => {
+    const languagePages = { ...prevState.languagePages };
+    let changed = false;
+    for (const lang of missing) {
+      if (!languagePages[lang]) {
+        // Clone indipendente per ogni lingua: nessuna condivisione di array.
+        languagePages[lang] = clonePageSnapshot(state.elements, state.page);
+        changed = true;
+      }
+    }
+    return changed ? { languagePages } : prevState;
+  });
+}
+
+/**
+ * Restituisce true se tra gli elementi c'è almeno una barra della lingua.
+ */
+export function hasLanguageBar(elements: CanvasElement[]): boolean {
+  return elements.some(hasLanguageBarElement);
+}
+
+export interface LanguageBarProjectInfo {
+  hasLanguageBar: boolean;
+  element: CanvasElement | undefined;
+  config: LanguageBarConfig | null;
+  /** Lingue visibili della barra, in ordine canonico. */
+  languages: LanguageCode[];
+}
+
+/**
+ * Trova la prima barra della lingua con priorità: pagina attiva (`elements`),
+ * poi pagina default 'it', poi le altre lingue. Restituisce la config
+ * normalizzata e le lingue visibili.
+ */
+export function getLanguageBarProjectInfo(args: {
+  elements: CanvasElement[];
+  languagePages?: ProjectStore['languagePages'];
+}): LanguageBarProjectInfo {
+  const { elements, languagePages } = args;
+  const first = findLanguageBarElement(elements);
+  let element = first;
+  let config: LanguageBarConfig | null = first
+    ? normalizeLanguageBarConfig(first.languageBar)
+    : null;
+
+  if (!element && languagePages) {
+    for (const lang of LANGUAGE_CODES) {
+      const page = languagePages[lang];
+      if (page) {
+        const found = findLanguageBarElement(page.elements);
+        if (found) {
+          element = found;
+          config = normalizeLanguageBarConfig(found.languageBar);
+          break;
+        }
+      }
+    }
+  }
+
+  const languages = config
+    ? getVisibleLanguageDefinitions(config).map(def => def.code)
+    : [];
+  return {
+    hasLanguageBar: Boolean(element),
+    element,
+    config,
+    languages,
+  };
+}
+
 function findElement(
   elements: CanvasElement[],
   id: string,
 ): CanvasElement | undefined {
   return elements.find(element => element.id === id);
+}
+
+/**
+ * Dopo un aggiornamento di un elemento barra della lingua, crea le pagine
+ * mancanti per le lingue appena abilitate (senza sovrascrivere).
+ */
+function maybeCreateLanguagePagesForElement(
+  id: string,
+  set: StoreSet,
+  get: () => ProjectStore,
+): void {
+  const element = findElement(get().elements, id);
+  if (!element || !hasLanguageBarElement(element)) {
+    return;
+  }
+  ensureMissingLanguagePages(element.languageBar, set, get);
 }
 
 function elementDepth(elements: CanvasElement[], id: string): number {
@@ -217,7 +453,13 @@ function buildClipboard(elements: CanvasElement[]): CanvasElement[] {
   for (const element of elements) {
     const newId = uuidv4();
     idMap.set(element.id, newId);
-    clones.push({ ...element, id: newId });
+    // Deep clone della config languageBar per evitare che il buffer
+    // condivida riferimenti con gli elementi originali.
+    const clone: CanvasElement = { ...element, id: newId };
+    if (clone.languageBar) {
+      clone.languageBar = structuredClone(clone.languageBar);
+    }
+    clones.push(clone);
   }
   for (const clone of clones) {
     // I parentId sono uuid (mai stringa vuota): truthy equivale a definito.
@@ -480,6 +722,8 @@ export const useProjectStore = create<ProjectStore>((set, get) => ({
   history: { undoStack: [], redoStack: [] },
   dirty: false,
   currentProject: null,
+  activeLanguage: 'it',
+  languagePages: {},
   clipboard: null,
   copiedStyle: null,
 
@@ -497,6 +741,8 @@ export const useProjectStore = create<ProjectStore>((set, get) => ({
       },
       history: { undoStack: [], redoStack: [] },
       dirty: false,
+      activeLanguage: 'it',
+      languagePages: {},
       clipboard: null,
       copiedStyle: null,
     });
@@ -573,6 +819,7 @@ export const useProjectStore = create<ProjectStore>((set, get) => ({
         const updatedElements = updateElementById(state.elements, id, updated);
         pushUpdateHistory(set, id, prev, updated, restKeys);
         set({ elements: updatedElements, dirty: true });
+        maybeCreateLanguagePagesForElement(id, set, get);
         return;
       }
       const command: Command = {
@@ -589,12 +836,14 @@ export const useProjectStore = create<ProjectStore>((set, get) => ({
       };
       pushHistory(set, command);
       set({ elements, dirty: true });
+      maybeCreateLanguagePagesForElement(id, set, get);
       return;
     }
 
     const elements = updateElementById(state.elements, id, next);
     pushUpdateHistory(set, id, prev, next, keySignature);
     set({ elements, dirty: true });
+    maybeCreateLanguagePagesForElement(id, set, get);
   },
 
   updateElements: updates => {
@@ -708,6 +957,12 @@ export const useProjectStore = create<ProjectStore>((set, get) => ({
     const command = buildAddCommand(elementWithZIndex, set);
     pushHistory(set, command);
     set({ elements, dirty: true });
+    // Se l'elemento aggiunto è una barra della lingua, assicura che esistano
+    // le pagine per tutte le lingue visibili (copia della pagina corrente,
+    // barra inclusa, senza sovrascrivere pagine già presenti).
+    if (hasLanguageBarElement(element)) {
+      ensureMissingLanguagePages(element.languageBar, set, get);
+    }
   },
 
   deleteElement: id => {
@@ -779,12 +1034,17 @@ export const useProjectStore = create<ProjectStore>((set, get) => ({
     for (const el of subtree) {
       const newId = uuidv4();
       idMap.set(el.id, newId);
-      copies.push({
+      const copy: CanvasElement = {
         ...el,
         id: newId,
         x: el.x + DUPLICATE_OFFSET,
         y: el.y + DUPLICATE_OFFSET,
-      });
+      };
+      // Deep clone della config languageBar per evitare riferimenti condivisi.
+      if (copy.languageBar) {
+        copy.languageBar = structuredClone(copy.languageBar);
+      }
+      copies.push(copy);
     }
     // Riscrive i parentId all'interno del sottoalbero; la radice della
     // copia viene sganciata perché il suo genitore non è duplicato.
@@ -1153,6 +1413,44 @@ export const useProjectStore = create<ProjectStore>((set, get) => ({
     }
   },
 
+  compactVerticalGaps: () => {
+    const state = get();
+    const result = compactVerticalGaps(state.elements, state.page, {
+      thresholdPx: 64,
+      targetGapPx: 16,
+    });
+    if (result.gapsFixed === 0) {
+      return { gapsFixed: 0, shiftedPx: 0 };
+    }
+    const prevElements = state.elements;
+    const command = {
+      id: uuidv4(),
+      type: 'UPDATE_ELEMENT' as const,
+      payload: { prev: prevElements, next: result.elements },
+      timestamp: Date.now(),
+      undo: () => {
+        set({ elements: prevElements, dirty: true });
+      },
+      redo: () => {
+        set({ elements: result.elements, dirty: true });
+      },
+    };
+    // Push history e applica lo stato compattato. La selezione viene
+    // mantenuta se gli ID selezionati esistono ancora.
+    set(nextState => {
+      const undoStack = [...nextState.history.undoStack, command];
+      if (undoStack.length > MAX_HISTORY) {
+        undoStack.shift();
+      }
+      return {
+        history: { undoStack, redoStack: [] },
+        elements: result.elements,
+        dirty: true,
+      };
+    });
+    return { gapsFixed: result.gapsFixed, shiftedPx: result.shiftedPx };
+  },
+
   copyElements: () => {
     const state = get();
     const selected = state.getSelectedElements();
@@ -1201,7 +1499,13 @@ export const useProjectStore = create<ProjectStore>((set, get) => ({
     for (const element of clipboard.elements) {
       const newId = uuidv4();
       idMap.set(element.id, newId);
-      pasted.push({ ...element, id: newId });
+      const copy: CanvasElement = { ...element, id: newId };
+      // Deep clone della config languageBar per evitare riferimenti condivisi
+      // con il buffer di clipboard.
+      if (copy.languageBar) {
+        copy.languageBar = structuredClone(copy.languageBar);
+      }
+      pasted.push(copy);
     }
     // Mantieni il legame solo se il genitore è anch'esso incollato.
     for (const element of pasted) {
@@ -1298,10 +1602,21 @@ export const useProjectStore = create<ProjectStore>((set, get) => ({
   },
 
   loadProject: project => {
+    let elements = safeClone(project.data.elements);
+    // Limita il numero di elementi a MAX_ELEMENTS: scarta in modo sicuro
+    // eventuali elementi in eccesso invece di fallire il caricamento.
+    if (elements.length > MAX_ELEMENTS) {
+      elements = elements.slice(0, MAX_ELEMENTS);
+    }
+    const page = safeClone(project.data.page);
+    const activeLanguage = normalizeActiveLanguage(project.data.activeLanguage);
+    // normalizeLanguagePages tiene solo chiavi valide in LANGUAGE_CODES,
+    // scartando in modo sicuro eventuali pagine oltre le lingue supportate.
+    const languagePages = normalizeLanguagePages(project.data.languagePages);
     set({
-      elements: assignZIndex(project.data.elements),
+      elements: assignZIndex(elements),
       selectedIds: [],
-      page: project.data.page,
+      page,
       view: {
         zoom: 1,
         grid: false,
@@ -1312,16 +1627,23 @@ export const useProjectStore = create<ProjectStore>((set, get) => ({
       history: { undoStack: [], redoStack: [] },
       currentProject: project,
       dirty: false,
+      activeLanguage,
+      languagePages,
       clipboard: null,
       copiedStyle: null,
     });
     projectRepository.setCurrentProject(project);
   },
 
+  // eslint-disable-next-line complexity
   saveProject: async () => {
     const state = get();
     const now = new Date().toISOString();
     const existing = state.currentProject;
+    const savedElements = state.elements;
+    const savedPage = state.page;
+    const savedLanguagePages = state.languagePages;
+    const savedActiveLanguage = state.activeLanguage;
     let draftCreated = false;
     // Un progetto nuovo/draft non ha ancora un record persistito: al primo
     // salvataggio creiamo un Project reale così sessione, lista progetti e
@@ -1332,8 +1654,8 @@ export const useProjectStore = create<ProjectStore>((set, get) => ({
       version: CURRENT_PROJECT_VERSION,
       tag: '',
       data: {
-        elements: state.elements,
-        page: state.page,
+        elements: savedElements,
+        page: savedPage,
         assets: [],
         presets: [],
       },
@@ -1350,8 +1672,17 @@ export const useProjectStore = create<ProjectStore>((set, get) => ({
       ...base,
       data: {
         ...base.data,
-        elements: state.elements,
-        page: state.page,
+        elements: savedElements,
+        page: savedPage,
+        activeLanguage: savedActiveLanguage,
+        // Non duplicare la pagina della lingua attiva dentro languagePages:
+        // è già rappresentata da elements/page. Salva solo le altre lingue
+        // per evitare dati stale e superare le quote di archiviazione.
+        languagePages: Object.fromEntries(
+          Object.entries(savedLanguagePages).filter(
+            ([lang]) => lang !== savedActiveLanguage,
+          ),
+        ),
       },
       updatedAt: now,
       dirty: false,
@@ -1369,7 +1700,110 @@ export const useProjectStore = create<ProjectStore>((set, get) => ({
     // un cambio progetto nel frattempo non deve essere sovrascritto.
     if (get().currentProject?.id === project.id) {
       projectRepository.setCurrentProject(project);
-      set({ currentProject: project, dirty: false });
+      const latest = get();
+      const unchanged =
+        latest.elements === savedElements &&
+        latest.page === savedPage &&
+        latest.languagePages === savedLanguagePages &&
+        latest.activeLanguage === savedActiveLanguage;
+      set(
+        unchanged
+          ? { currentProject: project, dirty: false }
+          : { currentProject: project },
+      );
+    }
+  },
+
+  switchLanguage: lang => {
+    const state = get();
+    if (!isLanguageCode(lang)) {
+      return;
+    }
+    const sourceLang = normalizeActiveLanguage(state.activeLanguage);
+    if (lang === sourceLang) {
+      return;
+    }
+    const basePages = normalizeLanguagePages(state.languagePages);
+    const existingTarget = basePages[lang];
+    const targetIsNew =
+      !existingTarget || !isValidLanguagePageData(existingTarget);
+    const languagePages: Partial<Record<LanguageCode, LanguagePageData>> = {
+      ...basePages,
+      [sourceLang]: buildLanguageSnapshot(
+        state.elements,
+        state.page,
+        sourceLang,
+      ),
+    };
+    const next = targetIsNew
+      ? buildLanguageSnapshot(state.elements, state.page, lang)
+      : buildLanguageSnapshot(
+          existingTarget.elements,
+          existingTarget.page,
+          lang,
+        );
+    languagePages[lang] = next;
+    set({
+      languagePages,
+      activeLanguage: lang,
+      elements: assignZIndex(safeClone(next.elements)),
+      page: safeClone(next.page),
+      selectedIds: [],
+      history: { undoStack: [], redoStack: [] },
+      dirty: state.dirty || targetIsNew,
+    });
+  },
+
+  copyCurrentPageToLanguage: lang => {
+    const state = get();
+    if (!isLanguageCode(lang)) {
+      return;
+    }
+    const sourceLang = normalizeActiveLanguage(state.activeLanguage);
+    if (lang === sourceLang) {
+      return;
+    }
+    // Salva anche la pagina sorgente: tornando indietro con le tab non si
+    // perdono le modifiche fatte prima della copia.
+    const basePages = normalizeLanguagePages(state.languagePages);
+    const sourceSnapshot = buildLanguageSnapshot(
+      state.elements,
+      state.page,
+      sourceLang,
+    );
+    const targetSnapshot = buildLanguageSnapshot(
+      state.elements,
+      state.page,
+      lang,
+    );
+    const languagePages: Partial<Record<LanguageCode, LanguagePageData>> = {
+      ...basePages,
+      [sourceLang]: sourceSnapshot,
+      [lang]: targetSnapshot,
+    };
+    set({
+      languagePages,
+      activeLanguage: lang,
+      elements: assignZIndex(safeClone(targetSnapshot.elements)),
+      page: safeClone(targetSnapshot.page),
+      selectedIds: [],
+      history: { undoStack: [], redoStack: [] },
+      dirty: true,
+    });
+  },
+
+  ensureLanguagePages: languages => {
+    const state = get();
+    const languagePages = { ...state.languagePages };
+    let changed = false;
+    for (const lang of languages) {
+      if (!languagePages[lang]) {
+        languagePages[lang] = clonePageSnapshot(state.elements, state.page);
+        changed = true;
+      }
+    }
+    if (changed) {
+      set({ languagePages });
     }
   },
 
@@ -1382,7 +1816,9 @@ export const useProjectStore = create<ProjectStore>((set, get) => ({
     autosaveTimer = setInterval(() => {
       const current = get();
       if (current.dirty && current.currentProject) {
-        current.saveProject();
+        current.saveProject().catch(error => {
+          console.warn('Autosave failed', error);
+        });
       }
     }, 30_000);
   },

@@ -21,6 +21,7 @@ import {
   getElementAncestors,
   getVisibleElements,
 } from './elementTree';
+import { analyzeVerticalGaps } from './verticalCompaction';
 
 export type PreflightSeverity = 'error' | 'warning';
 
@@ -31,7 +32,8 @@ export type PreflightIssueCode =
   | 'HEAVY_IMAGE'
   | 'HTML_TOO_LARGE'
   | 'GMAIL_HTML_BUDGET'
-  | 'GMAIL_IMAGE_BUDGET';
+  | 'GMAIL_IMAGE_BUDGET'
+  | 'VERTICAL_GAP';
 
 export interface PreflightIssue {
   /** Chiave stabile per liste React e test. */
@@ -63,6 +65,8 @@ export const PREFLIGHT_THRESHOLDS = {
   maxHtmlBytes: 500 * 1024,
   /** Limite Gmail oltre cui l'email può essere tagliata (circa 102 KB). */
   gmailBudgetBytes: 102 * 1024,
+  /** Soglia oltre cui uno spazio verticale tra blocchi viene segnalato (px). */
+  verticalGapThresholdPx: 64,
 } as const;
 
 export interface GmailBudgetReport {
@@ -532,6 +536,23 @@ function htmlSizeIssue(html: string): PreflightIssue | null {
   };
 }
 
+/**
+ * Costruisce un issue di tipo VERTICAL_GAP (avviso non bloccante) per uno
+ * spazio verticale anomalo tra due blocchi di elementi.
+ */
+function verticalGapIssue(gap: { gapPx: number }): PreflightIssue {
+  return {
+    id: 'VERTICAL_GAP:page',
+    code: 'VERTICAL_GAP',
+    severity: 'warning',
+    title: `Spazio vuoto di ${gap.gapPx} px tra due blocchi: controlla se c'è un separatore o elemento dimenticato. Puoi usare 'Compatta spazi vuoti' dalla barra Livelli.`,
+    suggestion:
+      'Riduci lo spazio tra i blocchi oppure usa "Compatta spazi vuoti" dal pannello Livelli.',
+    elementId: null,
+    target: 'page',
+  };
+}
+
 function appendPageSizeIssues(
   issues: PreflightIssue[],
   visibleElements: readonly CanvasElement[],
@@ -587,6 +608,14 @@ export function runPreflight({
     if (heaviness) {
       issues.push(heaviness);
     }
+  }
+
+  // Avviso non bloccante: spazi verticali anomali tra blocchi di elementi.
+  const verticalGaps = analyzeVerticalGaps(elementList, page, {
+    thresholdPx: PREFLIGHT_THRESHOLDS.verticalGapThresholdPx,
+  });
+  for (const gap of verticalGaps) {
+    issues.push(verticalGapIssue(gap));
   }
 
   appendPageSizeIssues(issues, visibleElements, html, assetBytesById);

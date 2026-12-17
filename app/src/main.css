@@ -157,114 +157,6 @@
     pointer-events: none;
   }
 
-  /* 1.4 — Slider */
-  .lookout-slider {
-    -webkit-appearance: none;
-    appearance: none;
-    height: 6px;
-    background-color: var(--color-primary-200);
-    border-radius: var(--radius-pill);
-    outline: none;
-  }
-
-  .lookout-slider::-webkit-slider-thumb {
-    -webkit-appearance: none;
-    height: 16px;
-    width: 16px;
-    border-radius: 50%;
-    background-color: var(--color-accent-500);
-    cursor: pointer;
-  }
-
-  .lookout-slider::-moz-range-thumb {
-    height: 16px;
-    width: 16px;
-    border: 0;
-    border-radius: 50%;
-    background-color: var(--color-accent-500);
-    cursor: pointer;
-  }
-
-  .lookout-slider:disabled {
-    opacity: 0.5;
-    cursor: not-allowed;
-  }
-
-  /* 1.4 — Toggle (da usare con <button role="switch" aria-checked="false">) */
-  .lookout-toggle {
-    display: inline-flex;
-    align-items: center;
-    gap: var(--space-2);
-    font: inherit;
-  }
-
-  .lookout-toggle [role='switch'] {
-    position: relative;
-    width: 40px;
-    height: 20px;
-    background-color: var(--color-primary-200);
-    border-radius: var(--radius-pill);
-    border: none;
-    cursor: pointer;
-  }
-
-  .lookout-toggle [role='switch']::before {
-    content: '';
-    position: absolute;
-    top: 2px;
-    left: 2px;
-    width: 16px;
-    height: 16px;
-    background-color: var(--color-neutral-0);
-    border-radius: 50%;
-    transition: var(--transition-bg);
-  }
-
-  .lookout-toggle [role='switch'][aria-checked='true'] {
-    background-color: var(--color-accent-500);
-  }
-
-  .lookout-toggle [role='switch'][aria-checked='true']::before {
-    transform: translateX(20px);
-  }
-
-  .lookout-toggle [role='switch']:disabled {
-    opacity: 0.5;
-    cursor: not-allowed;
-  }
-
-  /* 1.4 — Segmented buttons (gruppo di pulsanti mutuamente esclusivi) */
-  .lookout-segmented {
-    display: inline-flex;
-    border: 1px solid var(--color-primary-200);
-    border-radius: var(--radius-lg);
-  }
-
-  .lookout-segmented button {
-    flex: 1 1 0;
-    padding: var(--space-2) var(--space-4);
-    font: inherit;
-    font-weight: var(--font-weight-semibold);
-    background-color: transparent;
-    border: none;
-    cursor: pointer;
-  }
-
-  .lookout-segmented button:not(:first-child) {
-    margin-left: -1px;
-    border-left: 1px solid var(--color-primary-200);
-  }
-
-  .lookout-segmented button[aria-pressed='true'] {
-    background-color: var(--color-accent-100);
-    color: var(--color-accent-600);
-  }
-
-  .lookout-segmented button:focus-visible {
-    outline: 2px solid var(--state-focus);
-    outline-offset: 2px;
-  }
-
   /* 2.2 — Topbar fissa 52px */
   .lookout-shell {
     display: flex;
@@ -438,13 +330,6 @@
     background-color: var(--safe-yellow-bg);
     color: var(--safe-yellow-text);
     border-color: var(--safe-yellow);
-  }
-
-  /* QW6 — chip stato progetto neutro nella topbar (niente anello ambra) */
-  .lookout-topbar-outlook .lookout-badge[data-status='dirty'] {
-    background-color: var(--color-primary-50);
-    color: var(--color-primary-700);
-    border-color: var(--color-primary-200);
   }
 
   .lookout-badge[data-status='safe'] {
@@ -673,9 +558,12 @@
     background-color: var(--color-scrollbar-thumb);
   }
 
-  /* D24 — il pannello proprietà ha padding interno come la lista livelli */
+  /* D24 — il pannello proprietà ha padding interno come la lista livelli.
+     Dopo lo split il pannello è dentro una sezione del drawer. */
   .lookout-drawer > aside[aria-label='Pannello Proprietà'],
-  .lookout-drawer > aside[aria-label='Pannello Proprieta'] {
+  .lookout-drawer > aside[aria-label='Pannello Proprieta'],
+  .lookout-side-section--properties > aside[aria-label='Pannello Proprietà'],
+  .lookout-side-section--properties > aside[aria-label='Pannello Proprieta'] {
     min-width: 0;
     padding: var(--space-3) var(--space-4) var(--space-4);
   }
@@ -714,28 +602,45 @@
     color: var(--color-primary-900);
   }
 
-  .lookout-drawer-body {
-    flex: 1;
+  /* 2.4 — Split laterale "Proprietà e livelli": Livelli 1/3, Proprietà 2/3
+     dell'altezza disponibile. Funziona sia in modalità side (desktop) che
+     in modalità stretta/narrow (position fixed, top: 52px, bottom: 0). */
+  .lookout-side-split {
+    display: grid;
+    grid-template-rows: 1fr 2fr;
     min-height: 0;
-    overflow-y: auto;
-    padding: var(--space-4);
-  }
-
-  .lookout-drawer-search {
-    box-sizing: border-box;
+    min-width: 0;
     width: 100%;
-    height: var(--control-height-md);
-    padding: 0 var(--space-3);
-    font-size: var(--text-sm);
-    border: var(--border-width-1) solid var(--control-border-color);
-    border-radius: var(--control-radius);
-    background-color: var(--color-neutral-0);
-    color: var(--color-primary-900);
-    outline-offset: 2px;
+    flex: 1;
   }
 
-  .lookout-drawer-search:focus {
-    border-color: var(--state-focus);
+  .lookout-side-section {
+    min-height: 0;
+    min-width: 0;
+    width: 100%;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+
+  .lookout-side-section--properties {
+    /* Il contenuto PropertiesPanel / EmptyState Inspector scorre dentro
+       questa sezione, non fa scrollare l'intero drawer. */
+    overflow-y: auto;
+  }
+
+  /* Stessa scrollbar ultra-sottile del drawer, estesa alle sezioni. */
+  .lookout-side-section::-webkit-scrollbar {
+    width: 6px;
+    height: 6px;
+  }
+
+  .lookout-side-section::-webkit-scrollbar-track {
+    background-color: transparent;
+  }
+
+  .lookout-side-section::-webkit-scrollbar-thumb {
+    background-color: var(--color-scrollbar-thumb);
   }
 
   /* 2.5 — Center Canvas Viewport */
@@ -938,20 +843,6 @@
     pointer-events: none;
   }
 
-  .lookout-contextual-toolbar {
-    position: absolute;
-    top: var(--space-3);
-    left: var(--space-3);
-    z-index: var(--z-30);
-    display: flex;
-    gap: var(--space-1);
-    padding: var(--space-1);
-    background-color: var(--color-white-alpha-85);
-    border: 1px solid var(--color-primary-200);
-    border-radius: var(--radius-pill);
-    backdrop-filter: blur(4px);
-  }
-
   .lookout-zoom-grid-pill {
     position: absolute;
     bottom: var(--space-4);
@@ -979,38 +870,79 @@
     color: var(--color-primary-700);
   }
 
-  /* 2.6 — Right Property Inspector (280-300px) */
-  .lookout-inspector {
-    width: 300px;
-    min-width: 280px;
-    flex-shrink: 0;
+  /* Barra tabs lingue sopra il canvas (solo con barra della lingua presente) */
+  .lookout-language-tabs-bar {
     display: flex;
     flex-direction: column;
-    background-color: var(--color-neutral-0);
-    border-left: 1px solid var(--color-primary-200);
-  }
-
-  .lookout-inspector-header {
+    gap: var(--space-2);
+    padding: var(--space-2) var(--space-4);
+    background-color: var(--color-surface-chrome);
+    border-bottom: var(--border-width-1) solid var(--color-border-chrome);
     flex-shrink: 0;
-    padding: var(--space-4);
-    border-bottom: 1px solid var(--color-primary-200);
   }
 
-  .lookout-inspector-title {
+  .lookout-language-tabs-bar [role='tablist'] {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-1);
+    border-bottom: var(--border-width-1) solid var(--color-primary-200);
+    padding-bottom: var(--space-1);
     margin: 0;
-    font-size: var(--text-md);
-    font-weight: var(--font-weight-semibold);
-    color: var(--color-primary-900);
   }
 
-  .lookout-inspector-body {
-    flex: 1;
-    min-height: 0;
-    overflow-y: auto;
-    padding: var(--space-4);
+  .lookout-language-tab {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-1);
+    padding: var(--space-1) var(--space-3);
+    font-size: var(--text-sm);
+    font-weight: var(--font-weight-semibold);
+    color: var(--color-primary-500);
+    background-color: transparent;
+    border: var(--border-width-1) solid transparent;
+    border-bottom: var(--border-width-2) solid transparent;
+    border-radius: var(--radius-md) var(--radius-md) 0 0;
+    cursor: pointer;
+    margin-bottom: -1px;
+  }
+
+  .lookout-language-tab:focus-visible {
+    outline: 2px solid var(--state-focus);
+    outline-offset: 2px;
+  }
+
+  .lookout-language-tab:hover:not(:disabled) {
+    color: var(--color-primary-900);
+    background-color: var(--color-primary-50);
+    border-color: var(--color-primary-200);
+  }
+
+  .lookout-language-tab[aria-selected='true'],
+  .lookout-language-tab--active {
+    color: var(--color-accent-600);
+    border-color: var(--color-primary-200);
+    border-bottom-color: var(--color-surface-chrome);
+    background-color: var(--color-primary-50);
+  }
+
+  .lookout-language-tab__flag {
+    width: 16px;
+    height: 11px;
+    border: 0.5px solid var(--color-primary-200);
+    display: block;
+  }
+
+  .lookout-language-copy {
     display: flex;
-    flex-direction: column;
-    gap: var(--space-4);
+    align-items: center;
+    gap: var(--space-2);
+    font-size: var(--text-xs);
+    color: var(--color-primary-500);
+  }
+
+  .lookout-language-copy label {
+    font-weight: var(--font-weight-semibold);
+    color: var(--color-primary-700);
   }
 
   .lookout-inspector-section {
@@ -1104,10 +1036,6 @@
   }
 
   @media (min-width: 1024px) and (max-width: 1279px) {
-    .lookout-inspector {
-      width: 260px;
-      min-width: 260px;
-    }
     /* Il drawer resta in flusso accanto al rail così il canvas si
        ridimensiona e la pagina non viene coperta. */
     .lookout-drawer {
@@ -1117,9 +1045,6 @@
 
   @media (max-width: 1023px) {
     .lookout-rail {
-      display: none;
-    }
-    .lookout-inspector {
       display: none;
     }
     .lookout-topbar {
@@ -1143,9 +1068,6 @@
     .lookout-topbar .ui-button--sm {
       padding-inline: var(--space-1) !important;
       gap: var(--space-1) !important;
-    }
-    .lookout-contextual-toolbar {
-      display: none;
     }
     .lookout-workspace {
       flex-direction: column;

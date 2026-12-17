@@ -1,0 +1,50 @@
+/* LOOKOUT — Barra della lingua: stile delle anteprime nella toolbox.
+ *
+ * Solo design token `var(--*)` per il chrome delle anteprime; i colori
+ * dei preset (sfondo, testo attivo, ecc.) vengono applicati come stili
+ * inline dal componente. Nessun selettore tag/nome di componente globale.
+ */
+
+@layer components {
+  .lookout-library-card--language-bar {
+    grid-column: 1 / -1;
+  }
+
+  .lookout-language-bar-preview {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 100%;
+    height: 44px;
+    border: var(--border-width-1) solid var(--color-primary-200);
+    border-radius: var(--radius-md);
+    background-color: var(--color-neutral-0);
+    padding: var(--space-1);
+    box-sizing: border-box;
+    overflow: hidden;
+  }
+
+  .lookout-language-bar-preview__inner {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .lookout-language-bar-preview__tab {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .lookout-language-bar-preview__label {
+    font: var(--font-weight-bold) var(--text-sm) var(--font-ui);
+    color: var(--color-primary-900);
+    white-space: nowrap;
+  }
+
+  .lookout-language-bar-preview__separator {
+    color: var(--color-primary-500);
+    line-height: 1;
+    user-select: none;
+  }
+}

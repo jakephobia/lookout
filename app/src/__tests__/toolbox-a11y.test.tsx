@@ -321,4 +321,51 @@ describe('Toolbox — accessibilità e tastiera (Step 3)', () => {
 
     unmount();
   });
+
+  it('la categoria Barra della lingua è accessibile da tastiera e inserisce un language-bar', () => {
+    useProjectStore.getState().setProject({
+      elements: [],
+      page: {
+        width: 600,
+        height: 900,
+        backgroundColor: '#ffffff',
+        gridSize: 10,
+        safeOutlook: true,
+      },
+    });
+    const { container, added, unmount } = mountToolbox();
+
+    clickCategoryHeader(container, 'Barra della lingua');
+    expect(
+      container.querySelectorAll('[data-language-bar-preview]'),
+    ).toHaveLength(5);
+    const card = container.querySelector(
+      '[aria-label="Aggiungi Bandierine | IT | EN | CN (Barra della lingua)"]',
+    ) as HTMLElement | null;
+    expect(card).not.toBeNull();
+    expect(card?.getAttribute('role')).toBe('button');
+    expect(card?.getAttribute('tabindex')).toBe('0');
+    // La card della barra lingua è anche trascinabile sul canvas.
+    expect(card?.getAttribute('draggable')).toBe('true');
+
+    pressKeyOn(card!, 'Enter');
+    let state = useProjectStore.getState();
+    expect(state.elements).toHaveLength(1);
+    const element = state.elements[0]!;
+    expect(element.type).toBe('SHAPE');
+    expect(element.shapeType).toBe('language-bar');
+    expect(element.languageBar).toMatchObject({
+      style: 'flags-pipes',
+      languages: ['it', 'en', 'zh'],
+      activeLanguage: 'it',
+    });
+    // L'inserimento diretto nello store non passa dal callback onAdd.
+    expect(added).toHaveLength(0);
+
+    pressKeyOn(card!, ' ');
+    state = useProjectStore.getState();
+    expect(state.elements).toHaveLength(2);
+
+    unmount();
+  });
 });

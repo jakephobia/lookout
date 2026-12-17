@@ -1,27 +1,24 @@
-LOOKOUT - avvio della build locale
-==================================
+LOOKOUT - avvio portabile
+=========================
 
-1. Fai doppio clic su "Avvia LOOKOUT.bat".
-2. Si apre una finestra nera: lasciala aperta mentre usi l'app.
-3. Il browser si apre da solo su http://localhost:5187/ (se la porta e' occupata,
-   il server usa automaticamente la successiva e stampa l'indirizzo nella finestra).
-4. Per fermare il server: CTRL+C nella finestra nera oppure chiudi la finestra.
+MODALITA' CONSIGLIATA (niente finestra terminale)
+1. Fai doppio clic su "LOOKOUT.exe".
+2. L'app parte in background, senza finestra nera, e il browser si apre da solo
+   su http://localhost:5187/ (se occupata, usa automaticamente la successiva).
+3. Nella tray di Windows (accanto all'orologio) compare l'icona LOOKOUT:
+   - doppio clic oppure "Apri LOOKOUT": riapre il browser sull'app;
+   - "Esci e ferma LOOKOUT": ferma il server e chiude tutto.
+4. LOOKOUT.exe e' autonomo: contiene l'app al suo interno, non serve Node.js.
+   Funziona su Windows 10/11 con .NET Framework 4.x (gia' incluso nel sistema).
 
-Dipendenze:
-- La build e' statica e non ha dipendenze npm a runtime (tutto e' gia' in dist/).
-- Serve solo Node.js per il server locale: il bat controlla i file della build e
-  la presenza di Node.
-- Se Node non c'e', il bat scarica automaticamente Node.js portabile (zip ufficiale
-  nodejs.org) in %LOCALAPPDATA%\LOOKOUT\runtime:
-  nessun installer, nessun privilegio admin, nessuna modifica a PATH o registro.
-- Se la rete aziendale/proxy blocca nodejs.org, il bat mostra un messaggio e non
-  tenta installazioni di sistema; in alternativa copia manualmente una versione
-  portabile di Node nella cartella indicata dal messaggio.
-- Non aprire index.html con doppio clic: i moduli della build hanno bisogno del
-  server locale, quindi usa sempre "Avvia LOOKOUT.bat".
+AVVIO ALTERNATIVO (fallback)
+- "Avvia LOOKOUT.bat" avvia il vecchio server Node (richiede Node o lo scarica).
+  Mostra una finestra nera da lasciare aperta; per fermarlo usa CTRL+C.
 
 Note:
 - I progetti, le immagini e le versioni sono salvati nel browser (IndexedDB/localStorage):
   cancellare i dati del sito o cambiare browser/PC li perde.
+- Se la porta 5187 e' occupata da un'altra applicazione, l'app usa la porta
+  successiva: i dati del browser sono legati all'indirizzo (porta), quindi
+  conviene mantenere libera la 5187.
 - Per fare un backup: nell'app clicca "Gestisci progetti" e usa "Scarica".
-- Le immagini esterne nelle email esportate richiedono internet.

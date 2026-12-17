@@ -1,3 +1,5 @@
+import { MAX_PROJECT_ID_LENGTH, MAX_PROJECT_JSON_LENGTH } from './limits';
+
 const PROJECTS_KEY = 'lookout-projects-v1';
 const ASSETS_KEY = 'lookout-assets-v1';
 
@@ -38,15 +40,19 @@ function projectKeys(storage: Storage): string[] {
 }
 
 function parseStoredProject(raw: string | null): StoredProject | null {
-  if (!raw) {
+  if (!raw || raw.length > MAX_PROJECT_JSON_LENGTH) {
     return null;
   }
   try {
     const parsed: unknown = JSON.parse(raw);
+    if (parsed === null || typeof parsed !== 'object') {
+      return null;
+    }
+    const id = (parsed as { id?: unknown }).id;
     if (
-      parsed === null ||
-      typeof parsed !== 'object' ||
-      typeof (parsed as { id?: unknown }).id !== 'string'
+      typeof id !== 'string' ||
+      id.length === 0 ||
+      id.length > MAX_PROJECT_ID_LENGTH
     ) {
       return null;
     }
@@ -62,7 +68,13 @@ export const localStorageFallback = {
     if (!storage) {
       throw new Error('LocalStorage non disponibile');
     }
-    storage.setItem(`${PROJECTS_KEY}-${project.id}`, JSON.stringify(project));
+    const serialized = JSON.stringify(project);
+    if (serialized.length > MAX_PROJECT_JSON_LENGTH) {
+      throw new Error(
+        `Progetto troppo grande da salvare (${serialized.length} caratteri, limite ${MAX_PROJECT_JSON_LENGTH}).`,
+      );
+    }
+    storage.setItem(`${PROJECTS_KEY}-${project.id}`, serialized);
   },
 
   loadProject(id: string): StoredProject | null {

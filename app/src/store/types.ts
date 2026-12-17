@@ -10,6 +10,27 @@ export const NESTING_WARNING_LEVEL = 4;
 
 export type BorderStyle = 'none' | 'solid' | 'dashed' | 'dotted';
 
+export type LanguageCode = 'it' | 'en' | 'zh' | 'fr' | 'de' | 'es';
+
+/** Dati salvati di una pagina per lingua: elementi + impostazioni pagina. */
+export interface LanguagePageData {
+  elements: CanvasElement[];
+  page: PageSettings;
+}
+
+export type LanguageBarStyleId =
+  'flags-pipes' | 'pills' | 'underline' | 'dark' | 'soft-buttons';
+
+export interface LanguageBarConfig {
+  style: LanguageBarStyleId;
+  languages: LanguageCode[];
+  activeLanguage: LanguageCode;
+  showFlags: boolean;
+  labelMode: 'short' | 'full';
+  activeColor: string;
+  activeTextColor: string;
+}
+
 export type FitMode = 'cover' | 'contain' | 'fill' | 'none' | 'scale-down';
 
 export interface PageSettings {
@@ -98,6 +119,8 @@ export interface CanvasElement {
   imageSrc: string | null;
   cornerRadius: number;
   label: string;
+  /** Configurazione opzionale della barra della lingua (shapeType 'language-bar'). */
+  languageBar?: LanguageBarConfig;
 }
 
 /** Stile trasferibile con il format painter: solo tipografia, colori e bordi. */
@@ -151,6 +174,14 @@ export interface ProjectState {
   history: History;
   dirty: boolean;
   currentProject: Project | null;
+  /** Lingua attualmente in editing (default 'it'; pagina attiva = elements/page). */
+  activeLanguage: LanguageCode;
+  /**
+   * Pagine per le lingue diverse dall'attiva (salvate quando si cambia lingua
+   * o si copia una pagina). Chiave = codice lingua; la lingua attiva resta
+   * rappresentata da `elements`/`page` dello store.
+   */
+  languagePages: Partial<Record<LanguageCode, LanguagePageData>>;
   /** Buffer interno per copy/cut/paste (deep clone con nuovi ID, mai salvato negli elementi). */
   clipboard: { elements: CanvasElement[] } | null;
   /** Stile copiato dal format painter (solo tipografia, colori e bordi). */
@@ -221,6 +252,23 @@ export interface ProjectActions {
   startAutosave: () => void;
   stopAutosave: () => void;
   setCurrentProject: (project: Project | null) => void;
+  /** Cambia lingua attiva (salva pagina corrente, carica target, reset storia). */
+  switchLanguage: (lang: LanguageCode) => void;
+  /**
+   * Copia la pagina della lingua attiva nella lingua target (deep clone,
+   * sovrascrive se esiste) e passa alla target per tradurre subito.
+   */
+  copyCurrentPageToLanguage: (lang: LanguageCode) => void;
+  /**
+   * Assicura che esistano pagine per le lingue indicate (copia della pagina
+   * corrente, mai sovrascrittura di pagine già presenti).
+   */
+  ensureLanguagePages: (languages: readonly LanguageCode[]) => void;
+  /**
+   * Compatta gli spazi verticali anomali tra blocchi di elementi.
+   * Restituisce il numero di gap fissati e i px spostati.
+   */
+  compactVerticalGaps: () => { gapsFixed: number; shiftedPx: number };
 }
 
 export type ProjectStore = ProjectState & ProjectActions;
